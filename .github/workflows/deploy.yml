@@ -108,6 +108,7 @@ jobs:
           rsync -az --delete \
             -e "ssh -i ~/.ssh/id_deploy -p $SSH_PORT" \
             --exclude '.env' \
+            --exclude '.env.bak.*' \
             deploy/ "$SSH_USER@$SSH_HOST:/opt/roomkit/"
 
       - name: Pull images and restart the stack
@@ -137,7 +138,10 @@ jobs:
               echo "WEB_IMAGE=$REGISTRY/$REPO-web:$SHA"
             } >> .env
 
-            docker compose -f compose.prod.yaml pull
+            # Pull only our GHCR-hosted app images; Docker Hub images (postgres,
+            # livekit, certbot) are already present on the VPS and Docker Hub
+            # returns 403 from this host.
+            docker compose -f compose.prod.yaml pull api web
             docker compose -f compose.prod.yaml up -d --remove-orphans
 
             # Existing installations may have a certificate issued before the
