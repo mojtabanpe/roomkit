@@ -2,6 +2,7 @@ import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { HlmButton, HlmCardImports } from '@org/ui';
 import { AuthService } from '../../core/auth.service';
+import { LANDING_FAQ_ITEMS } from '../../core/seo.data';
 import { Logo } from '../../shared/logo';
 
 @Component({
@@ -12,6 +13,7 @@ import { Logo } from '../../shared/logo';
 })
 export class Landing {
   protected readonly auth = inject(AuthService);
+  protected readonly faqs = LANDING_FAQ_ITEMS;
 
   /** Persian calendar year, so the footer never goes stale. */
   protected readonly year = new Intl.DateTimeFormat('fa-IR', {

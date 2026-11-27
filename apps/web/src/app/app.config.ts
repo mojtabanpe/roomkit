@@ -1,22 +1,29 @@
-import {
-  ApplicationConfig,
-  LOCALE_ID,
-  inject,
-  provideAppInitializer,
-  provideBrowserGlobalErrorListeners,
-  provideZonelessChangeDetection,
-} from '@angular/core';
-import { registerLocaleData } from '@angular/common';
+import { isPlatformBrowser, registerLocaleData } from '@angular/common';
 import localeFa from '@angular/common/locales/fa';
 import {
   provideHttpClient,
   withFetch,
   withInterceptors,
 } from '@angular/common/http';
+import {
+  ApplicationConfig,
+  LOCALE_ID,
+  PLATFORM_ID,
+  inject,
+  provideAppInitializer,
+  provideBrowserGlobalErrorListeners,
+  provideEnvironmentInitializer,
+  provideZonelessChangeDetection,
+} from '@angular/core';
+import {
+  provideClientHydration,
+  withEventReplay,
+} from '@angular/platform-browser';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { appRoutes } from './app.routes';
 import { authInterceptor } from './core/auth.interceptor';
 import { AuthService } from './core/auth.service';
+import { SeoService } from './core/seo.service';
 
 registerLocaleData(localeFa, 'fa');
 
@@ -25,10 +32,15 @@ export const appConfig: ApplicationConfig = {
     { provide: LOCALE_ID, useValue: 'fa' },
     provideBrowserGlobalErrorListeners(),
     provideZonelessChangeDetection(),
+    provideClientHydration(withEventReplay()),
     provideHttpClient(withFetch(), withInterceptors([authInterceptor])),
     provideRouter(appRoutes, withComponentInputBinding()),
-    // Resolve the stored session before the first render so the header does
-    // not flash "sign in" at an already signed-in user.
-    provideAppInitializer(() => inject(AuthService).restore()),
+    provideEnvironmentInitializer(() => inject(SeoService).init()),
+    // Resolve the stored session before the first render in the browser so the
+    // header does not flash "sign in" at an already signed-in user.
+    provideAppInitializer(() => {
+      if (!isPlatformBrowser(inject(PLATFORM_ID))) return;
+      return inject(AuthService).restore();
+    }),
   ],
 };

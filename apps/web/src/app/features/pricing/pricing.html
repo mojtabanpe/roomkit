@@ -5,13 +5,16 @@
   </header>
   <section class="intro">
     <p>اشتراک روم‌کیت</p>
-    <h1>پلنی انتخاب کنید که با رشدتان همراه باشد</h1>
-    <span>هر زمان می‌توانید پلن خود را تغییر دهید.</span>
+    <h1>تعرفهٔ ویدیوکنفرانس روم‌کیت</h1>
+    <span>
+      از جلسهٔ رایگان تا وبینار ۳۰۰ نفره؛ هر زمان می‌توانید پلن خود را تغییر
+      دهید.
+    </span>
   </section>
   <section class="plans">
     <article hlmCard>
-      <h2>رایگان</h2>
-      <strong>رایگان</strong>
+      <h2>پلن رایگان</h2>
+      <strong>۰ تومان</strong>
       <ul>
         <li>کیفیت تصویر ۴۸۰p</li>
         <li>هر جلسه تا ۳۰ دقیقه</li>
@@ -21,7 +24,7 @@
     </article>
     <article hlmCard class="featured">
       <p>پیشنهاد روم‌کیت</p>
-      <h2>پرو</h2>
+      <h2>پلن پرو</h2>
       <strong>۷٬۰۰۰٬۰۰۰ تومان <small>ماهانه</small></strong>
       <ul>
         <li>کیفیت تصویر تا FHD</li>
@@ -31,14 +34,29 @@
       <a hlmBtn routerLink="/checkout/pro">خرید پرو</a>
     </article>
     <article hlmCard>
-      <h2>مصرفی</h2>
+      <h2>پلن مصرفی (پرداخت به ازای استفاده)</h2>
       <strong>۱۰۰ تومان <small>نفری در دقیقه</small></strong>
       <ul>
         <li>پیش‌شارژ کیف‌پول (نفری دقیقه‌ای ۱۰۰ تومان)</li>
         <li>جلسه نامحدود با کیفیت تا FHD</li>
         <li>مناسب مصرف متغیر</li>
       </ul>
+      <p class="usage-example">
+        مثال: جلسهٔ ۶۰ دقیقه‌ای با ۱۰ نفر = ۶۰٬۰۰۰ تومان.
+      </p>
       <a hlmBtn variant="outline" routerLink="/checkout/usage">انتخاب مصرفی</a>
     </article>
+  </section>
+
+  <section class="pricing-faq" aria-labelledby="pricing-faq-heading">
+    <h2 id="pricing-faq-heading">سؤالات متداول خرید و تعرفه</h2>
+    <div class="faq-grid">
+      @for (item of faqs; track item.question) {
+      <article hlmCard class="faq-card">
+        <h3>{{ item.question }}</h3>
+        <p>{{ item.answer }}</p>
+      </article>
+      }
+    </div>
   </section>
 </main>

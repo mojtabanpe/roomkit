@@ -37,7 +37,9 @@ export class Lobby {
    * after a rejected passcode.
    */
   protected name = signal(
-    (history.state as { name?: string } | undefined)?.name ??
+    (typeof history !== 'undefined'
+      ? (history.state as { name?: string } | undefined)?.name
+      : undefined) ??
       this.auth.user()?.displayName ??
       '',
   );

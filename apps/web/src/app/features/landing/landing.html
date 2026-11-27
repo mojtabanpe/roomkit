@@ -5,7 +5,7 @@
     <a href="#hero" class="active">خانه</a>
     <a href="#features">امکانات</a>
     <a routerLink="/pricing">پلن‌ها</a>
-    <a href="#cta">شروع</a>
+    <a href="#faq">سؤالات متداول</a>
   </nav>
 
   <div class="nav-account">
@@ -24,10 +24,11 @@
 <main>
   <!-- ---- hero ---- -->
   <section class="hero" id="hero">
-    <h1>ارتباطات ویدیویی در سطح جهانی</h1>
+    <h1>ویدیوکنفرانس و جلسهٔ آنلاین ایرانی، بدون نصب</h1>
     <p class="lede">
-      پلتفرمی مدرن و ایمن برای برگزاری جلسات آنلاین، وبینارها و همکاری‌های تیمی
-      با کیفیت خیره‌کننده و کمترین تأخیر ممکن.
+      روم‌کیت پلتفرم ایرانی برگزاری جلسهٔ آنلاین، وبینار و کلاس مجازی است. لینک
+      اتاق را بفرستید؛ شرکت‌کنندگان بدون نصب برنامه و بدون ساختن حساب، از مرورگر
+      وارد می‌شوند.
     </p>
     <div class="actions">
       <a hlmBtn size="lg" routerLink="/join">شروع کنید — رایگان</a>
@@ -70,7 +71,7 @@
 
   <!-- ---- features ---- -->
   <section class="features" id="features">
-    <h2>قدرت در سادگی نهفته است</h2>
+    <h2>امکانات ویدیوکنفرانس روم‌کیت</h2>
 
     <div class="cards">
       <article hlmCard class="card glass">
@@ -89,8 +90,8 @@
         </span>
         <h3 hlmCardTitle>تأخیر نزدیک به صفر</h3>
         <p hlmCardDescription>
-          زیرساخت ابری توزیع‌شده در سراسر جهان برای تضمین کمترین تأخیر در انتقال
-          صدا و تصویر.
+          سرورهای داخل ایران برای کمترین تأخیر صدا و تصویر؛ مناسب کاربران ایرانی
+          و پایدار حتی با محدودیت اینترنت بین‌الملل.
         </p>
       </article>
 
@@ -159,9 +160,72 @@
     </div>
   </section>
 
+  <!-- ---- use cases ---- -->
+  <section class="use-cases" id="use-cases">
+    <h2>روم‌کیت برای چه کاری مناسب است؟</h2>
+
+    <div class="cards">
+      <article hlmCard class="card glass">
+        <h3 hlmCardTitle>جلسات کاری و تیمی</h3>
+        <p hlmCardDescription>
+          جلسات روزانه، مرور اسپرینت و هماهنگی با مشتریان را بدون نیاز به نصب
+          نرم‌افزار یا فیلترشکن برگزار کنید. با اشتراک صفحه و چت متنی، تصمیم‌ها
+          و لینک‌ها همان‌جا ثبت می‌شوند.
+        </p>
+      </article>
+
+      <article hlmCard class="card glass">
+        <h3 hlmCardTitle>کلاس آنلاین و آموزش مجازی</h3>
+        <p hlmCardDescription>
+          مدارس، آموزشگاه‌ها و مدرسان مستقل می‌توانند کلاس‌های زنده را با کیفیت
+          پایدار و ورود سادهٔ دانش‌پذیران از مرورگر موبایل یا دسکتاپ برگزار کنند.
+          فضای سازمانی امکان مدیریت اعضا و اتاق‌های اختصاصی را فراهم می‌کند.
+        </p>
+      </article>
+
+      <article hlmCard class="card glass">
+        <h3 hlmCardTitle>برگزاری وبینار تا ۳۰۰ نفر</h3>
+        <p hlmCardDescription>
+          در پلن پرو و مصرفی بدون محدودیت زمانی و با کیفیت تصویر تا FHD رویدادها
+          و وبینارهای خود را اجرا کنید. شرکت‌کنندگان تنها با یک لینک وارد جلسه
+          می‌شوند و پرداخت ریالی آنلاین از طریق زیبال در دسترس است.
+        </p>
+      </article>
+
+      <article hlmCard class="card glass">
+        <h3 hlmCardTitle>مشاوره و جلسات یک‌به‌یک</h3>
+        <p hlmCardDescription>
+          برای جلسات مشاوره، مصاحبهٔ شغلی یا پشتیبانی تصویری، اتاق اختصاصی
+          بسازید و لینک آن را برای مراجع بفرستید. ارتباط رمزنگاری‌شده روی
+          سرورهای داخل ایران کیفیت صدا و تصویر را حفظ می‌کند.
+        </p>
+      </article>
+    </div>
+  </section>
+
+  <!-- ---- faq ---- -->
+  <section class="faq" id="faq">
+    <h2>سؤالات متداول</h2>
+
+    <div class="faq-list">
+      @for (item of faqs; track item.question) {
+      <article hlmCard class="faq-item glass">
+        <h3>{{ item.question }}</h3>
+        <p>{{ item.answer }}</p>
+      </article>
+      }
+    </div>
+
+    <div class="faq-more">
+      <a hlmBtn variant="outline" routerLink="/pricing">
+        مشاهدهٔ تعرفه‌ها و سؤالات خرید
+      </a>
+    </div>
+  </section>
+
   <!-- ---- closing CTA ---- -->
   <section class="cta" id="cta">
-    <h2>آماده‌اید تجربه‌ای جدید از ارتباط را آغاز کنید؟</h2>
+    <h2>همین حالا یک جلسهٔ آنلاین رایگان بسازید</h2>
     <p>
       بدون نصب برنامه و بدون ساختن حساب کاربری — یک نام برای خودت انتخاب کن و
       اتاق را باز کن.
@@ -175,25 +239,27 @@
     <div class="col about">
       <app-logo [size]="30" />
       <p>
-        تحولی در دنیای ارتباطات دیجیتال با استفاده از تکنولوژی‌های روز دنیا.
+        پلتفرم ایرانی ویدیوکنفرانس، جلسهٔ آنلاین، وبینار و کلاس مجازی مستقیم در
+        مرورگر.
       </p>
     </div>
 
     <div class="col">
-      <h4>محصول</h4>
+      <h3>محصول</h3>
       <ul>
         <li><a href="#features">امکانات</a></li>
+        <li><a routerLink="/pricing">پلن‌ها</a></li>
         <li><a routerLink="/join">ورود به اتاق</a></li>
+        <li><a routerLink="/tenant/register">ثبت سازمان</a></li>
       </ul>
     </div>
 
     <div class="col">
-      <h4>پشتیبانی</h4>
-      <!-- TODO: point these at real pages once they exist. -->
+      <h3>پشتیبانی</h3>
       <ul class="soon">
+        <li><a href="#faq">سؤالات متداول</a></li>
         <li>مستندات <em>به‌زودی</em></li>
         <li>تماس با ما <em>به‌زودی</em></li>
-        <li>سؤالات متداول <em>به‌زودی</em></li>
       </ul>
     </div>
   </div>

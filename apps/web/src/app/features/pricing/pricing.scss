@@ -74,6 +74,46 @@ header {
   padding-inline-start: 20px;
   color: var(--on-surface-variant);
 }
+.usage-example {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--rk-radius-sm);
+  background: var(--surface-container-low);
+  color: var(--on-surface-variant);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.pricing-faq {
+  margin-top: 64px;
+}
+.pricing-faq > h2 {
+  margin: 0 0 24px;
+  text-align: center;
+  font-size: clamp(22px, 2.6vw, 28px);
+  font-weight: 700;
+}
+.faq-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.faq-card {
+  display: grid;
+  gap: 8px;
+  padding: 22px 24px;
+  box-shadow: var(--shadow-border);
+}
+.faq-card h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.faq-card p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.9;
+  color: var(--on-surface-variant);
+}
 .featured {
   border: 2px solid var(--primary) !important;
   background: color-mix(
@@ -113,7 +153,8 @@ header {
   }
 }
 @media (max-width: 760px) {
-  .plans {
+  .plans,
+  .faq-grid {
     grid-template-columns: 1fr;
   }
   .intro {

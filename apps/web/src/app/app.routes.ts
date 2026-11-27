@@ -1,27 +1,66 @@
 import { Route } from '@angular/router';
+import {
+  LANDING_FAQ_ITEMS,
+  PRICING_FAQ_ITEMS,
+  PRICING_SOFTWARE_SCHEMA,
+  faqPageSchema,
+} from './core/seo.data';
+import { RouteSeoData } from './core/seo.service';
+
+const seo = (data: RouteSeoData) => ({ seo: data });
 
 export const appRoutes: Route[] = [
   {
     path: '',
+    data: seo({
+      title: 'روم‌کیت | ویدیوکنفرانس و جلسه آنلاین ایرانی، بدون نصب',
+      description:
+        'روم‌کیت پلتفرم ایرانی ویدیوکنفرانس برای جلسهٔ آنلاین، وبینار و کلاس مجازی است؛ بدون نصب برنامه، مستقیم در مرورگر. پلن رایگان تا ۱۰ نفر.',
+      robots: 'index, follow',
+      jsonLd: faqPageSchema(LANDING_FAQ_ITEMS),
+    }),
     loadComponent: () =>
       import('./features/landing/landing').then((m) => m.Landing),
   },
   {
     path: 'join',
+    data: seo({
+      title: 'ورود به اتاق جلسهٔ آنلاین | روم‌کیت',
+      description:
+        'نام خود و اتاق را وارد کنید و بدون ثبت‌نام و نصب برنامه وارد جلسهٔ ویدیویی شوید.',
+      robots: 'index, follow',
+    }),
     loadComponent: () => import('./features/lobby/lobby').then((m) => m.Lobby),
   },
   {
     path: 'pricing',
+    data: seo({
+      title: 'تعرفهٔ روم‌کیت | قیمت ویدیوکنفرانس، وبینار و کلاس آنلاین',
+      description:
+        'پلن رایگان تا ۱۰ نفر و ۳۰ دقیقه، پلن پرو ماهانه ۷ میلیون تومان تا ۳۰۰ نفر با کیفیت FHD، و پلن مصرفی نفری دقیقه‌ای ۱۰۰ تومان. مقایسه و خرید آنلاین.',
+      robots: 'index, follow',
+      jsonLd: [PRICING_SOFTWARE_SCHEMA, faqPageSchema(PRICING_FAQ_ITEMS)],
+    }),
     loadComponent: () =>
       import('./features/pricing/pricing').then((m) => m.Pricing),
   },
   {
     path: 'checkout/:plan',
+    data: seo({
+      title: 'تکمیل سفارش | روم‌کیت',
+      robots: 'noindex, nofollow',
+    }),
     loadComponent: () =>
       import('./features/pricing/checkout').then((m) => m.Checkout),
   },
   {
     path: 'tenant/register',
+    data: seo({
+      title: 'ویدیوکنفرانس سازمانی | ثبت سازمان در روم‌کیت',
+      description:
+        'برای شرکت یا مؤسسهٔ خود فضای اختصاصی جلسات آنلاین بسازید: اتاق‌های سازمانی، مدیریت کاربران و پرداخت ریالی.',
+      robots: 'index, follow',
+    }),
     loadComponent: () =>
       import('./features/tenant-signup/tenant-signup').then(
         (m) => m.TenantSignup,
@@ -29,27 +68,51 @@ export const appRoutes: Route[] = [
   },
   {
     path: 'login',
-    data: { mode: 'login' },
+    data: {
+      mode: 'login',
+      ...seo({
+        title: 'ورود | روم‌کیت',
+        robots: 'noindex, follow',
+      }),
+    },
     loadComponent: () =>
       import('./features/auth/auth-page').then((m) => m.AuthPage),
   },
   {
     path: 'register',
-    data: { mode: 'register' },
+    data: {
+      mode: 'register',
+      ...seo({
+        title: 'ثبت‌نام | روم‌کیت',
+        robots: 'noindex, follow',
+      }),
+    },
     loadComponent: () =>
       import('./features/auth/auth-page').then((m) => m.AuthPage),
   },
   {
     path: 'profile',
+    data: seo({
+      title: 'حساب کاربری | روم‌کیت',
+      robots: 'noindex, nofollow',
+    }),
     loadComponent: () =>
       import('./features/profile/profile').then((m) => m.Profile),
   },
   {
     path: 't/:tenantKey/:room/call',
+    data: seo({
+      title: 'اتاق جلسهٔ سازمانی | روم‌کیت',
+      robots: 'noindex, nofollow',
+    }),
     loadComponent: () => import('./features/room/room').then((m) => m.Room),
   },
   {
     path: 't/:tenantKey/:room',
+    data: seo({
+      title: 'ورود به اتاق سازمانی | روم‌کیت',
+      robots: 'noindex, nofollow',
+    }),
     loadComponent: () =>
       import('./features/tenant-room-entry/tenant-room-entry').then(
         (m) => m.TenantRoomEntry,
@@ -57,12 +120,28 @@ export const appRoutes: Route[] = [
   },
   {
     path: 'admin',
+    data: seo({
+      title: 'مدیریت | روم‌کیت',
+      robots: 'noindex, nofollow',
+    }),
     loadComponent: () =>
       import('./features/admin/admin-page').then((m) => m.AdminPage),
   },
   {
     path: 'room/:room',
+    data: seo({
+      title: 'اتاق جلسه | روم‌کیت',
+      robots: 'noindex, nofollow',
+    }),
     loadComponent: () => import('./features/room/room').then((m) => m.Room),
   },
-  { path: '**', redirectTo: '' },
+  {
+    path: '**',
+    data: seo({
+      title: 'صفحه پیدا نشد | روم‌کیت',
+      robots: 'noindex, nofollow',
+    }),
+    loadComponent: () =>
+      import('./features/not-found/not-found').then((m) => m.NotFound),
+  },
 ];

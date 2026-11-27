@@ -1,5 +1,12 @@
+import { isPlatformBrowser } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Injectable, computed, inject, signal } from '@angular/core';
+import {
+  Injectable,
+  PLATFORM_ID,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 export interface AuthUser {
@@ -23,17 +30,23 @@ const TOKEN_KEY = 'roomkit.token';
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly http = inject(HttpClient);
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
   readonly user = signal<AuthUser | null>(null);
   readonly ready = signal(false);
   readonly isLoggedIn = computed(() => this.user() !== null);
 
   get token(): string | null {
+    if (!this.isBrowser) return null;
     return localStorage.getItem(TOKEN_KEY);
   }
 
   /** Restores the session on boot; safe to call when no token is stored. */
   async restore(): Promise<void> {
+    if (!this.isBrowser) {
+      this.ready.set(true);
+      return;
+    }
     const token = this.token;
     if (!token) {
       this.ready.set(true);
@@ -91,13 +104,13 @@ export class AuthService {
   }
 
   logout(): void {
-    localStorage.removeItem(TOKEN_KEY);
+    if (this.isBrowser) localStorage.removeItem(TOKEN_KEY);
     this.user.set(null);
   }
 
   /** Used by account-creating flows that return the normal auth contract. */
   establishSession(res: AuthResult): void {
-    localStorage.setItem(TOKEN_KEY, res.token);
+    if (this.isBrowser) localStorage.setItem(TOKEN_KEY, res.token);
     this.user.set(res.user);
   }
 
