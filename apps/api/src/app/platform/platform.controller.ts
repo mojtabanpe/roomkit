@@ -309,7 +309,9 @@ export class PlatformController {
       throw new HttpException(
         admission.reason === 'duration_exceeded'
           ? `زمان ${Math.round((cap ?? 0) / 60)} دقیقه‌ای این جلسه به پایان رسیده است.`
-          : 'اعتبار این حساب تمام شده است.',
+          : admission.reason === 'subscription_expired'
+            ? 'اشتراک پرو این سازمان منقضی شده است.'
+            : 'اعتبار این حساب تمام شده است.',
         admission.reason === 'duration_exceeded'
           ? HttpStatus.GONE
           : HttpStatus.PAYMENT_REQUIRED,

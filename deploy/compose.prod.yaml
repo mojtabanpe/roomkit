@@ -63,6 +63,10 @@ services:
       # missing value degrades to "reuses another secret", never to "unsigned".
       RECORDING_LINK_SECRET: ${RECORDING_LINK_SECRET:-}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://roomkit.ir}
+      ZIBAL_MERCHANT: ${ZIBAL_MERCHANT:-}
+      ZIBAL_SANDBOX: ${ZIBAL_SANDBOX:-false}
+      ZIBAL_CALLBACK_URL: ${ZIBAL_CALLBACK_URL:-https://roomkit.ir/api/payments/callback}
+      TENANT_PORTAL_URL: ${TENANT_PORTAL_URL:-https://tenant.roomkit.ir}
     volumes:
       - recordings:/recordings:ro
     expose:

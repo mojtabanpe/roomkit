@@ -2,12 +2,20 @@ import { Transform } from 'class-transformer';
 import {
   IsEmail,
   IsIn,
+  IsInt,
   IsNotEmpty,
+  IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
+import {
+  USAGE_MAX_TOPUP_TOMAN,
+  USAGE_MIN_TOPUP_TOMAN,
+} from '../../billing/billing.constants';
 
 export const PUBLIC_PLAN_CODES = ['free', 'pro', 'usage'] as const;
 export type PublicPlanCode = (typeof PUBLIC_PLAN_CODES)[number];
@@ -31,6 +39,17 @@ export class CreateTenantWorkspaceDto {
 
   @IsIn(PUBLIC_PLAN_CODES, { message: 'پلن انتخاب‌شده معتبر نیست.' })
   plan!: PublicPlanCode;
+
+  /** Initial wallet top-up in Toman when registering on the `usage` plan. */
+  @IsOptional()
+  @IsInt({ message: 'مبلغ شارژ باید عدد صحیح به تومان باشد.' })
+  @Min(USAGE_MIN_TOPUP_TOMAN, {
+    message: `حداقل مبلغ شارژ ${USAGE_MIN_TOPUP_TOMAN.toLocaleString('fa-IR')} تومان است.`,
+  })
+  @Max(USAGE_MAX_TOPUP_TOMAN, {
+    message: `حداکثر مبلغ هر بار شارژ ${USAGE_MAX_TOPUP_TOMAN.toLocaleString('fa-IR')} تومان است.`,
+  })
+  topupAmountToman?: number;
 }
 
 export class RegisterTenantDto extends CreateTenantWorkspaceDto {

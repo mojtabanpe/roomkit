@@ -4,6 +4,8 @@ import { firstValueFrom } from 'rxjs';
 
 export type PlanMode = 'unlimited' | 'pay_as_you_go' | 'prepaid';
 export type MemberStatus = 'pending' | 'active' | 'rejected';
+export type PaymentOrderKind = 'pro_subscription' | 'usage_topup';
+export type PaymentOrderStatus = 'PENDING' | 'PAID' | 'FAILED';
 
 export interface TenantSession {
   id: string;
@@ -16,12 +18,27 @@ export interface TenantOverview {
   tenant: { name: string; key: string; active: boolean };
   subscription: {
     planMode: PlanMode;
+    paidUntil: string | null;
+    subscriptionExpired: boolean;
     includedUnits: number;
     usedUnits: number;
     creditLimitUnits: number;
     remainingUnits: number | null;
   };
   roomLimits: RoomConnectionLimits;
+}
+
+export interface PaymentOrderSummary {
+  id: string;
+  kind: PaymentOrderKind;
+  months: number | null;
+  units: number | null;
+  amountRial: number;
+  amountToman: number;
+  status: PaymentOrderStatus;
+  refNumber: string | null;
+  createdAt: string;
+  paidAt: string | null;
 }
 
 export interface RoomConnectionLimits {
@@ -132,6 +149,35 @@ export class TenantApiService {
     return this.post<{ assigned: string[]; unavailable: string[] }>(
       `/api/tenant-portal/rooms/${encodeURIComponent(slug)}/users`,
       { usernames },
+    );
+  }
+
+  billingOrders(): Promise<PaymentOrderSummary[]> {
+    return this.get<PaymentOrderSummary[]>('/api/tenant-portal/billing/orders');
+  }
+
+  buyPro(): Promise<{ orderId: string; paymentUrl: string }> {
+    return this.post<{ orderId: string; paymentUrl: string }>(
+      '/api/tenant-portal/billing/pro',
+      {},
+    );
+  }
+
+  topupWallet(
+    amountToman: number,
+  ): Promise<{ orderId: string; paymentUrl: string }> {
+    return this.post<{ orderId: string; paymentUrl: string }>(
+      '/api/tenant-portal/billing/topup',
+      { amountToman },
+    );
+  }
+
+  verifyOrder(
+    orderId: string,
+  ): Promise<{ status: 'paid' | 'failed' | 'pending' }> {
+    return this.post<{ status: 'paid' | 'failed' | 'pending' }>(
+      `/api/tenant-portal/billing/orders/${encodeURIComponent(orderId)}/verify`,
+      {},
     );
   }
 

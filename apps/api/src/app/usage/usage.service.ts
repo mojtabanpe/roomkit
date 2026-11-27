@@ -7,6 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
+import { isSubscriptionExpired } from '../billing/billing.constants';
 import { TenantBalance } from '../database/entities/tenant-balance.entity';
 import { Tenant } from '../database/entities/tenant.entity';
 import { UsageEvent } from '../database/entities/usage-event.entity';
@@ -19,10 +20,12 @@ const DEFAULT_SWEEP_SECONDS = 15;
 
 export interface BalanceView {
   planMode: Tenant['planMode'];
+  paidUntil: string | null;
+  subscriptionExpired: boolean;
   includedUnits: number;
   usedUnits: number;
   creditLimitUnits: number;
-  /** Null when the plan is `unlimited` — there is nothing left to run out of. */
+  /** Null when the plan is `unlimited` and not expired. */
   remainingUnits: number | null;
 }
 
@@ -70,8 +73,10 @@ export class UsageService implements OnModuleInit, OnModuleDestroy {
    * the other two share one rule, because prepaid is simply pay-as-you-go with
    * a credit limit of zero.
    */
-  async canAdmit(tenant: Tenant): Promise<boolean> {
-    if (tenant.planMode === 'unlimited') return true;
+  async canAdmit(tenant: Tenant, now = new Date()): Promise<boolean> {
+    if (tenant.planMode === 'unlimited') {
+      return !isSubscriptionExpired(tenant, now);
+    }
     const balance = await this.balances.findOne({
       where: { tenantId: tenant.id },
     });
@@ -79,19 +84,24 @@ export class UsageService implements OnModuleInit, OnModuleDestroy {
     return balance.usedUnits < balance.includedUnits + balance.creditLimitUnits;
   }
 
-  async balanceOf(tenant: Tenant): Promise<BalanceView> {
+  async balanceOf(tenant: Tenant, now = new Date()): Promise<BalanceView> {
     const balance =
       (await this.balances.findOne({ where: { tenantId: tenant.id } })) ??
       this.balances.create({ tenantId: tenant.id });
+    const subscriptionExpired = isSubscriptionExpired(tenant, now);
 
     return {
       planMode: tenant.planMode,
+      paidUntil: tenant.paidUntil?.toISOString() ?? null,
+      subscriptionExpired,
       includedUnits: balance.includedUnits,
       usedUnits: balance.usedUnits,
       creditLimitUnits: balance.creditLimitUnits,
       remainingUnits:
         tenant.planMode === 'unlimited'
-          ? null
+          ? subscriptionExpired
+            ? 0
+            : null
           : balance.includedUnits +
             balance.creditLimitUnits -
             balance.usedUnits,
@@ -210,7 +220,7 @@ export class UsageService implements OnModuleInit, OnModuleDestroy {
 
       for (const tenantId of touched) {
         await this.evictExpiredRooms(tenantId, now);
-        await this.evictIfSpent(tenantId);
+        await this.evictIfSpent(tenantId, now);
       }
     } finally {
       this.sweeping = false;
@@ -246,13 +256,18 @@ export class UsageService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async evictIfSpent(tenantId: string): Promise<void> {
+  private async evictIfSpent(tenantId: string, now = new Date()): Promise<void> {
     const balance = await this.balances.findOne({
       where: { tenantId },
       relations: { tenant: true },
     });
-    if (!balance?.tenant || balance.tenant.planMode === 'unlimited') return;
-    if (balance.usedUnits < balance.includedUnits + balance.creditLimitUnits) {
+    if (!balance?.tenant) return;
+    if (balance.tenant.planMode === 'unlimited') {
+      if (!isSubscriptionExpired(balance.tenant, now)) return;
+    } else if (
+      balance.usedUnits <
+      balance.includedUnits + balance.creditLimitUnits
+    ) {
       return;
     }
 

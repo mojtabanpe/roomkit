@@ -178,6 +178,16 @@ code {
   gap: 8px;
   white-space: nowrap;
 }
+.preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.billing-meta {
+  color: var(--on-surface-variant);
+  font-size: 14px;
+  line-height: 1.8;
+}
 .loading {
   display: grid;
   min-block-size: 420px;

@@ -2,6 +2,7 @@ import { InitialSchema1785658283780 } from './1785658283780-InitialSchema';
 import { AddTenantMembers1786000000000 } from './1786000000000-AddTenantMembers';
 import { AddIndependentTenantAccounts1786700000000 } from './1786700000000-AddIndependentTenantAccounts';
 import { AddTenantWebhooksAndSessionCap1787200000000 } from './1787200000000-AddTenantWebhooksAndSessionCap';
+import { AddBillingAndPaidUntil1787900000000 } from './1787900000000-AddBillingAndPaidUntil';
 
 /**
  * Migrations are listed explicitly rather than found with a glob.
@@ -18,4 +19,5 @@ export const MIGRATIONS = [
   AddTenantMembers1786000000000,
   AddIndependentTenantAccounts1786700000000,
   AddTenantWebhooksAndSessionCap1787200000000,
+  AddBillingAndPaidUntil1787900000000,
 ];

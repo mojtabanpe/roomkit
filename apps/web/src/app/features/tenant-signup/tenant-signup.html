@@ -9,27 +9,32 @@
   @if (result(); as created) {
   <section hlmCard class="success-card" aria-live="polite">
     <span class="success-mark" aria-hidden="true">✓</span>
-    <p class="eyebrow">فروشگاه آماده است</p>
+    <p class="eyebrow">سازمان آماده است</p>
     <h1>{{ created.tenant.name }}</h1>
     <p>
-      طرح {{ selectedPlan().label }} برای شناسه
+      سازمان با شناسه
       <code class="latin">{{ created.tenant.key }}</code>
       ثبت شد.
     </p>
+    @if (created.paymentError; as paymentError) {
+    <div hlmAlert variant="destructive" role="alert">
+      <p hlmAlertDescription>{{ paymentError }}</p>
+    </div>
+    }
     <div class="next-step">
       <strong>مرحله بعد</strong>
-      <span>در پنل tenant با ایمیل و رمز سازمانی همین فرم وارد شوید.</span>
+      <span>در پنل سازمان با ایمیل و رمز سازمانی همین فرم وارد شوید.</span>
     </div>
-    <a hlmBtn size="lg" [href]="portalUrl()">ورود به پنل فروشگاه</a>
+    <a hlmBtn size="lg" [href]="portalUrl()">ورود به پنل سازمان</a>
     <a hlmBtn variant="ghost" routerLink="/join">بازگشت به روم‌کیت</a>
   </section>
   } @else {
   <section class="onboarding">
     <aside class="summary">
-      <p class="eyebrow">راه‌اندازی فروشگاه</p>
+      <p class="eyebrow">راه‌اندازی سازمان</p>
       <h1>حساب سازمانی روم‌کیت را بسازید</h1>
       <p>
-        این حساب برای مدیریت اشتراک، اعتبار و API فروشگاه شماست و از حساب
+        این حساب برای مدیریت اشتراک، اعتبار و API سازمان شماست و از حساب
         مهمان‌های جلسه جدا می‌ماند.
       </p>
 
@@ -44,17 +49,22 @@
       </article>
 
       <ol aria-label="مراحل فعال‌سازی">
-        <li class="active"><span>۱</span> ساخت حساب فروشگاه</li>
-        <li><span>۲</span> ورود به داشبورد tenant</li>
+        <li class="active"><span>۱</span> ساخت حساب سازمانی</li>
+        @if (plan() !== 'free') {
+        <li><span>۲</span> پرداخت آنلاین از طریق درگاه زیبال</li>
+        <li><span>۳</span> ورود به پنل سازمان و شروع جلسات</li>
+        } @else {
+        <li><span>۲</span> ورود به پنل سازمان</li>
         <li><span>۳</span> دریافت و مدیریت توکن API</li>
+        }
       </ol>
     </aside>
 
     <form hlmCard (submit)="$event.preventDefault(); submit()">
       <div class="form-head">
-        <p class="eyebrow">اطلاعات فروشگاه</p>
+        <p class="eyebrow">اطلاعات سازمان</p>
         <h2>شروع همکاری</h2>
-        <p>هویت tenant مستقل ساخته می‌شود و هنوز هیچ کاربری عضو آن نیست.</p>
+        <p>هویت سازمانی مستقل ساخته می‌شود و هنوز هیچ کاربری عضو آن نیست.</p>
       </div>
 
       @if (error(); as message) {
@@ -79,7 +89,7 @@
       </label>
 
       <label class="field">
-        <span hlmLabel>شناسه لاتین فروشگاه</span>
+        <span hlmLabel>شناسه لاتین سازمان</span>
         <input
           hlmInput
           class="latin"
@@ -99,7 +109,7 @@
       </label>
 
       <label class="field">
-        <span hlmLabel>ایمیل ورود tenant</span>
+        <span hlmLabel>ایمیل ورود سازمان</span>
         <input
           hlmInput
           type="email"
@@ -114,7 +124,7 @@
       </label>
 
       <label class="field">
-        <span hlmLabel>رمز عبور tenant</span>
+        <span hlmLabel>رمز عبور سازمان</span>
         <input
           hlmInput
           type="password"
@@ -129,14 +139,55 @@
         <small>حداقل ۸ نویسه.</small>
       </label>
 
+      @if (plan() === 'usage') {
+      <div class="field">
+        <span hlmLabel>مبلغ شارژ اولیه کیف‌پول (تومان)</span>
+        <div class="preset-row" role="group" aria-label="مبالغ پیشنهادی شارژ">
+          @for (preset of presetAmounts; track preset) {
+          <button
+            hlmBtn
+            type="button"
+            size="sm"
+            [variant]="topupAmountToman() === preset ? 'default' : 'outline'"
+            (click)="setTopupAmount(preset)"
+          >
+            {{ preset.toLocaleString('fa-IR') }} تومان
+          </button>
+          }
+        </div>
+        <input
+          hlmInput
+          type="number"
+          dir="ltr"
+          [min]="minTopup"
+          [max]="maxTopup"
+          step="100"
+          [ngModel]="topupAmountToman()"
+          (ngModelChange)="setTopupAmount($event)"
+          name="topupAmountToman"
+          required
+        />
+        <small>
+          معادل
+          <strong>{{ topupMinutes().toLocaleString('fa-IR') }} نفر-دقیقه</strong>
+          (نفری دقیقه‌ای ۱۰۰ تومان · حداقل ۵۰٬۰۰۰ و حداکثر ۱۰٬۰۰۰٬۰۰۰ تومان، مضرب ۱۰۰ تومان)
+        </small>
+      </div>
+      }
+
       <button hlmBtn size="lg" type="submit" [disabled]="!canSubmit()">
         @if (busy()) {
         <hlm-spinner />
-        در حال ساخت فروشگاه } @else { ساخت فروشگاه و ادامه }
+        @if (plan() === 'free') { در حال ساخت سازمان } @else { در حال انتقال به درگاه زیبال }
+        } @else {
+        @if (plan() === 'pro') { ساخت سازمان و پرداخت ۷٬۰۰۰٬۰۰۰ تومان }
+        @else if (plan() === 'usage') { ساخت سازمان و پرداخت آنلاین }
+        @else { ساخت سازمان و ادامه }
+        }
       </button>
 
       <p class="login-note">
-        حساب کاربری عادی و حساب tenant کاملاً مستقل هستند.
+        حساب کاربری عادی و حساب سازمانی کاملاً مستقل هستند.
       </p>
     </form>
   </section>

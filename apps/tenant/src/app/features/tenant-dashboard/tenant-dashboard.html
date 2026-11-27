@@ -37,6 +37,10 @@
     <div hlmAlert variant="destructive" role="alert">
       <p hlmAlertDescription>{{ message }}</p>
     </div>
+    } @if (notice(); as message) {
+    <div hlmAlert role="status">
+      <p hlmAlertDescription>{{ message }}</p>
+    </div>
     }
     <div class="dashboard-auth__copy">
       <p class="dashboard-eyebrow">روم‌کیت سازمانی</p>
@@ -147,6 +151,24 @@
             >{{ rooms().length.toLocaleString('fa-IR') }}</b
           >
         </button>
+        <button
+          class="dashboard-nav__item"
+          type="button"
+          [class.is-active]="tab() === 'billing'"
+          [attr.aria-pressed]="tab() === 'billing'"
+          (click)="selectTab('billing')"
+        >
+          <svg
+            class="dashboard-nav__icon"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path
+              d="M3 7.5A2.5 2.5 0 0 1 5.5 5h13A2.5 2.5 0 0 1 21 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5v-9Zm0 2.5h18M7 15h4"
+            />
+          </svg>
+          <span>اشتراک و کیف‌پول</span>
+        </button>
       </nav>
 
       <div class="dashboard-sidebar__footer">
@@ -185,8 +207,17 @@
       <section class="metrics" aria-label="خلاصهٔ سازمان">
         <article hlmCard class="metric">
           <span>طرح فعال</span>
-          <strong>{{ planLabels[data.subscription.planMode] }}</strong>
+          <strong>
+            {{ planLabels[data.subscription.planMode] }}
+            @if (data.subscription.subscriptionExpired) {
+            <span hlmBadge variant="destructive">منقضی</span>
+            }
+          </strong>
+          @if (data.subscription.paidUntil) {
+          <small>اعتبار تا {{ formatDate(data.subscription.paidUntil) }}</small>
+          } @else {
           <small>اشتراک فعلی سازمان</small>
+          }
         </article>
         <article hlmCard class="metric">
           <span>مصرف</span>
@@ -375,7 +406,7 @@
           </table>
         </div>
       </section>
-      } @else {
+      } @else if (tab() === 'rooms') {
       <header class="dashboard-page-head">
         <div class="dashboard-page-head__copy">
           <p class="dashboard-eyebrow">فضاهای گفتگو</p>
@@ -539,6 +570,175 @@
               <tr hlmTr>
                 <td hlmTd colspan="5" class="dashboard-table__empty">
                   هنوز رومی ساخته نشده است.
+                </td>
+              </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+      } @else {
+      <header class="dashboard-page-head">
+        <div class="dashboard-page-head__copy">
+          <p class="dashboard-eyebrow">مالی و پرداخت آنلاین زیبال</p>
+          <h1 class="dashboard-page-title">اشتراک و کیف‌پول</h1>
+          <p class="dashboard-page-description">
+            اشتراک ماهانه پرو را خرید یا تمدید کنید و یا کیف‌پول مصرفی سازمان را شارژ کنید.
+          </p>
+        </div>
+      </header>
+
+      <section class="split">
+        <article hlmCard class="panel">
+          <div class="panel-head">
+            <h2>اشتراک پرو</h2>
+            <p>۷٬۰۰۰٬۰۰۰ تومان ماهانه · تا ۳۰۰ نفر هم‌زمان و جلسه نامحدود</p>
+          </div>
+          @if (data.subscription.planMode === 'unlimited' && data.subscription.paidUntil) {
+          <p class="billing-meta">
+            @if (data.subscription.subscriptionExpired) {
+            اشتراک پرو در تاریخ <strong>{{ formatDate(data.subscription.paidUntil) }}</strong> منقضی شده است.
+            } @else {
+            اشتراک پرو تا تاریخ <strong>{{ formatDate(data.subscription.paidUntil) }}</strong> فعال است.
+            }
+          </p>
+          } @else if (data.subscription.planMode === 'unlimited') {
+          <p class="billing-meta">اشتراک نامحدود شما به‌صورت دائمی فعال است.</p>
+          }
+          <button
+            hlmBtn
+            type="button"
+            (click)="buyPro()"
+            [disabled]="billingBusy() || loading()"
+          >
+            @if (billingBusy()) {
+            <hlm-spinner />
+            در حال انتقال به درگاه
+            } @else {
+            خرید / تمدید پلن پرو (۷٬۰۰۰٬۰۰۰ تومان)
+            }
+          </button>
+        </article>
+
+        <article hlmCard class="panel">
+          <div class="panel-head">
+            <h2>شارژ کیف‌پول مصرفی</h2>
+            <p>نفری دقیقه‌ای ۱۰۰ تومان · بدون سقف ۳۰ دقیقه‌ای و بدون محدودیت کیفیت</p>
+          </div>
+          <div class="preset-row" role="group" aria-label="مبالغ پیشنهادی شارژ">
+            @for (preset of presetAmounts; track preset) {
+            <button
+              hlmBtn
+              type="button"
+              size="sm"
+              [variant]="topupAmountToman() === preset ? 'default' : 'outline'"
+              (click)="setTopupAmount(preset)"
+            >
+              {{ formatToman(preset) }}
+            </button>
+            }
+          </div>
+          <label class="field">
+            <span hlmLabel>مبلغ دلخواه (تومان)</span>
+            <input
+              hlmInput
+              type="number"
+              dir="ltr"
+              [min]="minTopup"
+              [max]="maxTopup"
+              step="100"
+              [ngModel]="topupAmountToman()"
+              (ngModelChange)="setTopupAmount($event)"
+              name="topupAmountToman"
+            />
+            <small>
+              معادل
+              <strong>{{ topupMinutes().toLocaleString('fa-IR') }} نفر-دقیقه</strong>
+              (حداقل ۵۰٬۰۰۰ و حداکثر ۱۰٬۰۰۰٬۰۰۰ تومان، مضرب ۱۰۰ تومان)
+            </small>
+          </label>
+          <button
+            hlmBtn
+            type="button"
+            (click)="topupWallet()"
+            [disabled]="billingBusy() || loading() || !topupValid()"
+          >
+            @if (billingBusy()) {
+            <hlm-spinner />
+            در حال انتقال به درگاه
+            } @else {
+            پرداخت و شارژ کیف‌پول
+            }
+          </button>
+        </article>
+      </section>
+
+      <section hlmCard class="dashboard-table-card list">
+        <div class="dashboard-table-card__head">
+          <div>
+            <h2>تراکنش‌های اخیر</h2>
+            <p>۲۰ سفارش پرداخت اخیر سازمان</p>
+          </div>
+          <span hlmBadge variant="secondary"
+            >{{ orders().length.toLocaleString('fa-IR') }} تراکنش</span
+          >
+        </div>
+
+        <div hlmTableContainer class="dashboard-table-wrap">
+          <table hlmTable class="dashboard-table">
+            <caption hlmCaption class="sr-only">
+              تراکنش‌های اخیر سازمان
+            </caption>
+            <thead hlmTHead>
+              <tr hlmTr>
+                <th hlmTh scope="col">نوع سفارش</th>
+                <th hlmTh scope="col">مبلغ</th>
+                <th hlmTh scope="col">وضعیت</th>
+                <th hlmTh scope="col">کد پیگیری</th>
+                <th hlmTh scope="col">تاریخ</th>
+                <th hlmTh scope="col" class="dashboard-table__actions">
+                  عملیات
+                </th>
+              </tr>
+            </thead>
+            <tbody hlmTBody>
+              @for (order of orders(); track order.id) {
+              <tr hlmTr>
+                <td hlmTd><strong>{{ orderKindLabels[order.kind] }}</strong></td>
+                <td hlmTd class="dashboard-table__number">
+                  {{ formatToman(order.amountToman) }}
+                </td>
+                <td hlmTd>
+                  <span
+                    hlmBadge
+                    [variant]="order.status === 'PAID' ? 'default' : order.status === 'FAILED' ? 'destructive' : 'secondary'"
+                  >
+                    {{ orderStatusLabels[order.status] }}
+                  </span>
+                </td>
+                <td hlmTd><code>{{ order.refNumber ?? '—' }}</code></td>
+                <td hlmTd>{{ formatDate(order.paidAt ?? order.createdAt) }}</td>
+                <td hlmTd>
+                  @if (order.status === 'PENDING') {
+                  <button
+                    hlmBtn
+                    size="sm"
+                    variant="outline"
+                    type="button"
+                    (click)="recheckOrder(order)"
+                    [disabled]="loading()"
+                  >
+                    بررسی دوباره
+                  </button>
+                  } @else {
+                  <span>—</span>
+                  }
+                </td>
+              </tr>
+              } @empty {
+              <tr hlmTr>
+                <td hlmTd colspan="6" class="dashboard-table__empty">
+                  هنوز تراکنشی ثبت نشده است.
                 </td>
               </tr>
               }

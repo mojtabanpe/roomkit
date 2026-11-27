@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { isSubscriptionExpired } from '../billing/billing.constants';
 import { TenantBalance } from '../database/entities/tenant-balance.entity';
 import { Tenant } from '../database/entities/tenant.entity';
 import {
@@ -44,16 +45,21 @@ export class TenantPortalController {
     const includedUnits = balance?.includedUnits ?? 0;
     const usedUnits = balance?.usedUnits ?? 0;
     const creditLimitUnits = balance?.creditLimitUnits ?? 0;
+    const subscriptionExpired = isSubscriptionExpired(tenant);
     return {
       tenant: { name: tenant.name, key: tenant.key, active: tenant.active },
       subscription: {
         planMode: tenant.planMode,
+        paidUntil: tenant.paidUntil?.toISOString() ?? null,
+        subscriptionExpired,
         includedUnits,
         usedUnits,
         creditLimitUnits,
         remainingUnits:
           tenant.planMode === 'unlimited'
-            ? null
+            ? subscriptionExpired
+              ? 0
+              : null
             : includedUnits + creditLimitUnits - usedUnits,
       },
       roomLimits: this.policies.limits(tenant),

@@ -49,6 +49,13 @@ export class Tenant {
   @Column({ type: 'varchar', length: 16, default: 'prepaid' })
   planMode!: PlanMode;
 
+  /**
+   * End of the current paid Pro subscription period. Null on an `unlimited`
+   * tenant means a manual admin grant with no expiry.
+   */
+  @Column({ type: 'timestamptz', nullable: true })
+  paidUntil!: Date | null;
+
   @Column({ type: 'boolean', default: true })
   active!: boolean;
 

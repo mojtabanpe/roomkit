@@ -1,6 +1,7 @@
 import { ApiKey } from './api-key.entity';
 import { MeetingSession } from './meeting-session.entity';
 import { Message } from './message.entity';
+import { PaymentOrder } from './payment-order.entity';
 import { Recording } from './recording.entity';
 import { Room } from './room.entity';
 import { TenantBalance } from './tenant-balance.entity';
@@ -26,4 +27,5 @@ export const ENTITIES = [
   TenantBalance,
   UsageEvent,
   Recording,
+  PaymentOrder,
 ];

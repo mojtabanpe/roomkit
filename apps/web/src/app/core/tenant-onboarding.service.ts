@@ -8,6 +8,7 @@ export interface TenantWorkspaceInput {
   tenantName: string;
   tenantKey: string;
   plan: PublicPlanCode;
+  topupAmountToman?: number;
 }
 
 export interface RegisterTenantInput extends TenantWorkspaceInput {
@@ -17,7 +18,9 @@ export interface RegisterTenantInput extends TenantWorkspaceInput {
 
 export interface TenantWorkspaceResult {
   tenant: { name: string; key: string };
-  subscription: { plan: PublicPlanCode };
+  subscription: { plan: PublicPlanCode; planMode?: string };
+  paymentUrl: string | null;
+  paymentError?: string;
 }
 
 @Injectable({

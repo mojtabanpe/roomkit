@@ -11,6 +11,7 @@ describe('TenantRoomPolicyService', () => {
       key: 'store',
       active: true,
       planMode: 'prepaid',
+      paidUntil: null,
       maxParticipants: 100,
       ...overrides,
     }) as Tenant;
@@ -80,5 +81,44 @@ describe('TenantRoomPolicyService', () => {
       ),
     ).resolves.toEqual({ allowed: false, reason: 'duration_exceeded' });
     expect(balances.findOne).not.toHaveBeenCalled();
+  });
+
+  it('blocks admission when Pro paidUntil is expired, while allowing manual unlimited (paidUntil null)', async () => {
+    const events = { findOne: jest.fn(), find: jest.fn().mockResolvedValue([{ room: 'store~a' }]) };
+    const service = new TenantRoomPolicyService(
+      {} as never,
+      {} as never,
+      events as never,
+    );
+    const now = new Date('2026-12-01T00:00:00.000Z');
+
+    await expect(
+      service.admission(
+        tenant({
+          planMode: 'unlimited',
+          paidUntil: new Date('2026-11-30T23:59:59.000Z'),
+        }),
+        'store~a',
+        now,
+      ),
+    ).resolves.toEqual({ allowed: false, reason: 'subscription_expired' });
+
+    await expect(
+      service.expiredRooms(
+        tenant({
+          planMode: 'unlimited',
+          paidUntil: new Date('2026-11-30T23:59:59.000Z'),
+        }),
+        now,
+      ),
+    ).resolves.toEqual(['store~a']);
+
+    await expect(
+      service.admission(
+        tenant({ planMode: 'unlimited', paidUntil: null }),
+        'store~a',
+        now,
+      ),
+    ).resolves.toEqual({ allowed: true });
   });
 });

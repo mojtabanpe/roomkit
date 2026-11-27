@@ -1,24 +1,21 @@
 <main class="page checkout">
   <a hlmBtn variant="ghost" routerLink="/pricing">بازگشت به پلن‌ها</a>
   <section hlmCard>
-    <p>تکمیل سفارش فروشگاه</p>
-    <h1>پلن {{ plan()[1] }}</h1>
-    <strong>{{ plan()[2] }}</strong>
+    <p>تکمیل سفارش سازمان</p>
+    <h1>پلن {{ plan().label }}</h1>
+    <strong>{{ plan().price }}</strong>
     <hr />
-    <p>
-      درگاه پرداخت در مرحلهٔ بعد به این سفارش متصل می‌شود. فعلاً حساب سازمانی
-      و فضای tenant شما ساخته می‌شود.
-    </p>
+    <p>{{ plan().description }}</p>
     <div class="actions">
       <a
         hlmBtn
         routerLink="/tenant/register"
-        [queryParams]="{ plan: plan()[0] }"
+        [queryParams]="{ plan: plan().code }"
       >
-        ثبت‌نام فروشگاه و ادامه
+        ثبت‌نام سازمان و ادامه
       </a>
       <a hlmBtn variant="outline" [href]="tenantPortalUrl">
-        قبلاً فروشگاه ساخته‌اید؟
+        قبلاً سازمان ساخته‌اید؟
       </a>
     </div>
   </section>

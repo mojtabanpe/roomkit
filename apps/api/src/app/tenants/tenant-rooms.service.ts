@@ -176,7 +176,9 @@ export class TenantRoomsService {
       throw new HttpException(
         admission.reason === 'duration_exceeded'
           ? 'زمان ۳۰ دقیقه‌ای این جلسه به پایان رسیده است.'
-          : 'اعتبار این tenant تمام شده است.',
+          : admission.reason === 'subscription_expired'
+            ? 'اشتراک پرو این سازمان منقضی شده است.'
+            : 'اعتبار این tenant تمام شده است.',
         admission.reason === 'duration_exceeded'
           ? HttpStatus.GONE
           : HttpStatus.PAYMENT_REQUIRED,

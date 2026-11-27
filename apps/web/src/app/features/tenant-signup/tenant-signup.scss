@@ -160,6 +160,12 @@ form {
   line-height: 1.7;
 }
 
+.preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .account-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from '../auth/auth.module';
+import { BillingModule } from '../billing/billing.module';
 import { ApiKey } from '../database/entities/api-key.entity';
 import { Room } from '../database/entities/room.entity';
 import { TenantBalance } from '../database/entities/tenant-balance.entity';
@@ -15,6 +16,7 @@ import { AdminGuard } from './admin.guard';
 import { ApiKeyGuard } from './api-key.guard';
 import { TenantsService } from './tenants.service';
 import { TenantPortalController } from './tenant-portal.controller';
+import { TenantBillingController } from './tenant-billing.controller';
 import { TenantOnboardingService } from './tenant-onboarding.service';
 import { TenantOnboardingController } from './tenant-onboarding.controller';
 import { TenantAuthService } from './tenant-auth.service';
@@ -39,11 +41,13 @@ import { TenantWebhookService } from './tenant-webhook.service';
       UsageEvent,
     ]),
     AuthModule,
+    BillingModule,
     LivekitModule,
   ],
   controllers: [
     AdminController,
     TenantPortalController,
+    TenantBillingController,
     TenantOnboardingController,
     TenantAuthController,
     TenantRoomsController,

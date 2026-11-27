@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, LessThanOrEqual, Repository } from 'typeorm';
+import { isSubscriptionExpired } from '../billing/billing.constants';
 import { TenantBalance } from '../database/entities/tenant-balance.entity';
 import { Tenant } from '../database/entities/tenant.entity';
 import { UsageEvent } from '../database/entities/usage-event.entity';
@@ -19,7 +20,10 @@ export const FREE_ROOM_LIMITS: Readonly<RoomConnectionLimits> = {
 
 export type RoomAdmission =
   | { allowed: true }
-  | { allowed: false; reason: 'balance_exhausted' | 'duration_exceeded' };
+  | {
+      allowed: false;
+      reason: 'balance_exhausted' | 'duration_exceeded' | 'subscription_expired';
+    };
 
 @Injectable()
 export class TenantRoomPolicyService {
@@ -77,6 +81,10 @@ export class TenantRoomPolicyService {
     room: string,
     now = new Date(),
   ): Promise<RoomAdmission> {
+    if (isSubscriptionExpired(tenant, now)) {
+      return { allowed: false, reason: 'subscription_expired' };
+    }
+
     const limits = this.limits(tenant);
     if (limits.maxDurationSeconds !== null) {
       const session = await this.events.findOne({
@@ -111,6 +119,17 @@ export class TenantRoomPolicyService {
   }
 
   async expiredRooms(tenant: Tenant, now = new Date()): Promise<string[]> {
+    if (isSubscriptionExpired(tenant, now)) {
+      const sessions = await this.events.find({
+        where: {
+          tenantId: tenant.id,
+          endedAt: IsNull(),
+        },
+        select: { room: true },
+      });
+      return [...new Set(sessions.map((session) => session.room))];
+    }
+
     const { maxDurationSeconds } = this.limits(tenant);
     if (maxDurationSeconds === null) return [];
 

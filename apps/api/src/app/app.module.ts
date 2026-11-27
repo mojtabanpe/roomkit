@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
+import { BillingModule } from './billing/billing.module';
 import { DatabaseModule } from './database/database.module';
 import { LivekitModule } from './livekit/livekit.module';
 import { MeetingsModule } from './meetings/meetings.module';
@@ -20,6 +21,7 @@ import { UsageModule } from './usage/usage.module';
     }),
     DatabaseModule,
     AuthModule,
+    BillingModule,
     LivekitModule,
     MeetingsModule,
     RoomsModule,

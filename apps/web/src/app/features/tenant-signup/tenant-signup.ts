@@ -24,6 +24,11 @@ import {
 import { tenantPortalUrl } from '../../core/tenant-portal-url';
 import { Logo } from '../../shared/logo';
 
+const ZIBAL_START_PREFIX = 'https://gateway.zibal.ir/start/';
+const MIN_TOPUP_TOMAN = 50_000;
+const MAX_TOPUP_TOMAN = 10_000_000;
+const RATE_TOMAN_PER_MINUTE = 100;
+
 const PLANS: Record<
   PublicPlanCode,
   { label: string; price: string; note: string }
@@ -36,12 +41,12 @@ const PLANS: Record<
   pro: {
     label: 'پرو',
     price: '۷٬۰۰۰٬۰۰۰ تومان ماهانه',
-    note: 'تا ۳۰۰ نفر هم‌زمان · جلسه نامحدود',
+    note: 'تا ۳۰۰ نفر هم‌زمان · جلسه نامحدود · پرداخت آنلاین زیبال',
   },
   usage: {
     label: 'مصرفی',
-    price: 'بر پایهٔ مصرف',
-    note: 'پرداخت متناسب با دقیقهٔ حضور',
+    price: 'نفری دقیقه‌ای ۱۰۰ تومان',
+    note: 'پیش‌شارژ کیف‌پول · جلسه نامحدود · پرداخت آنلاین زیبال',
   },
 };
 
@@ -66,11 +71,16 @@ export class TenantSignup {
   private readonly onboarding = inject(TenantOnboardingService);
   private readonly route = inject(ActivatedRoute);
 
+  protected readonly presetAmounts = [100_000, 500_000, 1_000_000] as const;
+  protected readonly minTopup = MIN_TOPUP_TOMAN;
+  protected readonly maxTopup = MAX_TOPUP_TOMAN;
+
   protected readonly plan = signal<PublicPlanCode>(this.readPlan());
   protected readonly tenantName = signal('');
   protected readonly tenantKey = signal('');
   protected readonly email = signal('');
   protected readonly password = signal('');
+  protected readonly topupAmountToman = signal<number>(100_000);
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly result = signal<TenantWorkspaceResult | null>(null);
@@ -79,14 +89,35 @@ export class TenantSignup {
   protected readonly portalUrl = computed(() =>
     tenantPortalUrl(this.email().trim()),
   );
+  protected readonly topupMinutes = computed(() => {
+    const amount = Number(this.topupAmountToman());
+    if (!Number.isFinite(amount) || amount <= 0) return 0;
+    return Math.floor(amount / RATE_TOMAN_PER_MINUTE);
+  });
+  protected readonly topupValid = computed(() => {
+    if (this.plan() !== 'usage') return true;
+    const amount = Number(this.topupAmountToman());
+    return (
+      Number.isInteger(amount) &&
+      amount >= MIN_TOPUP_TOMAN &&
+      amount <= MAX_TOPUP_TOMAN &&
+      amount % RATE_TOMAN_PER_MINUTE === 0
+    );
+  });
   protected readonly canSubmit = computed(() => {
     if (this.busy()) return false;
     const workspaceReady =
       this.tenantName().trim().length >= 2 &&
       /^[a-z0-9-]{2,12}$/.test(this.tenantKey());
     if (!workspaceReady) return false;
+    if (!this.topupValid()) return false;
     return this.email().trim().length > 0 && this.password().length >= 8;
   });
+
+  protected setTopupAmount(value: number | string): void {
+    const parsed = Math.trunc(Number(value));
+    this.topupAmountToman.set(Number.isFinite(parsed) ? parsed : 0);
+  }
 
   protected normalizeKey(value: string): void {
     this.tenantKey.set(
@@ -107,6 +138,9 @@ export class TenantSignup {
       tenantName: this.tenantName().trim(),
       tenantKey: this.tenantKey(),
       plan: this.plan(),
+      ...(this.plan() === 'usage'
+        ? { topupAmountToman: Number(this.topupAmountToman()) }
+        : {}),
     };
 
     try {
@@ -116,6 +150,13 @@ export class TenantSignup {
         password: this.password(),
       });
       this.password.set('');
+      if (
+        result.paymentUrl &&
+        result.paymentUrl.startsWith(ZIBAL_START_PREFIX)
+      ) {
+        window.location.assign(result.paymentUrl);
+        return;
+      }
       this.result.set(result);
     } catch (error) {
       this.error.set(this.messageFor(error));
