@@ -19,6 +19,16 @@
           {
             "glob": "**/*",
             "input": "apps/dashboard/public"
+          },
+          {
+            "glob": "*.woff2",
+            "input": "node_modules/@fontsource-variable/vazirmatn/files",
+            "output": "fonts"
+          },
+          {
+            "glob": "plus-jakarta-sans-latin*-wght-normal.woff2",
+            "input": "node_modules/@fontsource-variable/plus-jakarta-sans/files",
+            "output": "fonts"
           }
         ],
         "styles": ["apps/dashboard/src/styles.scss"]
