@@ -52,6 +52,26 @@ describe('SeoService', () => {
               },
             },
           },
+          {
+            path: 'tenant/register',
+            component: DummyPage,
+            data: {
+              seo: {
+                title: 'ثبت سازمان | روم‌کیت',
+                robots: 'index, follow',
+              },
+            },
+          },
+          {
+            path: 'checkout/:plan',
+            component: DummyPage,
+            data: {
+              seo: {
+                title: 'تکمیل سفارش | روم‌کیت',
+                robots: 'noindex, nofollow',
+              },
+            },
+          },
         ]),
       ],
     }).compileComponents();
@@ -85,5 +105,19 @@ describe('SeoService', () => {
         'script[type="application/ld+json"][data-seo-ld="true"]',
       ).length,
     ).toBe(0);
+  });
+
+  it('strips query params from /tenant/register canonical and marks /checkout/* as noindex', async () => {
+    await router.navigateByUrl('/tenant/register?plan=free');
+    expect(
+      doc.head.querySelector('link[rel="canonical"]')?.getAttribute('href'),
+    ).toBe('https://roomkit.ir/tenant/register');
+    expect(meta.getTag('name="robots"')?.content).toBe('index, follow');
+
+    await router.navigateByUrl('/checkout/pro');
+    expect(meta.getTag('name="robots"')?.content).toBe('noindex, nofollow');
+    expect(
+      doc.head.querySelector('link[rel="canonical"]')?.getAttribute('href'),
+    ).toBe('https://roomkit.ir/checkout/pro');
   });
 });

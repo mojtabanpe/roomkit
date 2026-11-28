@@ -5,5 +5,12 @@ export const serverRoutes: ServerRoute[] = [
   { path: 'pricing', renderMode: RenderMode.Prerender },
   { path: 'join', renderMode: RenderMode.Prerender },
   { path: 'tenant/register', renderMode: RenderMode.Prerender },
+  {
+    path: 'checkout/:plan',
+    renderMode: RenderMode.Prerender,
+    async getPrerenderParams() {
+      return [{ plan: 'free' }, { plan: 'pro' }, { plan: 'usage' }];
+    },
+  },
   { path: '**', renderMode: RenderMode.Client },
 ];

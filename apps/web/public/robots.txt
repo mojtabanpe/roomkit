@@ -4,7 +4,6 @@ Disallow: /admin
 Disallow: /profile
 Disallow: /room/
 Disallow: /t/
-Disallow: /checkout/
 Disallow: /api/
 
 Sitemap: https://roomkit.ir/sitemap.xml
