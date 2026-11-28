@@ -1,0 +1,266 @@
+/* Shared layout primitives for static SEO landing pages (/online-class,
+   /webinar, /alternatives, /faq). Uses Luminous Glass tokens and RTL logical
+   properties only. */
+
+:host {
+  display: block;
+  --gutter: clamp(20px, 5vw, 64px);
+}
+
+.seo-main {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: clamp(40px, 6vw, 72px) var(--gutter) clamp(56px, 8vw, 90px);
+  display: grid;
+  gap: clamp(36px, 5vw, 56px);
+}
+
+.seo-hero {
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+}
+
+.seo-hero h1 {
+  font: var(--display-lg);
+  margin: 0;
+  max-width: 24ch;
+}
+
+.seo-lede {
+  margin: 0;
+  max-width: 66ch;
+  font-size: 16px;
+  line-height: 1.95;
+  color: var(--on-surface-variant);
+}
+
+.seo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.seo-section {
+  display: grid;
+  gap: 20px;
+}
+
+.seo-section h2 {
+  margin: 0;
+  font-size: clamp(22px, 2.8vw, 28px);
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.seo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.seo-grid.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 780px) {
+  .seo-grid,
+  .seo-grid.cols-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.seo-card {
+  padding: 24px;
+  border-radius: var(--rk-radius);
+  border-color: transparent;
+  box-shadow: var(--shadow-border);
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.seo-card h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.seo-card p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.9;
+  color: var(--on-surface-variant);
+}
+
+.seo-panel {
+  padding: 26px 28px;
+  border-radius: var(--rk-radius);
+  border-color: transparent;
+  box-shadow: var(--shadow-border);
+  display: grid;
+  gap: 14px;
+}
+
+.seo-panel p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.9;
+  color: var(--on-surface-variant);
+}
+
+.seo-list,
+.seo-steps {
+  margin: 0;
+  padding-inline-start: 20px;
+  display: grid;
+  gap: 10px;
+  font-size: 15px;
+  line-height: 1.9;
+  color: var(--on-surface-variant);
+}
+
+.seo-list strong,
+.seo-steps strong,
+.seo-panel strong {
+  color: var(--on-surface);
+}
+
+.seo-inline-link {
+  color: var(--primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+.seo-inline-link:hover {
+  text-decoration: underline;
+}
+
+.table-wrap {
+  overflow-x: auto;
+  border-radius: var(--rk-radius);
+  box-shadow: var(--shadow-border);
+  background: var(--surface-container-lowest);
+}
+
+.seo-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  min-width: 580px;
+}
+
+.seo-table th,
+.seo-table td {
+  padding: 13px 16px;
+  text-align: start;
+  border-bottom: 1px solid var(--outline-variant);
+  line-height: 1.75;
+}
+
+.seo-table thead th {
+  background: var(--surface-container-low);
+  font-weight: 700;
+  color: var(--on-surface);
+}
+
+.seo-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.seo-table tbody tr:hover {
+  background: var(--surface-container-low);
+}
+
+.seo-note {
+  margin: 0;
+  padding: 14px 18px;
+  border-radius: var(--rk-radius-sm);
+  background: var(--surface-container-low);
+  border-inline-start: 3px solid var(--primary);
+  font-size: 14px;
+  line-height: 1.9;
+  color: var(--on-surface-variant);
+}
+
+.seo-faq-list {
+  display: grid;
+  gap: 12px;
+}
+
+.seo-faq-item {
+  border-radius: var(--rk-radius);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-border);
+  padding: 18px 22px;
+}
+
+.seo-faq-item summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.seo-faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.seo-faq-item summary h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--on-surface);
+}
+
+.seo-faq-item summary::after {
+  content: '+';
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+.seo-faq-item[open] summary::after {
+  content: '−';
+}
+
+.seo-faq-body {
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.9;
+  color: var(--on-surface-variant);
+}
+
+.seo-faq-body p {
+  margin: 0;
+}
+
+.seo-cta {
+  padding: clamp(32px, 5vw, 48px) 24px;
+  text-align: center;
+  border-radius: var(--rk-radius);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border-strong);
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+}
+
+.seo-cta h2 {
+  margin: 0;
+  font-size: clamp(22px, 2.8vw, 28px);
+}
+
+.seo-disclaimer {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.85;
+  color: var(--outline);
+}

@@ -1,0 +1,86 @@
+<header class="nav">
+  <a class="brand" routerLink="/"><app-logo [size]="30" /></a>
+
+  <nav class="links" aria-label="ناوبری اصلی">
+    <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">خانه</a>
+    <a routerLink="/online-class" routerLinkActive="active">کلاس آنلاین</a>
+    <a routerLink="/webinar" routerLinkActive="active">وبینار</a>
+    <a routerLink="/alternatives" routerLinkActive="active">مقایسه</a>
+    <a routerLink="/pricing" routerLinkActive="active">پلن‌ها</a>
+    <a routerLink="/faq" routerLinkActive="active">سؤالات متداول</a>
+  </nav>
+
+  <div class="nav-account">
+    @if (auth.user(); as user) {
+      <a class="who" routerLink="/profile" title="{{ user.email }}">{{ user.displayName }}</a>
+      <button type="button" class="link" (click)="auth.logout()">خروج</button>
+    } @else {
+      <a routerLink="/login" class="link">ورود</a>
+    }
+    <a hlmBtn size="sm" routerLink="/join">ورود به اتاق</a>
+  </div>
+</header>
+
+<ng-content />
+
+<footer class="foot">
+  <div class="cols">
+    <div class="col about">
+      <app-logo [size]="30" />
+      <p>
+        پلتفرم ایرانی ویدیوکنفرانس، جلسهٔ آنلاین، وبینار و کلاس مجازی مستقیم در
+        مرورگر.
+      </p>
+    </div>
+
+    <div class="col">
+      <h3>محصول</h3>
+      <ul>
+        <li><a routerLink="/" fragment="features">امکانات</a></li>
+        <li><a routerLink="/pricing">پلن‌ها</a></li>
+        <li><a routerLink="/join">ورود به اتاق</a></li>
+        <li><a routerLink="/tenant/register">ثبت سازمان</a></li>
+      </ul>
+    </div>
+
+    <div class="col">
+      <h3>راهکارها</h3>
+      <ul>
+        <li><a routerLink="/online-class">کلاس آنلاین</a></li>
+        <li><a routerLink="/webinar">برگزاری وبینار</a></li>
+        <li><a routerLink="/alternatives">مقایسه با رقبا</a></li>
+      </ul>
+    </div>
+
+    <div class="col">
+      <h3>پشتیبانی</h3>
+      <ul class="soon">
+        <li><a routerLink="/faq">سؤالات متداول</a></li>
+        <li>مستندات <em>به‌زودی</em></li>
+        <li>تماس با ما <em>به‌زودی</em></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="legal">
+    <span>© {{ year }} روم‌کیت. تمامی حقوق محفوظ است.</span>
+
+    <!-- نشان ملی اعتماد (اینماد) — اسکریپت اینماد روی این <a> با شناسهٔ code کلیک را اعتبارسنجی می‌کند؛ این ویژگی‌ها باید دست‌نخورده بمانند. -->
+    <a
+      class="enamad"
+      referrerpolicy="origin"
+      target="_blank"
+      href="https://trustseal.enamad.ir/?id=8325340&amp;Code=mEDfwY3K4DyeeZ3iwEUtfAuQOutxtgXh"
+    >
+      <img
+        referrerpolicy="origin"
+        src="https://trustseal.enamad.ir/logo.aspx?id=8325340&amp;Code=mEDfwY3K4DyeeZ3iwEUtfAuQOutxtgXh"
+        alt="نشان ملی اعتماد الکترونیکی"
+        code="mEDfwY3K4DyeeZ3iwEUtfAuQOutxtgXh"
+        width="64"
+        height="76"
+        loading="lazy"
+      />
+    </a>
+  </div>
+</footer>

@@ -1,8 +1,12 @@
 import { Route } from '@angular/router';
 import {
+  ALTERNATIVES_SCHEMA,
+  FULL_FAQ_SCHEMA,
   LANDING_FAQ_ITEMS,
+  ONLINE_CLASS_SCHEMA,
   PRICING_FAQ_ITEMS,
   PRICING_SOFTWARE_SCHEMA,
+  WEBINAR_SCHEMA,
   faqPageSchema,
 } from './core/seo.data';
 import { RouteSeoData } from './core/seo.service';
@@ -43,6 +47,58 @@ export const appRoutes: Route[] = [
     }),
     loadComponent: () =>
       import('./features/pricing/pricing').then((m) => m.Pricing),
+  },
+  {
+    path: 'online-class',
+    data: seo({
+      title: 'کلاس آنلاین و آموزش مجازی ایرانی بدون نصب | روم‌کیت',
+      ogTitle: 'پلتفرم کلاس آنلاین ایرانی | روم‌کیت',
+      description:
+        'برگزاری کلاس آنلاین برای مدرسه، آموزشگاه و مدرس مستقل با روم‌کیت؛ ورود دانش‌آموز با یک لینک از موبایل و کامپیوتر، بدون نصب، سرور داخل ایران و پرداخت ریالی.',
+      robots: 'index, follow',
+      jsonLd: ONLINE_CLASS_SCHEMA,
+    }),
+    loadComponent: () =>
+      import('./features/online-class/online-class').then((m) => m.OnlineClass),
+  },
+  {
+    path: 'webinar',
+    data: seo({
+      title: 'برگزاری وبینار آنلاین تا ۳۰۰ نفر با کیفیت FHD | روم‌کیت',
+      ogTitle: 'پلتفرم برگزاری وبینار ایرانی | روم‌کیت',
+      description:
+        'پلتفرم ایرانی برگزاری وبینار و رویداد آنلاین تا ۳۰۰ نفر؛ کیفیت تا FHD، بدون محدودیت زمانی، اشتراک صفحه و چت، ورود شرکت‌کنندگان با لینک و بدون نصب، پرداخت ریالی.',
+      robots: 'index, follow',
+      jsonLd: WEBINAR_SCHEMA,
+    }),
+    loadComponent: () =>
+      import('./features/webinar/webinar').then((m) => m.Webinar),
+  },
+  {
+    path: 'alternatives',
+    data: seo({
+      title: 'جایگزین ایرانی گوگل میت، زوم و اسکای‌روم | مقایسهٔ روم‌کیت',
+      ogTitle: 'جایگزین ایرانی گوگل میت و زوم | روم‌کیت',
+      description:
+        'مقایسهٔ منصفانهٔ روم‌کیت با Google Meet، Zoom و اسکای‌روم: دسترسی بدون فیلترشکن در ایران، ورود بدون نصب، پرداخت ریالی، ظرفیت تا ۳۰۰ نفر و تعرفهٔ رایگان، مصرفی و پرو.',
+      robots: 'index, follow',
+      jsonLd: ALTERNATIVES_SCHEMA,
+    }),
+    loadComponent: () =>
+      import('./features/alternatives/alternatives').then(
+        (m) => m.Alternatives,
+      ),
+  },
+  {
+    path: 'faq',
+    data: seo({
+      title: 'سؤالات متداول روم‌کیت | ورود، تعرفه، حساب سازمانی و پیش‌نیازها',
+      description:
+        'پاسخ سؤالات رایج دربارهٔ روم‌کیت: ورود بدون نصب، امکانات جلسه، تعرفهٔ رایگان، مصرفی و پرو، پرداخت ریالی زیبال، حساب سازمانی و پیش‌نیازهای فنی.',
+      robots: 'index, follow',
+      jsonLd: FULL_FAQ_SCHEMA,
+    }),
+    loadComponent: () => import('./features/faq/faq').then((m) => m.Faq),
   },
   {
     path: 'checkout/:plan',

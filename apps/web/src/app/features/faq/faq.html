@@ -1,0 +1,40 @@
+<app-public-shell>
+  <main class="seo-main">
+    <section class="seo-hero">
+      <h1>سؤالات متداول روم‌کیت</h1>
+      <p class="seo-lede">
+        پاسخ رایج‌ترین سؤال‌ها دربارهٔ ورود به جلسه، تعرفه‌ها، حساب سازمانی و
+        پیش‌نیازهای فنی روم‌کیت. برای شروع کار یا ساخت پنل اختصاصی می‌توانید به
+        <a class="seo-inline-link" routerLink="/tenant/register">ثبت سازمان</a>
+        یا <a class="seo-inline-link" routerLink="/pricing">صفحهٔ تعرفه‌ها</a>
+        مراجعه کنید.
+      </p>
+    </section>
+
+    @for (category of categories; track category.title) {
+      <section class="seo-section">
+        <h2>{{ category.title }}</h2>
+        <div class="seo-faq-list">
+          @for (item of category.items; track item.question) {
+            <details class="seo-faq-item" open>
+              <summary>
+                <h3>{{ item.question }}</h3>
+              </summary>
+              <div class="seo-faq-body">
+                <p>{{ item.answer }}</p>
+              </div>
+            </details>
+          }
+        </div>
+      </section>
+    }
+
+    <section class="seo-cta">
+      <h2>هنوز سؤالی دارید؟ روم‌کیت را رایگان امتحان کنید</h2>
+      <div class="seo-actions">
+        <a hlmBtn size="lg" routerLink="/join">شروع رایگان</a>
+        <a hlmBtn size="lg" variant="outline" routerLink="/pricing">تعرفه‌ها</a>
+      </div>
+    </section>
+  </main>
+</app-public-shell>

@@ -410,15 +410,20 @@ h2 {
 
 .cols {
   display: grid;
-  grid-template-columns: 1.6fr 1fr 1fr;
-  gap: 32px;
-  max-width: 980px;
+  grid-template-columns: 1.5fr 1fr 1fr 1fr;
+  gap: 28px;
+  max-width: 1020px;
   margin: 0 auto 32px;
 }
-@media (max-width: 720px) {
+@media (max-width: 780px) {
+  .cols {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 520px) {
   .cols {
     grid-template-columns: 1fr;
-    gap: 26px;
+    gap: 24px;
   }
 }
 

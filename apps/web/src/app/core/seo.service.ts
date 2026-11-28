@@ -6,6 +6,7 @@ import { filter } from 'rxjs';
 
 export interface RouteSeoData {
   title: string;
+  ogTitle?: string;
   description?: string;
   robots?: string;
   ogType?: string;
@@ -47,7 +48,7 @@ export class SeoService {
     this.title.setTitle(title);
     this.meta.updateTag({ name: 'description', content: description });
     this.meta.updateTag({ name: 'robots', content: robots });
-    this.meta.updateTag({ property: 'og:title', content: title });
+    this.meta.updateTag({ property: 'og:title', content: seo?.ogTitle ?? title });
     this.meta.updateTag({ property: 'og:description', content: description });
     this.meta.updateTag({ property: 'og:url', content: canonical });
     this.meta.updateTag({
