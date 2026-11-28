@@ -374,6 +374,36 @@ export const FULL_FAQ_SCHEMA: Record<string, unknown> = {
   ],
 };
 
+export const CONTACT_SCHEMA: Record<string, unknown> = {
+  '@context': 'https://schema.org',
+  '@type': 'ContactPage',
+  '@id': 'https://roomkit.ir/contact#webpage',
+  url: 'https://roomkit.ir/contact',
+  name: 'تماس با ما | پشتیبانی و ارتباط با روم‌کیت',
+  description:
+    'راه‌های ارتباط با تیم پشتیبانی و فروش سازمانی روم‌کیت؛ ایمیل info@roomkit.ir و آدرس دفتر تهران، پاسداران، دشستان دوم، پلاک ۱۰.',
+  inLanguage: 'fa-IR',
+  isPartOf: { '@id': 'https://roomkit.ir/#website' },
+  mainEntity: { '@id': 'https://roomkit.ir/#org' },
+  breadcrumb: {
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      {
+        '@type': 'ListItem',
+        position: 1,
+        name: 'روم‌کیت',
+        item: 'https://roomkit.ir/',
+      },
+      {
+        '@type': 'ListItem',
+        position: 2,
+        name: 'تماس با ما',
+        item: 'https://roomkit.ir/contact',
+      },
+    ],
+  },
+};
+
 export const PRICING_SOFTWARE_SCHEMA: Record<string, unknown> = {
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',

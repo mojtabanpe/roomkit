@@ -1,6 +1,7 @@
 import { Route } from '@angular/router';
 import {
   ALTERNATIVES_SCHEMA,
+  CONTACT_SCHEMA,
   FULL_FAQ_SCHEMA,
   LANDING_FAQ_ITEMS,
   ONLINE_CLASS_SCHEMA,
@@ -99,6 +100,18 @@ export const appRoutes: Route[] = [
       jsonLd: FULL_FAQ_SCHEMA,
     }),
     loadComponent: () => import('./features/faq/faq').then((m) => m.Faq),
+  },
+  {
+    path: 'contact',
+    data: seo({
+      title: 'تماس با ما | پشتیبانی و ارتباط با روم‌کیت',
+      description:
+        'راه‌های ارتباط با تیم پشتیبانی و فروش سازمانی روم‌کیت؛ ایمیل info@roomkit.ir و آدرس دفتر تهران، پاسداران، دشستان دوم، پلاک ۱۰.',
+      robots: 'index, follow',
+      jsonLd: CONTACT_SCHEMA,
+    }),
+    loadComponent: () =>
+      import('./features/contact/contact').then((m) => m.Contact),
   },
   {
     path: 'checkout/:plan',

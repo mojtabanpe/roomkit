@@ -9,6 +9,7 @@ export const serverRoutes: ServerRoute[] = [
   { path: 'webinar', renderMode: RenderMode.Prerender },
   { path: 'alternatives', renderMode: RenderMode.Prerender },
   { path: 'faq', renderMode: RenderMode.Prerender },
+  { path: 'contact', renderMode: RenderMode.Prerender },
   {
     path: 'checkout/:plan',
     renderMode: RenderMode.Prerender,
