@@ -1,0 +1,24 @@
+name: mirror-images
+
+on:
+  workflow_dispatch:
+
+jobs:
+  mirror-cadvisor:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull and push cadvisor
+        run: |
+          docker pull gcr.io/cadvisor/cadvisor:v0.49.1
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          docker tag gcr.io/cadvisor/cadvisor:v0.49.1 ghcr.io/$OWNER/mirror/cadvisor:v0.49.1
+          docker push ghcr.io/$OWNER/mirror/cadvisor:v0.49.1
