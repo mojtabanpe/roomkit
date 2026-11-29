@@ -150,6 +150,10 @@ jobs:
             if [ -f /opt/roomkit/monitoring/compose.monitoring.yaml ]; then
               docker compose -f /opt/roomkit/monitoring/compose.monitoring.yaml \
                 --env-file /opt/roomkit/.env up -d
+              # prometheus.yml / rules.yml are bind mounts: `up -d` does not
+              # notice edits, so ask Prometheus to re-read them.
+              curl -fsS -X POST http://127.0.0.1:9090/-/reload \
+                || echo "::warning::prometheus reload failed"
             fi
 
             # Existing installations may have a certificate issued before the
