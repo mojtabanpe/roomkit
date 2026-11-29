@@ -59,7 +59,8 @@ webhook:
 # ordinary participant, so that losing the recorder loses only the recording.
 # See docs/platform/README.md → recording.
 
-prometheus_port: 60001  # loopback scrape only; do not publish this port
+prometheus:
+  port: 60001  # loopback only; do not publish
 
 logging:
   level: warn
