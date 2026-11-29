@@ -267,7 +267,13 @@ export class RoomService {
   async toggleScreenShare(): Promise<void> {
     const lp = this.room?.localParticipant;
     if (!lp) return;
-    await lp.setScreenShareEnabled(!lp.isScreenShareEnabled);
+    await lp.setScreenShareEnabled(!lp.isScreenShareEnabled, {
+      resolution: {
+        width: 1920,
+        height: 1080,
+        frameRate: SCREEN_SHARE_CEILING.maxFramerate,
+      },
+    });
     this.syncLocalMediaState();
   }
 
@@ -368,28 +374,54 @@ export class RoomService {
   }
 }
 
+/**
+ * Ceilings every published track respects, whatever the plan. An unlimited
+ * tenant gets `limits.video === null` from the API, and before these existed a
+ * camera went out at whatever the device offered (often 1080p30) and a screen
+ * share at 30fps and several Mbps — all of it forwarded by the one shared SFU.
+ */
+export const CAMERA_CEILING = {
+  width: 1280,
+  height: 720,
+  frameRate: 24,
+  maxBitrate: 900_000,
+} as const;
+
+export const SCREEN_SHARE_CEILING = {
+  maxFramerate: 15,
+  maxBitrate: 1_500_000,
+} as const;
+
 export function roomOptionsFor(limits?: RoomConnectionLimits): RoomOptions {
-  const video = limits?.video;
+  // A plan may only tighten the ceiling (free/prepaid: 480p/700kbps), never
+  // lift it above what the shared media server is sized for.
+  const plan = limits?.video;
+  const camera = {
+    width: Math.min(plan?.width ?? Infinity, CAMERA_CEILING.width),
+    height: Math.min(plan?.height ?? Infinity, CAMERA_CEILING.height),
+    frameRate: Math.min(plan?.frameRate ?? Infinity, CAMERA_CEILING.frameRate),
+    maxBitrate: Math.min(
+      plan?.maxBitrate ?? Infinity,
+      CAMERA_CEILING.maxBitrate,
+    ),
+  };
   return {
     adaptiveStream: true,
     dynacast: true,
-    ...(video
-      ? {
-          videoCaptureDefaults: {
-            resolution: {
-              width: video.width,
-              height: video.height,
-              frameRate: video.frameRate,
-            },
-          },
-          publishDefaults: {
-            videoEncoding: {
-              maxBitrate: video.maxBitrate,
-              maxFramerate: video.frameRate,
-            },
-          },
-        }
-      : {}),
+    videoCaptureDefaults: {
+      resolution: {
+        width: camera.width,
+        height: camera.height,
+        frameRate: camera.frameRate,
+      },
+    },
+    publishDefaults: {
+      videoEncoding: {
+        maxBitrate: camera.maxBitrate,
+        maxFramerate: camera.frameRate,
+      },
+      screenShareEncoding: { ...SCREEN_SHARE_CEILING },
+    },
   };
 }
 
