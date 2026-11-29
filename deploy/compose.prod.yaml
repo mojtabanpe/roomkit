@@ -67,10 +67,15 @@ services:
       ZIBAL_SANDBOX: ${ZIBAL_SANDBOX:-false}
       ZIBAL_CALLBACK_URL: ${ZIBAL_CALLBACK_URL:-https://roomkit.ir/api/payments/callback}
       TENANT_PORTAL_URL: ${TENANT_PORTAL_URL:-https://tenant.roomkit.ir}
+      # Prometheus /metrics on its own port (apps/api/src/app/metrics). Published
+      # to 127.0.0.1 only for the host-network Prometheus; nginx proxies only 3000.
+      METRICS_PORT: 9464
     volumes:
       - recordings:/recordings:ro
     expose:
       - '3000'
+    ports:
+      - '127.0.0.1:9464:9464'
 
   web:
     image: ${WEB_IMAGE}

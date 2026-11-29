@@ -6,6 +6,7 @@ import { AuthModule } from './auth/auth.module';
 import { BillingModule } from './billing/billing.module';
 import { DatabaseModule } from './database/database.module';
 import { LivekitModule } from './livekit/livekit.module';
+import { MetricsModule } from './metrics/metrics.module';
 import { MeetingsModule } from './meetings/meetings.module';
 import { PlatformModule } from './platform/platform.module';
 import { RoomsModule } from './rooms/rooms.module';
@@ -28,6 +29,7 @@ import { UsageModule } from './usage/usage.module';
     TenantsModule,
     UsageModule,
     PlatformModule,
+    MetricsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

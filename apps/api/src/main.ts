@@ -2,6 +2,8 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { raw } from 'express';
 import { AppModule } from './app/app.module';
+import { MetricsService } from './app/metrics/metrics.service';
+import { startMetricsServer } from './app/metrics/metrics.server';
 import { WEBHOOK_PATH } from './app/usage/livekit-webhook.controller';
 
 async function bootstrap() {
@@ -17,9 +19,7 @@ async function bootstrap() {
   app.use(`/${globalPrefix}/${WEBHOOK_PATH}`, raw({ type: () => true }));
 
   // Strip unknown properties and reject malformed payloads.
-  app.useGlobalPipes(
-    new ValidationPipe({ whitelist: true, transform: true }),
-  );
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
 
   // Allow the Angular dev server (and configured origins) to call the API.
   const corsOrigin = process.env.CORS_ORIGIN ?? 'http://localhost:5200';
@@ -29,6 +29,7 @@ async function bootstrap() {
 
   const port = process.env.PORT || 5400;
   await app.listen(port);
+  startMetricsServer(app.get(MetricsService));
   Logger.log(
     `🚀 Application is running on: http://localhost:${port}/${globalPrefix}`,
   );
