@@ -7,6 +7,7 @@ import {
   Room,
   RoomEvent,
   Track,
+  RemoteTrackPublication,
 } from 'livekit-client';
 import type { RoomOptions } from 'livekit-client';
 import { MeetingsService } from './meetings.service';
@@ -76,9 +77,24 @@ export class RoomService {
   /** The LiveKit join token — doubles as our proof of room membership. */
   private roomToken: string | null = null;
   private sessionId: string | null = null;
+  private visibleIdentities = new Set<string>();
 
   get connected(): boolean {
     return this.connectionState() === ConnectionState.Connected;
+  }
+
+  /** Called by participant tiles as they enter/leave the viewport. */
+  setTileVisible(identity: string, visible: boolean): void {
+    if (visible) this.visibleIdentities.add(identity);
+    else this.visibleIdentities.delete(identity);
+    const participant = this.room?.getParticipantByIdentity(identity);
+    if (!participant) return;
+    for (const pub of participant.trackPublications.values()) {
+      if (pub.source === Track.Source.Camera) {
+        (pub as RemoteTrackPublication).setSubscribed(visible);
+      }
+    }
+    this.bump();
   }
 
   async join(
@@ -108,7 +124,7 @@ export class RoomService {
     this.wireEvents(lkRoom);
     this.wireChat(lkRoom);
 
-    await lkRoom.connect(serverUrl, token);
+    await lkRoom.connect(serverUrl, token, { autoSubscribe: false });
     this.joinedAt.set(Date.now());
     this.syncSessionStart();
 
@@ -311,6 +327,17 @@ export class RoomService {
       .on(RoomEvent.ParticipantDisconnected, refresh)
       .on(RoomEvent.TrackSubscribed, refresh)
       .on(RoomEvent.TrackUnsubscribed, refresh)
+      .on(RoomEvent.TrackPublished, (pub, participant) => {
+        // Manual subscription policy: audio for everyone, screen share for
+        // everyone, camera only for tiles currently on screen.
+        const src = pub.source;
+        if (src === Track.Source.Microphone || src === Track.Source.ScreenShare) {
+          (pub as RemoteTrackPublication).setSubscribed(true);
+        } else if (src === Track.Source.Camera) {
+          (pub as RemoteTrackPublication).setSubscribed(this.visibleIdentities.has(participant.identity));
+        }
+        this.bump();
+      })
       .on(RoomEvent.LocalTrackPublished, refresh)
       .on(RoomEvent.LocalTrackUnpublished, refresh)
       .on(RoomEvent.TrackMuted, () => this.bump())

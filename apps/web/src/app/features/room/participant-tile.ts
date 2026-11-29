@@ -1,13 +1,17 @@
 import {
   Component,
   ElementRef,
+  OnInit,
+  OnDestroy,
   effect,
+  inject,
   input,
   viewChild,
 } from '@angular/core';
 import { Track } from 'livekit-client';
 import { Tile } from '../../core/room.service';
 import { Icon } from '../../shared/icon';
+import { RoomService } from '../../core/room.service';
 
 /**
  * Renders one participant: their camera/screen video, name, and live status.
@@ -50,7 +54,8 @@ import { Icon } from '../../shared/icon';
   `,
   styleUrl: './participant-tile.scss',
 })
-export class ParticipantTile {
+export class ParticipantTile implements OnInit, OnDestroy {
+  private readonly rs = inject(RoomService);
   readonly tile = input.required<Tile>();
   /** Change-detection trigger from RoomService. */
   readonly revision = input(0);
@@ -59,6 +64,22 @@ export class ParticipantTile {
     viewChild.required<ElementRef<HTMLVideoElement>>('video');
   private readonly audioRef =
     viewChild.required<ElementRef<HTMLAudioElement>>('audio');
+
+  private observer?: IntersectionObserver;
+  ngOnInit(): void {
+    const el = this.videoRef().nativeElement.parentElement;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    this.observer = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        this.rs.setTileVisible(this.tile().participant.identity, e.isIntersecting);
+      }
+    });
+    this.observer.observe(el);
+  }
+  ngOnDestroy(): void {
+    this.observer?.disconnect();
+    this.rs.setTileVisible(this.tile().participant.identity, false);
+  }
 
   constructor() {
     effect(() => {
