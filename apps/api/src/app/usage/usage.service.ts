@@ -18,6 +18,15 @@ import { TenantRoomPolicyService } from '../tenants/tenant-room-policy.service';
 /** How often open stays are charged forward and over-limit tenants cut off. */
 const DEFAULT_SWEEP_SECONDS = 15;
 
+/** How often open stays are checked against who LiveKit says is connected. */
+const DEFAULT_RECONCILE_SECONDS = 300;
+
+/**
+ * A stay younger than this is never closed by reconcile: the webhook that
+ * opened it can arrive before LiveKit lists the participant (or the room).
+ */
+export const RECONCILE_MIN_AGE_MS = 2 * 60 * 1000;
+
 export interface BalanceView {
   planMode: Tenant['planMode'];
   paidUntil: string | null;
@@ -41,6 +50,8 @@ export interface BalanceView {
 export class UsageService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger(UsageService.name);
   private timer: NodeJS.Timeout | null = null;
+  private reconcileTimer: NodeJS.Timeout | null = null;
+  /** Shared by sweep and reconcile so they never lock the same rows at once. */
   private sweeping = false;
 
   constructor(
@@ -62,10 +73,24 @@ export class UsageService implements OnModuleInit, OnModuleDestroy {
     }, seconds * 1000);
     // Do not hold the process open in tests or short-lived CLI runs.
     this.timer.unref?.();
+
+    const reconcileSeconds =
+      Number(this.config.get('USAGE_RECONCILE_SECONDS')) ||
+      DEFAULT_RECONCILE_SECONDS;
+    const runReconcile = () =>
+      this.reconcile().catch((err) =>
+        this.log.error('usage reconcile failed', err),
+      );
+    // Once at boot — a LiveKit restart or a lost webhook while the api was
+    // down leaves stays open that nothing else will ever close — then on a timer.
+    setTimeout(runReconcile, 0).unref?.();
+    this.reconcileTimer = setInterval(runReconcile, reconcileSeconds * 1000);
+    this.reconcileTimer.unref?.();
   }
 
   onModuleDestroy(): void {
     if (this.timer) clearInterval(this.timer);
+    if (this.reconcileTimer) clearInterval(this.reconcileTimer);
   }
 
   /**
@@ -191,6 +216,95 @@ export class UsageService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Close stays LiveKit no longer knows about.
+   *
+   * LiveKit sends no `participant_left` / `room_finished` for people who were
+   * connected when it restarts, and a webhook it gives up on is gone for good.
+   * Without this those stays stay open and the sweep bills them forever (on
+   * 2026-11-29 a restart left 31 open, ~42 billed hours a day).
+   *
+   * - A participant stay is closed when its room is not open in LiveKit or its
+   *   sid is not in the room's participant list; a room stay when its room's
+   *   live sid is not the one it was opened for.
+   * - Closed at the stay's own watermark (`billedUntil`), so nothing more is
+   *   charged — the slice since the last sweep is lost, at most one sweep.
+   * - Stays younger than RECONCILE_MIN_AGE_MS are left alone.
+   * - Any LiveKit failure closes nothing: an outage must never look like
+   *   "everyone left".
+   *
+   * Returns how many stays were closed.
+   */
+  async reconcile(now = new Date()): Promise<number> {
+    if (this.sweeping) return 0;
+    this.sweeping = true;
+    try {
+      const cutoff = new Date(now.getTime() - RECONCILE_MIN_AGE_MS);
+      const open = (
+        await this.events.find({ where: { endedAt: IsNull() } })
+      ).filter((event) => event.startedAt.getTime() <= cutoff.getTime());
+      if (open.length === 0) return 0;
+
+      let live: Map<string, string>;
+      const participantsByRoom = new Map<string, Set<string>>();
+      try {
+        live = await this.livekit.liveRooms();
+        const rooms = new Set(
+          open
+            .filter((event) => event.kind === 'participant')
+            .map((event) => event.room)
+            .filter((room) => live.has(room)),
+        );
+        for (const room of rooms) {
+          const people = await this.livekit.listParticipants(room);
+          participantsByRoom.set(room, new Set(people.map((p) => p.sid)));
+        }
+      } catch (error) {
+        this.log.warn(
+          `usage reconcile skipped, LiveKit did not answer: ${String(error)}`,
+        );
+        return 0;
+      }
+
+      let closed = 0;
+      for (const event of open) {
+        const stale =
+          event.kind === 'participant'
+            ? !participantsByRoom.get(event.room)?.has(event.sourceSid)
+            : event.kind === 'room'
+              ? live.get(event.room) !== event.sourceSid
+              : false;
+        if (stale && (await this.closeAtWatermark(event.id))) closed += 1;
+      }
+      if (closed > 0) {
+        this.log.warn(`usage reconcile closed ${closed} stale stay(s)`);
+      }
+      return closed;
+    } finally {
+      this.sweeping = false;
+    }
+  }
+
+  /** Close a stay at its own billing watermark — no further charge. */
+  private async closeAtWatermark(id: string): Promise<boolean> {
+    return this.dataSource.transaction(async (manager) => {
+      const fresh = await manager.findOne(UsageEvent, {
+        where: { id, endedAt: IsNull() },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!fresh) return false;
+      await manager.update(
+        UsageEvent,
+        { id },
+        {
+          endedAt:
+            fresh.kind === 'participant' ? fresh.billedUntil : new Date(),
+        },
+      );
+      return true;
+    });
+  }
+
+  /**
    * Charge every open stay up to now, then cut off whoever has run out.
    *
    * Charging only on `participant_left` is not enough: a tenant whose balance
@@ -256,7 +370,10 @@ export class UsageService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async evictIfSpent(tenantId: string, now = new Date()): Promise<void> {
+  private async evictIfSpent(
+    tenantId: string,
+    now = new Date(),
+  ): Promise<void> {
     const balance = await this.balances.findOne({
       where: { tenantId },
       relations: { tenant: true },

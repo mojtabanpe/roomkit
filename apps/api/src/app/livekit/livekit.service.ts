@@ -145,6 +145,16 @@ export class LivekitService {
   }
 
   /**
+   * Every room LiveKit has open right now, by name, with its sid. Throws on
+   * any failure — callers that act on "not live" must not mistake an outage
+   * for an empty server.
+   */
+  async liveRooms(): Promise<Map<string, string>> {
+    const rooms = await this.roomAdmin().listRooms();
+    return new Map(rooms.map((room) => [room.name, room.sid]));
+  }
+
+  /**
    * Who is in the room *now*, from LiveKit's live participant list.
    *
    * `Room.numParticipants` (from listRooms) is a cached copy that lags the real
