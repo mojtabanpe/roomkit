@@ -223,17 +223,23 @@ describe('PlatformController POST rooms/:slug/tokens', () => {
     );
   });
 
-  it('still answers 409 once the room cap is reached', async () => {
+  it('answers 409 with code room_full once the room cap is reached', async () => {
     const { controller, livekit } = setup(room({ maxParticipants: 20 }));
     livekit.activeParticipantCount.mockResolvedValue(20);
-    await expect(
-      controller.mintToken(tenant(), 'jalase-kofd36', {
-        identity: 'u-1',
-      } as never),
-    ).rejects.toBeInstanceOf(HttpException);
-    await controller
+    const error = await controller
       .mintToken(tenant(), 'jalase-kofd36', { identity: 'u-1' } as never)
-      .catch((error: HttpException) => expect(error.getStatus()).toBe(409));
+      .then(
+        () => null,
+        (e: HttpException) => e,
+      );
+    expect(error).toBeInstanceOf(HttpException);
+    expect(error?.getStatus()).toBe(409);
+    // Same message as before for old clients, plus the machine-readable code.
+    expect(error?.getResponse()).toEqual({
+      statusCode: 409,
+      code: 'room_full',
+      message: 'ظرفیت این اتاق تکمیل است.',
+    });
     expect(livekit.ensureRoom).not.toHaveBeenCalled();
   });
 });

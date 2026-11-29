@@ -47,6 +47,7 @@ import { ApiKeyGuard, CurrentTenant } from '../tenants/api-key.guard';
 import { livekitRoomName } from '../tenants/room-name';
 import { TenantRoomPolicyService } from '../tenants/tenant-room-policy.service';
 import { BalanceView, UsageService } from '../usage/usage.service';
+import { roomFullException } from '../tenants/room-full';
 
 /** Same cost as user passwords — a 4-6 digit PIN is worth slowing down. */
 const PASSCODE_ROUNDS = 12;
@@ -408,7 +409,7 @@ export class PlatformController {
       (await this.livekit.activeParticipantCount(livekitRoom)) >=
         limits.maxParticipants
     ) {
-      throw new HttpException('ظرفیت این اتاق تکمیل است.', HttpStatus.CONFLICT);
+      throw roomFullException('ظرفیت این اتاق تکمیل است.');
     }
     // Create it first so the participant cap is the server's, not the client's.
     // LiveKit gets the plan's ceiling, not the room's: a running LiveKit room's

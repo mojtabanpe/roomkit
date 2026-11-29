@@ -12,6 +12,7 @@ describe('LivekitService participant control', () => {
     updateParticipant: jest.fn(),
     mutePublishedTrack: jest.fn(),
     listParticipants: jest.fn(),
+    listRooms: jest.fn(),
   };
   const service = new LivekitService({} as never);
 
@@ -108,6 +109,41 @@ describe('LivekitService participant control', () => {
     await expect(service.listParticipants('t_room')).resolves.toEqual([]);
   });
 
+  describe('activeParticipantCount', () => {
+    it('counts the live participant list, not the cached room counter', async () => {
+      admin.listParticipants.mockResolvedValue([{}, {}, {}]);
+      admin.listRooms.mockResolvedValue([{ numParticipants: 20 }]);
+      await expect(service.activeParticipantCount('t_room')).resolves.toBe(3);
+      expect(admin.listRooms).not.toHaveBeenCalled();
+    });
+
+    it('counts a room LiveKit has not opened as empty', async () => {
+      admin.listParticipants.mockRejectedValue(
+        new TwirpError('not_found', 'room', 404),
+      );
+      await expect(service.activeParticipantCount('t_room')).resolves.toBe(0);
+      expect(admin.listRooms).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the cached counter when the live list fails', async () => {
+      admin.listParticipants.mockRejectedValue(
+        new TwirpError('internal', 'boom', 500),
+      );
+      admin.listRooms.mockResolvedValue([{ numParticipants: 7 }]);
+      await expect(service.activeParticipantCount('t_room')).resolves.toBe(7);
+    });
+
+    it('surfaces the error when both LiveKit calls fail', async () => {
+      admin.listParticipants.mockRejectedValue(
+        new TwirpError('internal', 'boom', 500),
+      );
+      admin.listRooms.mockRejectedValue(new Error('down'));
+      await expect(service.activeParticipantCount('t_room')).rejects.toThrow(
+        'down',
+      );
+    });
+  });
+
   it('does not swallow other LiveKit failures', async () => {
     admin.getParticipant.mockRejectedValue(
       new TwirpError('internal', 'boom', 500),
@@ -190,7 +226,9 @@ describe('LivekitService recording transport', () => {
   });
 
   it('treats "no egress worker registered" the same way', async () => {
-    egressThatFails(new TwirpError('unavailable', 'no instance available', 503));
+    egressThatFails(
+      new TwirpError('unavailable', 'no instance available', 503),
+    );
 
     await expect(service.stopRecording('EG_1')).rejects.toBeInstanceOf(
       ServiceUnavailableException,

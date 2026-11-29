@@ -1,6 +1,7 @@
 import {
   Injectable,
   InternalServerErrorException,
+  Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -78,6 +79,8 @@ function tokenTtlSeconds(maxDurationSeconds: number | null): number {
 
 @Injectable()
 export class LivekitService {
+  private readonly log = new Logger(LivekitService.name);
+
   constructor(private readonly config: ConfigService) {}
 
   /**
@@ -141,9 +144,29 @@ export class LivekitService {
     });
   }
 
+  /**
+   * Who is in the room *now*, from LiveKit's live participant list.
+   *
+   * `Room.numParticipants` (from listRooms) is a cached copy that lags the real
+   * list by up to ~30 s while a class empties or fills, so a capacity check
+   * built on it answered "full" for seats already free. A room LiveKit has not
+   * opened counts as empty, as before.
+   *
+   * If the live list fails for another reason, fall back to the cached count
+   * rather than to 0: a slightly stale "full" is safer than letting everyone in,
+   * and only when both calls fail does the error reach the caller (as it did).
+   */
   async activeParticipantCount(name: string): Promise<number> {
-    const [room] = await this.roomAdmin().listRooms([name]);
-    return room?.numParticipants ?? 0;
+    try {
+      return (await this.roomAdmin().listParticipants(name)).length;
+    } catch (error) {
+      if (isNotFound(error)) return 0;
+      this.log.warn(
+        `listParticipants(${name}) failed, using cached numParticipants: ${String(error)}`,
+      );
+      const [room] = await this.roomAdmin().listRooms([name]);
+      return room?.numParticipants ?? 0;
+    }
   }
 
   async mutePublishedTrack(

@@ -23,6 +23,7 @@ import {
   CreateTenantRoomDto,
   JoinTenantRoomDto,
 } from './dto/tenant-portal.dto';
+import { roomFullException } from './room-full';
 
 export interface TenantRoomView {
   slug: string;
@@ -190,7 +191,7 @@ export class TenantRoomsService {
       (await this.livekit.activeParticipantCount(livekitRoom)) >=
         limits.maxParticipants
     ) {
-      throw new HttpException('ظرفیت این روم تکمیل است.', HttpStatus.CONFLICT);
+      throw roomFullException('ظرفیت این روم تکمیل است.');
     }
     // Plan ceiling for LiveKit, room cap enforced above — see PlatformController.
     await this.livekit.ensureRoom(
