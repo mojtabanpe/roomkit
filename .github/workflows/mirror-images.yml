@@ -2,6 +2,9 @@ name: mirror-images
 
 on:
   workflow_dispatch:
+  push:
+    branches: [master]
+    paths: ['.github/workflows/mirror-images.yml']
 
 jobs:
   mirror-cadvisor:
