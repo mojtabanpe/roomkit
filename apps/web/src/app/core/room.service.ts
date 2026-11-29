@@ -78,6 +78,7 @@ export class RoomService {
   private roomToken: string | null = null;
   private sessionId: string | null = null;
   private visibleIdentities = new Set<string>();
+  private priorityIdentities = new Set<string>();
 
   get connected(): boolean {
     return this.connectionState() === ConnectionState.Connected;
@@ -91,7 +92,9 @@ export class RoomService {
     if (!participant) return;
     for (const pub of participant.trackPublications.values()) {
       if (pub.source === Track.Source.Camera) {
-        (pub as RemoteTrackPublication).setSubscribed(visible);
+        (pub as RemoteTrackPublication).setSubscribed(
+          visible || this.priorityIdentities.has(identity),
+        );
       }
     }
     this.bump();
@@ -334,7 +337,10 @@ export class RoomService {
         if (src === Track.Source.Microphone || src === Track.Source.ScreenShare) {
           (pub as RemoteTrackPublication).setSubscribed(true);
         } else if (src === Track.Source.Camera) {
-          (pub as RemoteTrackPublication).setSubscribed(this.visibleIdentities.has(participant.identity));
+          (pub as RemoteTrackPublication).setSubscribed(
+            this.visibleIdentities.has(participant.identity) ||
+              this.priorityIdentities.has(participant.identity),
+          );
         }
         this.bump();
       })
@@ -342,7 +348,17 @@ export class RoomService {
       .on(RoomEvent.LocalTrackUnpublished, refresh)
       .on(RoomEvent.TrackMuted, () => this.bump())
       .on(RoomEvent.TrackUnmuted, () => this.bump())
-      .on(RoomEvent.ActiveSpeakersChanged, () => this.bump())
+      .on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+        this.priorityIdentities = new Set(speakers.map((p) => p.identity));
+        for (const p of speakers) {
+          for (const pub of p.trackPublications.values()) {
+            if (pub.source === Track.Source.Camera) {
+              (pub as RemoteTrackPublication).setSubscribed(true);
+            }
+          }
+        }
+        this.bump();
+      })
       .on(RoomEvent.Disconnected, () => {
         this.tiles.set([]);
         this.connectionState.set(ConnectionState.Disconnected);
