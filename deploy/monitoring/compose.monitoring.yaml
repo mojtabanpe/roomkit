@@ -6,13 +6,15 @@ services:
     image: docker.arvancloud.ir/prom/prometheus:v2.55.1
     restart: unless-stopped
     command:
-      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--config.file=/etc/prometheus/cfg/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
       - '--storage.tsdb.retention.time=30d'
       - '--web.enable-lifecycle'
     volumes:
-      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./rules.yml:/etc/prometheus/rules.yml:ro
+      # A directory, not single files: rsync replaces files (new inode), and a
+      # single-file bind mount keeps showing the old one, so /-/reload would
+      # silently re-read stale config.
+      - ./prometheus:/etc/prometheus/cfg:ro
       - ./file_sd:/etc/prometheus/file_sd:ro
       - prometheus_data:/prometheus
     extra_hosts:

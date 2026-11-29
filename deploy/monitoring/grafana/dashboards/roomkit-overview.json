@@ -867,7 +867,7 @@
       "id": 22,
       "type": "table",
       "title": "Alerts (Prometheus rules: pending + firing)",
-      "description": "Rules in deploy/monitoring/rules.yml. Empty table = nothing pending or firing.",
+      "description": "Rules in deploy/monitoring/prometheus/rules.yml. Empty table = nothing pending or firing.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
