@@ -7,7 +7,6 @@ import {
   Room,
   RoomEvent,
   Track,
-  RemoteTrackPublication,
 } from 'livekit-client';
 import type { RoomOptions } from 'livekit-client';
 import { MeetingsService } from './meetings.service';
@@ -89,15 +88,30 @@ export class RoomService {
     if (visible) this.visibleIdentities.add(identity);
     else this.visibleIdentities.delete(identity);
     const participant = this.room?.getParticipantByIdentity(identity);
-    if (!participant) return;
-    for (const pub of participant.trackPublications.values()) {
-      if (pub.source === Track.Source.Camera) {
-        (pub as RemoteTrackPublication).setSubscribed(
-          visible || this.priorityIdentities.has(identity),
-        );
-      }
+    // The local tile resolves to the LocalParticipant: nothing to subscribe.
+    if (participant && !participant.isLocal) {
+      this.reconcileSubscriptions([participant]);
     }
     this.bump();
+  }
+
+  /**
+   * Bring remote subscriptions in line with the policy (see
+   * `applySubscriptionPolicy`). Idempotent, so it is safe to run on every
+   * trigger: after connect, on reconnect, when someone joins or publishes,
+   * when a tile scrolls in or out, and when the active speakers change.
+   */
+  private reconcileSubscriptions(participants?: Iterable<Participant>): void {
+    const room = this.room;
+    if (!room) return;
+    applySubscriptionPolicy(
+      participants ?? room.remoteParticipants.values(),
+      (identity) =>
+        this.visibleIdentities.has(identity) ||
+        this.priorityIdentities.has(identity),
+      (error, identity) =>
+        console.warn(`subscription update for ${identity} failed`, error),
+    );
   }
 
   async join(
@@ -128,6 +142,10 @@ export class RoomService {
     this.wireChat(lkRoom);
 
     await lkRoom.connect(serverUrl, token, { autoSubscribe: false });
+    // Tracks that already existed at join never fire TrackPublished
+    // (livekit-client drops events while still connecting), so subscribe
+    // them here: existing mics and screen shares, plus on-screen cameras.
+    this.reconcileSubscriptions();
     this.joinedAt.set(Date.now());
     this.syncSessionStart();
 
@@ -326,22 +344,21 @@ export class RoomService {
       .on(RoomEvent.ConnectionStateChanged, (state) =>
         this.connectionState.set(state),
       )
-      .on(RoomEvent.ParticipantConnected, refresh)
+      .on(RoomEvent.ParticipantConnected, (participant) => {
+        this.reconcileSubscriptions([participant]);
+        refresh();
+      })
+      // Subscriptions are re-sent by the SDK on resume, but anything published
+      // while we were away only arrives as buffered events; one pass covers both.
+      .on(RoomEvent.Reconnected, () => {
+        this.reconcileSubscriptions();
+        refresh();
+      })
       .on(RoomEvent.ParticipantDisconnected, refresh)
       .on(RoomEvent.TrackSubscribed, refresh)
       .on(RoomEvent.TrackUnsubscribed, refresh)
-      .on(RoomEvent.TrackPublished, (pub, participant) => {
-        // Manual subscription policy: audio for everyone, screen share for
-        // everyone, camera only for tiles currently on screen.
-        const src = pub.source;
-        if (src === Track.Source.Microphone || src === Track.Source.ScreenShare) {
-          (pub as RemoteTrackPublication).setSubscribed(true);
-        } else if (src === Track.Source.Camera) {
-          (pub as RemoteTrackPublication).setSubscribed(
-            this.visibleIdentities.has(participant.identity) ||
-              this.priorityIdentities.has(participant.identity),
-          );
-        }
+      .on(RoomEvent.TrackPublished, (_pub, participant) => {
+        this.reconcileSubscriptions([participant]);
         this.bump();
       })
       .on(RoomEvent.LocalTrackPublished, refresh)
@@ -349,14 +366,9 @@ export class RoomService {
       .on(RoomEvent.TrackMuted, () => this.bump())
       .on(RoomEvent.TrackUnmuted, () => this.bump())
       .on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+        // Includes the local participant when we speak; the policy skips it.
         this.priorityIdentities = new Set(speakers.map((p) => p.identity));
-        for (const p of speakers) {
-          for (const pub of p.trackPublications.values()) {
-            if (pub.source === Track.Source.Camera) {
-              (pub as RemoteTrackPublication).setSubscribed(true);
-            }
-          }
-        }
+        this.reconcileSubscriptions();
         this.bump();
       })
       .on(RoomEvent.Disconnected, () => {
@@ -469,3 +481,66 @@ export function roomOptionsFor(limits?: RoomConnectionLimits): RoomOptions {
 }
 
 export { Track };
+
+/** The parts of a LiveKit participant the subscription policy reads. */
+export interface PolicyParticipant {
+  identity: string;
+  isLocal: boolean;
+  trackPublications: ReadonlyMap<string, PolicyPublication>;
+}
+
+export interface PolicyPublication {
+  source: Track.Source;
+  /** Whether we have asked to be subscribed (false until we do, with autoSubscribe off). */
+  isDesired?: boolean;
+  /** Only on remote publications. */
+  setSubscribed?: (subscribed: boolean) => void;
+}
+
+/**
+ * Manual subscription policy: every remote microphone and screen share, and a
+ * remote camera only while its tile is on screen or its owner is an active
+ * speaker. The local participant is skipped (its publications cannot be
+ * subscribed to), only changes are sent, and one failing publication does not
+ * stop the rest. Returns how many subscriptions were changed.
+ */
+export function applySubscriptionPolicy(
+  participants: Iterable<PolicyParticipant>,
+  cameraWanted: (identity: string) => boolean,
+  onError: (error: unknown, identity: string) => void = () => undefined,
+): number {
+  let changed = 0;
+  for (const participant of participants) {
+    if (participant.isLocal) continue;
+    for (const pub of participant.trackPublications.values()) {
+      const want = wantedSubscription(pub.source, () =>
+        cameraWanted(participant.identity),
+      );
+      if (want === null || pub.isDesired === want) continue;
+      if (typeof pub.setSubscribed !== 'function') continue;
+      try {
+        pub.setSubscribed(want);
+        changed++;
+      } catch (error) {
+        onError(error, participant.identity);
+      }
+    }
+  }
+  return changed;
+}
+
+function wantedSubscription(
+  source: Track.Source,
+  cameraWanted: () => boolean,
+): boolean | null {
+  switch (source) {
+    case Track.Source.Microphone:
+    case Track.Source.ScreenShare:
+    case Track.Source.ScreenShareAudio:
+      return true;
+    case Track.Source.Camera:
+      return cameraWanted();
+    default:
+      return null;
+  }
+}

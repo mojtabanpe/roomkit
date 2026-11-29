@@ -21,8 +21,18 @@ import { RoomService } from '../../core/room.service';
   selector: 'app-participant-tile',
   imports: [Icon],
   template: `
-    <div class="tile" [class.speaking]="isSpeaking()" [class.no-video]="!hasVideo()">
-      <video #video class="video" autoplay playsinline [muted]="tile().isLocal"></video>
+    <div
+      class="tile"
+      [class.speaking]="isSpeaking()"
+      [class.no-video]="!hasVideo()"
+    >
+      <video
+        #video
+        class="video"
+        autoplay
+        playsinline
+        [muted]="tile().isLocal"
+      ></video>
       <audio #audio autoplay></audio>
 
       @if (!hasVideo()) {
@@ -35,7 +45,9 @@ import { RoomService } from '../../core/room.service';
         <div class="name">
           <span class="dot" [class.live]="isSpeaking()"></span>
           {{ label() }}
-          @if (tile().isLocal) { <em>شما</em> }
+          @if (tile().isLocal) {
+            <em>شما</em>
+          }
         </div>
         <div class="badges">
           @if (!micOn()) {
@@ -70,8 +82,16 @@ export class ParticipantTile implements OnInit, OnDestroy {
     const el = this.videoRef().nativeElement.parentElement;
     if (!el || typeof IntersectionObserver === 'undefined') return;
     this.observer = new IntersectionObserver((entries) => {
+      // One bad entry must not stop the rest of the batch.
       for (const e of entries) {
-        this.rs.setTileVisible(this.tile().participant.identity, e.isIntersecting);
+        try {
+          this.rs.setTileVisible(
+            this.tile().participant.identity,
+            e.isIntersecting,
+          );
+        } catch (error) {
+          console.warn('tile visibility update failed', error);
+        }
       }
     });
     this.observer.observe(el);
