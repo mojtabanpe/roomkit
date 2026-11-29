@@ -11,6 +11,7 @@ import {
   HttpStatus,
   NotFoundException,
   Param,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -25,6 +26,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  ValidateIf,
   Matches,
   Max,
   MaxLength,
@@ -99,6 +101,35 @@ class CreateRoomDto {
   @Min(2)
   @Max(1000)
   maxParticipants?: number;
+}
+
+/**
+ * Every field optional; only the ones sent change. `null` clears a field that
+ * may be empty: `passcode: null` removes the PIN (public rooms only) and
+ * `maxParticipants: null` drops the room's own cap back to the plan's.
+ */
+export class UpdateRoomDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  name?: string;
+
+  @IsOptional()
+  @IsIn(['public', 'private'])
+  visibility?: RoomVisibility;
+
+  @ValidateIf((_, value) => value !== undefined && value !== null)
+  @IsString()
+  @MinLength(4)
+  @MaxLength(64)
+  passcode?: string | null;
+
+  @ValidateIf((_, value) => value !== undefined && value !== null)
+  @IsInt()
+  @Min(2)
+  @Max(1000)
+  maxParticipants?: number | null;
 }
 
 class MintTokenDto {
@@ -279,6 +310,59 @@ export class PlatformController {
     return this.view(tenant, await this.mustFind(tenant, slug));
   }
 
+  /**
+   * Change a room in place. Unlike DELETE + POST this never touches the live
+   * LiveKit room, so nobody in a running class is affected:
+   *
+   * - `maxParticipants` applies to the *next* token. LiveKit (v1.13) has no way
+   *   to change a running room's cap, so RoomKit creates LiveKit rooms with the
+   *   plan's ceiling and enforces the per-room cap itself when minting tokens.
+   *   Lowering it never disconnects anyone already inside.
+   * - `passcode` / `visibility` guard the public join path only; tokens already
+   *   issued stay valid until they expire and connected people stay connected.
+   *   To cut a room off at once, follow with `POST rooms/:slug/end`.
+   */
+  @Patch('rooms/:slug')
+  async updateRoom(
+    @CurrentTenant() tenant: Tenant,
+    @Param('slug') slug: string,
+    @Body() dto: UpdateRoomDto,
+  ): Promise<RoomView> {
+    const fields = [
+      'name',
+      'visibility',
+      'passcode',
+      'maxParticipants',
+    ] as const;
+    if (fields.every((field) => dto[field] === undefined)) {
+      throw new BadRequestException('هیچ فیلدی برای تغییر فرستاده نشده است.');
+    }
+    const room = await this.mustFind(tenant, slug);
+
+    const visibility = dto.visibility ?? room.visibility;
+    const passcodeHash =
+      dto.passcode === undefined
+        ? room.passcodeHash
+        : dto.passcode === null
+          ? null
+          : await bcrypt.hash(dto.passcode, PASSCODE_ROUNDS);
+    if (visibility === 'private' && passcodeHash === null) {
+      throw new BadRequestException('اتاق خصوصی بدون رمز ممکن نیست.');
+    }
+
+    if (dto.name !== undefined) room.name = dto.name;
+    room.visibility = visibility;
+    room.passcodeHash = passcodeHash;
+    if (dto.maxParticipants !== undefined) {
+      // Same clamp as POST: a room may tighten the plan's cap, never lift it.
+      room.maxParticipants = this.policies.limits(
+        tenant,
+        dto.maxParticipants,
+      ).maxParticipants;
+    }
+    return this.view(tenant, await this.rooms.save(room));
+  }
+
   @Delete('rooms/:slug')
   async deleteRoom(
     @CurrentTenant() tenant: Tenant,
@@ -327,13 +411,20 @@ export class PlatformController {
       throw new HttpException('ظرفیت این اتاق تکمیل است.', HttpStatus.CONFLICT);
     }
     // Create it first so the participant cap is the server's, not the client's.
-    await this.livekit.ensureRoom(livekitRoom, limits.maxParticipants);
+    // LiveKit gets the plan's ceiling, not the room's: a running LiveKit room's
+    // cap cannot be changed, and the room's own cap is the check just above —
+    // so a PATCH to maxParticipants takes effect without ending the class.
+    await this.livekit.ensureRoom(
+      livekitRoom,
+      this.policies.limits(tenant).maxParticipants,
+    );
 
     return this.livekit.createJoinToken({
       room: livekitRoom,
       identity: dto.identity,
       name: dto.name,
-      canPublish: dto.canPublish,      roomAdmin: dto.roomAdmin,
+      canPublish: dto.canPublish,
+      roomAdmin: dto.roomAdmin,
       publishSources: dto.sources?.map((name) => SOURCE_TO_TRACK[name]),
       limits,
     });

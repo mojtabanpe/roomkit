@@ -67,7 +67,8 @@ const TOOLS = [
         },
         maxParticipants: {
           type: 'integer',
-          description: 'Optional cap, enforced by the media server itself.',
+          description:
+            'Optional cap (2-1000), enforced when tokens are minted; never above your plan cap.',
         },
       },
       required: ['slug', 'name'],
@@ -85,6 +86,33 @@ const TOOLS = [
       additionalProperties: false,
     },
     handler: ({ slug }) => call('GET', `/api/v1/rooms/${encodeURIComponent(slug)}`),
+  },
+  {
+    name: 'roomkit_update_room',
+    description:
+      'Change a room in place: only the fields sent change and nobody in a running call is disconnected. Use this instead of delete + create.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        slug: { type: 'string' },
+        name: { type: 'string' },
+        visibility: { type: 'string', enum: ['public', 'private'] },
+        passcode: {
+          type: ['string', 'null'],
+          description:
+            'New passcode (at least 4 characters), or null to remove it (public rooms only). Tokens already issued stay valid.',
+        },
+        maxParticipants: {
+          type: ['integer', 'null'],
+          description:
+            'New cap (2-1000), or null for your plan cap. Applies from the next token, also while the call is running.',
+        },
+      },
+      required: ['slug'],
+      additionalProperties: false,
+    },
+    handler: ({ slug, ...body }) =>
+      call('PATCH', `/api/v1/rooms/${encodeURIComponent(slug)}`, body),
   },
   {
     name: 'roomkit_delete_room',

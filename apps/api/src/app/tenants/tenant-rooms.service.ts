@@ -192,7 +192,11 @@ export class TenantRoomsService {
     ) {
       throw new HttpException('ظرفیت این روم تکمیل است.', HttpStatus.CONFLICT);
     }
-    await this.livekit.ensureRoom(livekitRoom, limits.maxParticipants);
+    // Plan ceiling for LiveKit, room cap enforced above — see PlatformController.
+    await this.livekit.ensureRoom(
+      livekitRoom,
+      this.policies.limits(tenant).maxParticipants,
+    );
     return this.livekit.createJoinToken({
       room: livekitRoom,
       identity: user ? `user:${user.id}` : `guest:${randomUUID()}`,

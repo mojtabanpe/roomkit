@@ -127,6 +127,10 @@ export class LivekitService {
    * Create the room up front so its ceilings are set by the *server*, not by
    * whatever the client asks for. A room LiveKit auto-creates on first join has
    * no participant limit at all.
+   *
+   * An existing room is left untouched: LiveKit v1.13 keeps a running room's
+   * settings in memory and CreateRoom on it changes nothing. Callers therefore
+   * pass the tenant's plan ceiling here and enforce per-room caps themselves.
    */
   async ensureRoom(name: string, maxParticipants?: number | null) {
     const [existing] = await this.roomAdmin().listRooms([name]);
