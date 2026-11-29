@@ -63,6 +63,7 @@ services:
       - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
 
 
+
   postgres_exporter:
     networks:
       - roomkit-monitoring
