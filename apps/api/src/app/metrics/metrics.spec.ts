@@ -122,6 +122,12 @@ describe('metrics', () => {
     expect(repo.qb.where).toHaveBeenCalledWith({ endedAt: expect.anything() });
   });
 
+  it('still serves metrics when the open-stays query fails', async () => {
+    repo.qb.getRawMany.mockRejectedValueOnce(new Error('db down'));
+    const text = await metrics.registry.metrics();
+    expect(text).toContain('roomkit_http_requests_total');
+  });
+
   it('includes default Node metrics', async () => {
     expect(await metrics.registry.metrics()).toContain(
       'process_cpu_user_seconds_total',

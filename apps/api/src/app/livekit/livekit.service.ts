@@ -12,6 +12,7 @@ import {
   EncodedFileType,
   EncodingOptionsPreset,
   ParticipantInfo,
+  Room as LivekitRoom,
   RoomServiceClient,
   TrackSource,
   TwirpError,
@@ -149,6 +150,11 @@ export class LivekitService {
    * any failure — callers that act on "not live" must not mistake an outage
    * for an empty server.
    */
+  /** Every open room with LiveKit's own counters. Throws on any failure. */
+  async listRooms(): Promise<LivekitRoom[]> {
+    return this.roomAdmin().listRooms();
+  }
+
   async liveRooms(): Promise<Map<string, string>> {
     const rooms = await this.roomAdmin().listRooms();
     return new Map(rooms.map((room) => [room.name, room.sid]));

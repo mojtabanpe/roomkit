@@ -243,3 +243,16 @@ describe('PlatformController POST rooms/:slug/tokens', () => {
     expect(livekit.ensureRoom).not.toHaveBeenCalled();
   });
 });
+
+describe('PlatformController POST rooms', () => {
+  it('refuses the reserved slug "live" (it is GET rooms/live)', async () => {
+    const { controller, rooms } = setup(null);
+    (rooms as unknown as { existsBy: jest.Mock }).existsBy = jest
+      .fn()
+      .mockResolvedValue(false);
+    await expect(
+      controller.createRoom(tenant(), { slug: 'live', name: 'x' } as never),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(rooms.save).not.toHaveBeenCalled();
+  });
+});

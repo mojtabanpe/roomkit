@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   collectDefaultMetrics,
@@ -52,7 +52,15 @@ export class MetricsService {
       labelNames: ['kind'] as const,
       registers: [this.registry],
       async collect() {
-        const counts = await self.openStays();
+        let counts: Record<string, number>;
+        try {
+          counts = await self.openStays();
+        } catch (error) {
+          // A DB hiccup must not fail the whole scrape (the api would show
+          // as DOWN); keep the last values and say so.
+          Logger.warn(`open stays not counted: ${String(error)}`, 'Metrics');
+          return;
+        }
         this.reset();
         for (const kind of ['participant', 'room', 'egress']) {
           this.set({ kind }, counts[kind] ?? 0);

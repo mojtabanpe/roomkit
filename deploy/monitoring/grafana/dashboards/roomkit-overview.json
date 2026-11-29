@@ -662,7 +662,7 @@
     {
       "id": 17,
       "type": "row",
-      "title": "Health & alerts",
+      "title": "Tenants (live)",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -674,6 +674,113 @@
     },
     {
       "id": 18,
+      "type": "timeseries",
+      "title": "Live rooms per tenant",
+      "description": "From LiveKit listRooms via roomkit-api, refreshed every 30s. tenant=first-party is roomkit.ir itself.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (tenant) (roomkit_tenant_rooms_live)",
+          "legendFormat": ""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Live participants per tenant",
+      "description": "LiveKit room counters; lag the real list by up to ~30s.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 27,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (tenant) (roomkit_tenant_participants_live)",
+          "legendFormat": ""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 20,
+      "type": "row",
+      "title": "Health & alerts",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 21,
       "type": "stat",
       "title": "Targets UP",
       "description": "",
@@ -683,7 +790,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 27,
+        "y": 36,
         "w": 4,
         "h": 4
       },
@@ -707,7 +814,7 @@
       "options": {}
     },
     {
-      "id": 19,
+      "id": 22,
       "type": "stat",
       "title": "Targets DOWN",
       "description": "",
@@ -717,7 +824,7 @@
       },
       "gridPos": {
         "x": 4,
-        "y": 27,
+        "y": 36,
         "w": 4,
         "h": 4
       },
@@ -757,7 +864,7 @@
       "options": {}
     },
     {
-      "id": 20,
+      "id": 23,
       "type": "stat",
       "title": "Firing alerts",
       "description": "",
@@ -767,7 +874,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 27,
+        "y": 36,
         "w": 4,
         "h": 4
       },
@@ -807,7 +914,7 @@
       "options": {}
     },
     {
-      "id": 21,
+      "id": 24,
       "type": "table",
       "title": "Scrape targets",
       "description": "",
@@ -817,7 +924,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 27,
+        "y": 36,
         "w": 12,
         "h": 8
       },
@@ -864,7 +971,7 @@
       ]
     },
     {
-      "id": 22,
+      "id": 25,
       "type": "table",
       "title": "Alerts (Prometheus rules: pending + firing)",
       "description": "Rules in deploy/monitoring/prometheus/rules.yml. Empty table = nothing pending or firing.",
@@ -874,7 +981,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 31,
+        "y": 40,
         "w": 12,
         "h": 8
       },

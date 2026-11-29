@@ -75,6 +75,9 @@ const TRACK_TO_SOURCE = new Map<TrackSource, SourceName>(
   SOURCE_NAMES.map((name) => [SOURCE_TO_TRACK[name], name]),
 );
 
+/** Slugs that collide with fixed routes under `v1/rooms/`. */
+export const RESERVED_SLUGS = new Set(['live']);
+
 class CreateRoomDto {
   @IsString()
   @IsNotEmpty()
@@ -278,6 +281,10 @@ export class PlatformController {
     @CurrentTenant() tenant: Tenant,
     @Body() dto: CreateRoomDto,
   ): Promise<RoomView> {
+    if (RESERVED_SLUGS.has(dto.slug)) {
+      // `GET rooms/live` is the live-rooms listing, not a room.
+      throw new BadRequestException(`نام «${dto.slug}» رزرو شده است.`);
+    }
     const visibility = dto.visibility ?? 'public';
     if (visibility === 'private' && !dto.passcode) {
       throw new ForbiddenException('اتاق خصوصی بدون رمز ساخته نمی‌شود.');

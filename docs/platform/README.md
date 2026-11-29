@@ -260,6 +260,79 @@ curl https://roomkit.ir/api/v1/rooms/standup/recordings -H "X-Api-Key: $ROOMKIT_
 
 ---
 
+## ۴-۳. اتاق‌های زنده و کیفیت تصویر (برای داشبورد و مانیتورینگ)
+
+`GET /api/v1/rooms/live` همهٔ اتاق‌های **شما** را که همین الان روی سرور تماس باز
+هستند برمی‌گرداند. اتاق‌های پلتفرم‌های دیگر هیچ‌وقت در این پاسخ نمی‌آیند.
+
+```bash
+curl https://roomkit.ir/api/v1/rooms/live -H "x-api-key: $ROOMKIT_KEY"
+```
+
+```json
+[
+  { "slug": "math-7", "participants": 25, "publishers": 2, "startedAt": "2026-11-29T07:30:12.481Z" },
+  { "slug": "phys-9", "participants": 3,  "publishers": 1, "startedAt": "2026-11-29T08:02:40.006Z" }
+]
+```
+
+- `participants` / `publishers`: شمارندهٔ خودِ سرور تماس؛ هنگام پر و خالی شدن
+  کلاس تا حدود ۳۰ ثانیه عقب است.
+- `startedAt`: زمان باز شدن اتاق روی سرور تماس (UTC).
+- اتاقی که کسی داخلش نیست و بسته شده، در فهرست نیست.
+
+با `?detail=participants` برای هر اتاق فهرست افراد و مشخصات تصویری که منتشر
+می‌کنند هم می‌آید (و `participants`/`publishers` از همین فهرست دقیق شمرده می‌شود):
+
+```json
+[
+  {
+    "slug": "math-7",
+    "participants": 2,
+    "publishers": 1,
+    "startedAt": "2026-11-29T07:30:12.481Z",
+    "participantDetails": [
+      {
+        "identity": "teacher-12",
+        "name": "خانم احمدی",
+        "joinedAt": "2026-11-29T07:30:15.102Z",
+        "videoTracks": [
+          {
+            "sid": "TR_VCa1b2c3",
+            "source": "camera",
+            "muted": false,
+            "width": 1280,
+            "height": 720,
+            "simulcast": true,
+            "layers": [
+              { "quality": "low",  "width": 320,  "height": 180, "bitrate": 150000 },
+              { "quality": "high", "width": 1280, "height": 720, "bitrate": 1700000 }
+            ]
+          }
+        ]
+      },
+      { "identity": "student-88", "name": "علی", "joinedAt": "2026-11-29T07:31:02.000Z", "videoTracks": [] }
+    ]
+  }
+]
+```
+
+- `videoTracks` فقط ترک‌های تصویری (`camera` یا `screen_share`) است؛ `width`/`height`
+  اندازهٔ منتشرشده و `layers` لایه‌های simulcast با بیت‌ریت هدف هستند. این **کیفیتی
+  نیست که بیننده واقعاً می‌گیرد**؛ سرور تماس کیفیت اتصال هر نفر را از این راه
+  نمی‌دهد. برای آن، کلاینت خودتان باید گزارش بدهد.
+- اگر خواندن فهرست یک اتاق کند باشد یا خطا بدهد، بقیهٔ پاسخ سالم می‌آید و آن اتاق
+  به‌جای `participantDetails` فیلد `detailError` دارد (`livekit_timeout` یا
+  `livekit_error`).
+
+**دفعات درخواست:** پاسخ سرور تماس حدود ۱۲ ثانیه کش می‌شود؛ هر ۳۰ ثانیه یک بار
+پرسیدن کافی است. سقف **۲۰ درخواست در دقیقه** برای هر پلتفرم است؛ بیشتر از آن
+`429` با `code: "rate_limited"` و `retryAfter` (ثانیه) برمی‌گردد. اگر سرور تماس
+پاسخ ندهد، `503` با `code: "livekit_unavailable"` می‌گیرید (کش نمی‌شود؛ درخواست
+بعدی دوباره امتحان می‌کند). نام `live` برای اتاق رزرو است.
+
+---
+
 ## ۵. اتصال از فرانت‌اند
 
 هر SDK کلاینت لای‌وکیت کار می‌کند. با `livekit-client`:
@@ -369,6 +442,7 @@ const expected = 'sha256=' + createHmac('sha256', secret).update(rawBody).digest
 | --- | --- | --- |
 | `GET` | `/api/v1/rooms` | فهرست اتاق‌های شما |
 | `POST` | `/api/v1/rooms` | ساخت اتاق |
+| `GET` | `/api/v1/rooms/live` | اتاق‌های باز همین لحظه (`?detail=participants` برای افراد و کیفیت تصویر) |
 | `GET` | `/api/v1/rooms/:slug` | یک اتاق |
 | `PATCH` | `/api/v1/rooms/:slug` | ویرایش ظرفیت، رمز، نام یا نوع اتاق، بدون قطع کلاس |
 | `DELETE` | `/api/v1/rooms/:slug` | حذف اتاق (تماس جاری را قطع نمی‌کند) |
@@ -386,6 +460,7 @@ const expected = 'sha256=' + createHmac('sha256', secret).update(rawBody).digest
 | `GET` | `/api/v1/usage` | اعتبار و مصرف |
 
 خطاها: `401` کلید نامعتبر یا پلتفرم معلق · `402` اعتبار تمام ·
+`429` درخواست زیاد (فقط `rooms/live`) · `503` سرور تماس در دسترس نیست ·
 `404` اتاق نیست · `409` این `slug` قبلاً ثبت شده، یا (روی `tokens`) اتاق پر است
 با `code: "room_full"`.
 
