@@ -149,7 +149,7 @@ jobs:
             # once both DNS records resolve; missing DNS is reported without
             # taking the already-running public site down.
             domains_ready=true
-            for domain in dashboard.roomkit.ir tenant.roomkit.ir; do
+            for domain in dashboard.roomkit.ir tenant.roomkit.ir turn.roomkit.ir; do
               if ! getent ahostsv4 "$domain" >/dev/null 2>&1; then
                 echo "TLS expansion skipped: $domain has no DNS record yet"
                 domains_ready=false
@@ -166,7 +166,8 @@ jobs:
                 -d www.roomkit.ir \
                 -d dashboard.roomkit.ir \
                 -d tenant.roomkit.ir \
-                -d livekit.roomkit.ir
+                -d livekit.roomkit.ir \
+                -d turn.roomkit.ir
               docker compose -f compose.prod.yaml exec -T web nginx -s reload
             fi
 
