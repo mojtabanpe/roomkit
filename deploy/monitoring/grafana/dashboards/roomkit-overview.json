@@ -1,0 +1,14 @@
+{
+  "title": "RoomKit Overview",
+  "uid": "roomkit-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {"id":1,"type":"stat","title":"Host CPU %","gridPos":{"h":4,"w":6,"x":0,"y":0},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"expr":"100*(1-avg(rate(node_cpu_seconds_total{mode=\"idle\",job=\"node\"}[1m])))","refId":"A"}]},
+    {"id":2,"type":"stat","title":"Host RAM used %","gridPos":{"h":4,"w":6,"x":6,"y":0},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"expr":"100*(1-node_memory_MemAvailable_bytes/job=\"node\"/node_memory_MemTotal_bytes/job=\"node\")","refId":"A"}]},
+    {"id":3,"type":"stat","title":"LiveKit rooms","gridPos":{"h":4,"w":6,"x":12,"y":0},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"expr":"livekit_room_total","refId":"A"}]},
+    {"id":4,"type":"stat","title":"LiveKit participants","gridPos":{"h":4,"w":6,"x":18,"y":0},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"expr":"livekit_participant_total","refId":"A"}]},
+    {"id":5,"type":"timeseries","title":"Network Mbps","gridPos":{"h":8,"w":24,"x":0,"y":4},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"expr":"rate(node_network_receive_bytes_total{job=\"node\"}[1m])*8/1e6","legendFormat":"rx","refId":"A"},{"expr":"rate(node_network_transmit_bytes_total{job=\"node\"}[1m])*8/1e6","legendFormat":"tx","refId":"B"}]}
+  ]
+}
