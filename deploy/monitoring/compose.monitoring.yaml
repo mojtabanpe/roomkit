@@ -2,8 +2,7 @@ name: roomkit-monitoring
 
 services:
   prometheus:
-    networks:
-      - roomkit-monitoring
+    network_mode: host
     image: docker.arvancloud.ir/prom/prometheus:v2.55.1
     restart: unless-stopped
     command:
@@ -11,8 +10,6 @@ services:
       - '--storage.tsdb.path=/prometheus'
       - '--storage.tsdb.retention.time=30d'
       - '--web.enable-lifecycle'
-    ports:
-      - '127.0.0.1:9090:9090'
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./file_sd:/etc/prometheus/file_sd:ro
