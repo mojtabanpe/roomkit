@@ -97,11 +97,16 @@ services:
   livekit:
     image: livekit/livekit-server:latest
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 50m
+        max-file: "3"
     command: --config /etc/livekit.yaml
     # Host networking, as LiveKit's own deployment guide requires. Publishing
-    # the 50000-60000 UDP media range through docker's port mapping spawns one
-    # docker-proxy process per port — ten thousand of them — which takes the
-    # machine down before the container ever starts.
+    # a UDP media range through docker's port mapping spawns one docker-proxy
+    # process per port — ten thousand of them for the old 50000-60000 range —
+    # which takes the machine down before the container ever starts.
     network_mode: host
     environment:
       # LiveKit reads its key map from this env var; keeps secrets out of the
@@ -113,9 +118,10 @@ services:
       - ./livekit/livekit.yaml:/etc/livekit.yaml:ro
       # TURN/TLS reuses the certificate certbot issued for the domain.
       - letsencrypt:/etc/letsencrypt:ro
-    # No `ports:` — host networking means 7880/7881/5349 and the UDP range are
-    # already on the host. Only 7881, 5349 and 50000-60000/udp belong in the
-    # firewall; 7880 is signalling and must stay private behind nginx.
+    # No `ports:` — host networking means 7880/7881/7882/5349 are already on
+    # the host. Only 7881/tcp, 7882/udp (muxed media), 5349/tcp and the TURN
+    # relay range 30000-40000/udp belong in the firewall; 7880 is signalling
+    # and must stay private behind nginx.
 
   certbot:
     image: certbot/certbot:latest

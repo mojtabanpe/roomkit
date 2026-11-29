@@ -6,8 +6,10 @@ port: 7880
 
 rtc:
   tcp_port: 7881
-  port_range_start: 50000
-  port_range_end: 60000
+  # One muxed UDP port for all media (since 2026-11-29). The previous
+  # port_range_start/end 50000-60000 opened one socket per peer connection
+  # (~2200 on the box) and LiveKit grew to 6 GiB RSS within a day.
+  udp_port: 7882
   # The VPS has a routable public IP, so let LiveKit advertise it directly
   # rather than guessing from the container's private address.
   use_external_ip: true
@@ -55,4 +57,4 @@ webhook:
 # See docs/platform/README.md → recording.
 
 logging:
-  level: info
+  level: warn

@@ -307,7 +307,9 @@ Target: **roomkit.ir** on a VPS at `45.159.149.10`. The stack is
   a `ports:` block back on that service. Consequences: nginx reaches signalling
   via `host.docker.internal` (hence the `extra_hosts` entry on web), and 7880 is
   now bound on the host — it must stay closed in the firewall. Open 7881/tcp,
-  5349/tcp, 50000–60000/udp (ICE) **and 30000–40000/udp** — that last range is
+  5349/tcp, 7882/udp (ICE — since 2026-11-29 all WebRTC media is muxed onto
+  this single `rtc.udp_port`; the old 50000–60000/udp range opened ~2200
+  sockets and grew LiveKit to 6 GiB) **and 30000–40000/udp** — that last range is
   TURN's relay allocation range, which LiveKit logs on startup and which is easy
   to miss because it appears nowhere in the config file. Keys come from
   `LIVEKIT_KEYS` in the environment, never the config file.
