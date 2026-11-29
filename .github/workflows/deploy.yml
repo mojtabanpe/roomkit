@@ -144,12 +144,19 @@ jobs:
             docker compose -f compose.prod.yaml pull api web
             docker compose -f compose.prod.yaml up -d --remove-orphans
 
+            # Monitoring stack (Prometheus + Grafana + exporters). Runs on its
+            # own compose file so LiveKit/api/web are never restarted by it.
+            if [ -f /opt/roomkit/monitoring/compose.monitoring.yaml ]; then
+              docker compose -f /opt/roomkit/monitoring/compose.monitoring.yaml \
+                --env-file /opt/roomkit/.env up -d
+            fi
+
             # Existing installations may have a certificate issued before the
             # dashboard and tenant subdomains existed. Expand it automatically
             # once both DNS records resolve; missing DNS is reported without
             # taking the already-running public site down.
             domains_ready=true
-            for domain in dashboard.roomkit.ir tenant.roomkit.ir turn.roomkit.ir; do
+            for domain in dashboard.roomkit.ir tenant.roomkit.ir turn.roomkit.ir grafana.roomkit.ir; do
               if ! getent ahostsv4 "$domain" >/dev/null 2>&1; then
                 echo "TLS expansion skipped: $domain has no DNS record yet"
                 domains_ready=false
@@ -167,7 +174,8 @@ jobs:
                 -d dashboard.roomkit.ir \
                 -d tenant.roomkit.ir \
                 -d livekit.roomkit.ir \
-                -d turn.roomkit.ir
+                -d turn.roomkit.ir \
+                -d grafana.roomkit.ir
               docker compose -f compose.prod.yaml exec -T web nginx -s reload
             fi
 
