@@ -10,6 +10,8 @@ services:
       - '--storage.tsdb.path=/prometheus'
       - '--storage.tsdb.retention.time=30d'
       - '--web.enable-lifecycle'
+      # Host network: bind to loopback only (was *:9090).
+      - '--web.listen-address=127.0.0.1:9090'
     volumes:
       # A directory, not single files: rsync replaces files (new inode), and a
       # single-file bind mount keeps showing the old one, so /-/reload would
@@ -26,8 +28,10 @@ services:
           memory: 1G
 
   grafana:
-    networks:
-      - roomkit-monitoring
+    # Host network so the datasource can reach Prometheus on 127.0.0.1:9090
+    # (on a bridge, 127.0.0.1 is the Grafana container itself). Listens on
+    # 127.0.0.1:3002 only; host nginx proxies grafana.roomkit.ir there.
+    network_mode: host
     image: docker.arvancloud.ir/grafana/grafana:11.3.0
     restart: unless-stopped
     environment:
@@ -37,8 +41,8 @@ services:
       GF_AUTH_ANONYMOUS_ENABLED: 'false'
       GF_SERVER_ROOT_URL: https://grafana.roomkit.ir
       GF_SERVER_SERVE_FROM_SUB_PATH: 'false'
-    ports:
-      - '127.0.0.1:3002:3000'
+      GF_SERVER_HTTP_ADDR: 127.0.0.1
+      GF_SERVER_HTTP_PORT: '3002'
     volumes:
       - grafana_data:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
