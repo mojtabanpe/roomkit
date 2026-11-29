@@ -12,6 +12,7 @@ services:
       - '--web.enable-lifecycle'
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./rules.yml:/etc/prometheus/rules.yml:ro
       - ./file_sd:/etc/prometheus/file_sd:ro
       - prometheus_data:/prometheus
     extra_hosts:

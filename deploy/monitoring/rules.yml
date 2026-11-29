@@ -1,0 +1,38 @@
+groups:
+  - name: roomkit
+    rules:
+      - alert: HostCPUHigh
+        expr: '100*(1-avg(rate(node_cpu_seconds_total{mode="idle",job="node"}[5m]))) > 80'
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Host CPU above 80% for 5m" }
+      - alert: AvailableRamLow
+        expr: 'node_memory_MemAvailable_bytes{job="node"} < 1.5*1024*1024*1024'
+        for: 2m
+        labels: { severity: warning }
+        annotations: { summary: "Available RAM below 1.5GB" }
+      - alert: SwapHigh
+        expr: '(node_memory_SwapTotal_bytes{job="node"}-node_memory_SwapFree_bytes{job="node"})/node_memory_SwapTotal_bytes{job="node"} > 0.5'
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Swap usage above 50%" }
+      - alert: DiskHigh
+        expr: '(node_filesystem_size_bytes{job="node",mountpoint="/"}-node_filesystem_avail_bytes{job="node",mountpoint="/"})/node_filesystem_size_bytes{job="node",mountpoint="/"} > 0.85'
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Disk usage above 85%" }
+      - alert: NetTxHigh
+        expr: 'rate(node_network_transmit_bytes_total{job="node",device!~"lo"}[5m])*8 > 0.7*1e9'
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Network TX above 70% of 1Gbps" }
+      - alert: LiveKitDown
+        expr: 'up{job="livekit"} == 0'
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "LiveKit target down" }
+      - alert: AnyTargetDown
+        expr: 'up == 0'
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: "A Prometheus target is down" }
