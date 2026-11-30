@@ -110,6 +110,7 @@ jobs:
             --exclude '.env' \
             --exclude '.env.bak.*' \
             --exclude 'monitoring/file_sd/gam*.json' \
+            --exclude 'monitoring/grafana/dashboards/gam/*' \
             deploy/ "$SSH_USER@$SSH_HOST:/opt/roomkit/"
 
       - name: Pull images and restart the stack

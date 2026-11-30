@@ -1,5 +1,6 @@
 apiVersion: 1
 providers:
+  # Ours, from the repo (deploy/monitoring/grafana/dashboards/roomkit/).
   - name: RoomKit
     orgId: 1
     folder: RoomKit & LiveKit
@@ -8,5 +9,18 @@ providers:
     updateIntervalSeconds: 30
     allowUiUpdates: true
     options:
-      path: /var/lib/grafana/dashboards
+      path: /var/lib/grafana/dashboards/roomkit
+      foldersFromFilesStructure: false
+  # Gam's, placed on the server by the Gam manager (dashboards/gam/*.json,
+  # excluded from the deploy's rsync). Separate directories because a file
+  # provider scans its path recursively.
+  - name: Gam
+    orgId: 1
+    folder: Gam
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards/gam
       foldersFromFilesStructure: false
