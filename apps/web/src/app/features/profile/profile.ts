@@ -1,4 +1,5 @@
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -44,10 +45,12 @@ export class Profile implements OnInit {
   protected readonly auth = inject(AuthService);
   private readonly memberships = inject(TenantMembershipService);
   private readonly router = inject(Router);
+  private readonly http = inject(HttpClient);
   protected readonly displayName = signal('');
   protected readonly username = signal('');
   protected readonly tenantKey = signal('');
   protected readonly membership = signal<UserTenantMembership | null>(null);
+  protected readonly myRooms = signal<{ slug: string; name: string }[]>([]);
   protected readonly busy = signal(false);
   protected readonly message = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
@@ -62,6 +65,15 @@ export class Profile implements OnInit {
     this.displayName.set(user.displayName);
     this.username.set(user.username);
     this.membership.set(await this.memberships.current());
+    try {
+      this.myRooms.set(
+        await firstValueFrom(
+          this.http.get<{ slug: string; name: string }[]>('/api/rooms/mine'),
+        ),
+      );
+    } catch {
+      this.myRooms.set([]);
+    }
   }
 
   protected async save(): Promise<void> {
@@ -80,7 +92,7 @@ export class Profile implements OnInit {
       this.membership.set(
         await this.memberships.request(this.tenantKey().trim().toLowerCase()),
       );
-      this.message.set('درخواست برای tenant ارسال شد.');
+      this.message.set('درخواست برای سازمان ارسال شد.');
     });
   }
 

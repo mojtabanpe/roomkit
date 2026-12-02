@@ -260,7 +260,19 @@
           }
         </ul>
       </section>
-      } } @else if (tab() === 'members') {
+      }
+      <section hlmCard class="quick-start">
+        <div>
+          <p class="dashboard-eyebrow">شروع سریع</p>
+          <h2>سه قدم تا اولین جلسهٔ سازمان</h2>
+        </div>
+        <div class="quick-start__actions">
+          <button hlmBtn variant="outline" type="button" (click)="selectTab('members')">۱. افزودن کاربران</button>
+          <button hlmBtn variant="outline" type="button" (click)="selectTab('rooms')">۲. ساخت روم</button>
+          <button hlmBtn variant="outline" type="button" (click)="selectTab('billing')">۳. شارژ یا ارتقای اشتراک</button>
+        </div>
+      </section>
+      } @else if (tab() === 'members') {
       <header class="dashboard-page-head">
         <div class="dashboard-page-head__copy">
           <p class="dashboard-eyebrow">دسترسی سازمانی</p>

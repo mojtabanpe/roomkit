@@ -4,7 +4,7 @@
 .page {
   width: min(980px, calc(100% - 32px));
   margin-inline: auto;
-  padding-block: 24px 72px;
+  padding-block: 16px 40px;
 }
 .page > header {
   display: flex;
@@ -14,16 +14,17 @@
 .grid {
   display: grid;
   grid-template-columns: 1.1fr 0.9fr;
-  gap: 20px;
-  margin-block-start: 56px;
+  gap: 14px;
+  margin-block-start: 14px;
 }
 .grid > form,
 .membership {
   display: grid;
   align-content: start;
-  gap: 18px;
-  padding: 28px;
-  box-shadow: var(--shadow);
+  gap: 14px;
+  padding: 20px;
+  border: 1px solid var(--outline-variant);
+  box-shadow: none;
 }
 h1,
 h2,
@@ -70,6 +71,47 @@ code {
 @media (max-width: 720px) {
   .grid {
     grid-template-columns: 1fr;
-    margin-block-start: 28px;
+    margin-block-start: 14px;
   }
+}
+
+.rooms {
+  display: grid;
+  gap: 12px;
+  margin-block-start: 14px;
+  padding: 20px;
+  border: 1px solid var(--outline-variant);
+  box-shadow: none;
+}
+.rooms-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.rooms ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rooms li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--rk-radius-sm);
+  background: var(--surface-container-low);
+}
+.rooms li span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.rooms .empty {
+  color: var(--on-surface-variant);
 }

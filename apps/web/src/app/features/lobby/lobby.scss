@@ -57,12 +57,15 @@
 
 @media (max-width: 860px) {
   .lobby {
+    min-height: 0;
     grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
+    grid-template-rows: auto auto;
+    align-content: start;
   }
   .main {
     justify-content: flex-start;
-    padding-top: 16px;
+    gap: 14px;
+    padding: 16px var(--gutter) 24px;
   }
   .card {
     width: 100%;
@@ -158,4 +161,28 @@ p.wrong {
   margin: 0;
   font-size: 13px;
   color: var(--error);
+}
+
+.m-points {
+  display: none;
+}
+@media (max-width: 860px) {
+  .m-points {
+    display: grid;
+    gap: 8px;
+    width: 100%;
+    margin: 4px 0 0;
+    padding: 14px 16px;
+    list-style: none;
+    border-radius: var(--rk-radius);
+    background: #0b1220;
+    color: #cfe0ff;
+    font-size: 13px;
+  }
+  .m-points li::before {
+    content: '✓';
+    margin-inline-end: 8px;
+    color: #60a5fa;
+    font-weight: 800;
+  }
 }

@@ -74,12 +74,12 @@
       }
 
       <label class="field">
-        <span hlmLabel>نام فروشگاه یا سازمان</span>
+        <span hlmLabel>نام سازمان، آموزشگاه یا شرکت</span>
         <input
           hlmInput
           type="text"
           autocomplete="organization"
-          placeholder="مثلاً فروشگاه آرمان"
+          placeholder="مثلاً آموزشگاه آرمان"
           [ngModel]="tenantName()"
           (ngModelChange)="tenantName.set($event)"
           name="tenantName"
@@ -115,7 +115,7 @@
           type="email"
           dir="ltr"
           autocomplete="email"
-          placeholder="tenant@company.ir"
+          placeholder="admin@company.ir"
           [ngModel]="email()"
           (ngModelChange)="email.set($event)"
           name="email"

@@ -666,8 +666,56 @@ main > section.cta {
 }
 
 @media (max-width: 640px) {
+  .hero {
+    padding-top: 16px;
+  }
+  .hero-in {
+    gap: 14px;
+  }
   h1 {
-    font-size: 27px;
+    font-size: 24px;
+    line-height: 1.45;
+  }
+  .eyebrow {
+    flex-wrap: nowrap;
+    overflow: hidden;
+    margin-bottom: 8px;
+    font-size: 12px;
+  }
+  .eyebrow span {
+    white-space: nowrap;
+    padding: 3px 9px;
+  }
+  .lede {
+    margin-top: 8px;
+    font-size: 14px;
+    line-height: 1.8;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .quick {
+    margin-top: 12px;
+  }
+  .sub-actions {
+    margin-top: 10px;
+    gap: 4px 16px;
+    font-size: 13px;
+  }
+  .tile {
+    aspect-ratio: 1 / 1.05;
+  }
+  .grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .tile span {
+    font-size: 9.5px;
+    padding: 1px 6px;
+  }
+  .dock {
+    padding: 6px 8px 10px;
   }
   .quick {
     flex-wrap: wrap;
@@ -683,9 +731,6 @@ main > section.cta {
   }
   .chat {
     display: none;
-  }
-  .grid {
-    grid-template-columns: repeat(2, 1fr);
   }
   .trust {
     grid-template-columns: 1fr 1fr;

@@ -3,6 +3,25 @@
     <a routerLink="/"><app-logo [size]="32" /></a
     ><a hlmBtn variant="ghost" routerLink="/join">بازگشت</a>
   </header>
+  <section class="rooms" hlmCard>
+    <div class="rooms-head">
+      <h2>اتاق‌های من</h2>
+      <a hlmBtn size="sm" routerLink="/join" [queryParams]="{ mode: 'create' }">ساخت اتاق جدید</a>
+    </div>
+    @if (myRooms().length) {
+    <ul>
+      @for (r of myRooms(); track r.slug) {
+      <li>
+        <span>{{ r.name }}</span>
+        <code>{{ r.slug }}</code>
+        <a hlmBtn variant="outline" size="sm" routerLink="/join" [queryParams]="{ room: r.slug }">ورود</a>
+      </li>
+      }
+    </ul>
+    } @else {
+    <p class="empty">هنوز اتاقی نساخته‌اید. با «ساخت اتاق جدید» اولین اتاق ثابتتان را بسازید.</p>
+    }
+  </section>
   <section class="grid">
     <form hlmCard (submit)="$event.preventDefault(); save()">
       <p class="eyebrow">حساب کاربری</p>
@@ -39,7 +58,7 @@
     </form>
     <section hlmCard class="membership">
       <p class="eyebrow">عضویت سازمانی</p>
-      <h2>اتصال به tenant</h2>
+      <h2>اتصال به سازمان</h2>
       @if (membership(); as member) {
       <div class="status">
         <div>
@@ -55,11 +74,11 @@
       </div>
       } @if (!membership() || membership()?.status === 'rejected') {
       <p>
-        شناسه tenant را وارد کنید؛ درخواست در پنل آن سازمان قابل تأیید یا رد
+        شناسه سازمان را وارد کنید؛ درخواست در پنل آن سازمان قابل تأیید یا رد
         است.
       </p>
       <label
-        ><span hlmLabel>شناسه tenant</span
+        ><span hlmLabel>شناسه سازمان</span
         ><input
           hlmInput
           dir="ltr"

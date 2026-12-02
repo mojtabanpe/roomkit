@@ -115,13 +115,14 @@ form {
 .overview-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
+  gap: 12px;
 }
 
 .metric,
 .usage-card {
-  padding: 24px;
-  box-shadow: var(--shadow-border);
+  padding: 16px 18px;
+  border: 1px solid var(--outline-variant);
+  box-shadow: none;
   transition:
     box-shadow 150ms ease-out,
     transform 150ms ease-out;
@@ -129,8 +130,8 @@ form {
 
 .metric:hover,
 .usage-card:hover {
-  box-shadow: var(--shadow-border-hover);
-  transform: translateY(-2px);
+  border-color: var(--primary);
+  transform: none;
 }
 
 .metric strong {

@@ -35,12 +35,13 @@ form {
 .stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: 12px;
 }
 .stat {
-  min-block-size: 160px;
-  padding: 24px;
-  box-shadow: var(--shadow-border);
+  min-block-size: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--outline-variant);
+  box-shadow: none;
 }
 .stat-label,
 .stat small,
@@ -56,7 +57,7 @@ dt {
 }
 .stat strong {
   display: block;
-  margin-block: 14px 4px;
+  margin-block: 6px 2px;
   color: var(--primary);
   font: var(--headline-md);
 }
@@ -68,10 +69,11 @@ dt {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
-  margin-block-start: 20px;
-  padding: 28px;
-  box-shadow: var(--shadow-border);
+  gap: 16px;
+  margin-block-start: 12px;
+  padding: 18px 20px;
+  border: 1px solid var(--outline-variant);
+  box-shadow: none;
 }
 .overview-panel > div {
   display: grid;
@@ -83,10 +85,11 @@ dt {
   gap: 16px;
 }
 .subscription-card {
-  min-block-size: 180px;
-  padding: 24px;
-  gap: 24px;
-  box-shadow: var(--shadow-border);
+  min-block-size: 0;
+  padding: 18px;
+  gap: 14px;
+  border: 1px solid var(--outline-variant);
+  box-shadow: none;
 }
 .card-head {
   display: flex;
