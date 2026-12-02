@@ -6,6 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import { HlmButton, HlmInput, HlmLabel } from '@org/ui';
 import { AuthService } from '../../core/auth.service';
 import { Icon } from '../../shared/icon';
+import { BrandPanel } from '../../shared/brand-panel';
 import { Logo } from '../../shared/logo';
 
 interface SavedRoom {
@@ -21,7 +22,16 @@ interface RoomLookup {
 
 @Component({
   selector: 'app-lobby',
-  imports: [FormsModule, RouterLink, Logo, Icon, HlmButton, HlmInput, HlmLabel],
+  imports: [
+    FormsModule,
+    RouterLink,
+    Logo,
+    Icon,
+    HlmButton,
+    HlmInput,
+    HlmLabel,
+    BrandPanel,
+  ],
   templateUrl: './lobby.html',
   styleUrl: './lobby.scss',
 })

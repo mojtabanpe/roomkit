@@ -12,6 +12,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { HlmAlertImports, HlmButton, HlmInput, HlmLabel } from '@org/ui';
 import { Analytics } from '../../core/analytics.service';
 import { AuthService } from '../../core/auth.service';
+import { BrandPanel } from '../../shared/brand-panel';
 import { Logo } from '../../shared/logo';
 
 type Mode = 'login' | 'register';
@@ -22,6 +23,7 @@ type Mode = 'login' | 'register';
     FormsModule,
     RouterLink,
     Logo,
+    BrandPanel,
     HlmButton,
     HlmInput,
     HlmLabel,

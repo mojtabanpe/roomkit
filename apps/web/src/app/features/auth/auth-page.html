@@ -1,84 +1,97 @@
 <div class="page">
-  <a class="brand" routerLink="/"><app-logo [size]="34" /></a>
+  <aside class="side">
+    <app-brand-panel
+      [title]="isRegister() ? 'اتاق جلسه و کلاس شما، آماده در چند ثانیه' : 'خوش برگشتید؛ اتاق‌هایتان همان‌جاست'"
+      [points]="['سرور داخل ایران، بدون فیلترشکن', 'مهمان‌ها بدون نصب و بدون حساب وارد می‌شوند', 'پلن رایگان تا ۱۰ نفر و ۳۰ دقیقه']"
+    />
+  </aside>
 
-  <form class="card" (submit)="$event.preventDefault(); submit()">
-    <h1>{{ isRegister() ? 'ساخت حساب میزبان در روم‌کیت' : 'ورود به حساب' }}</h1>
-    <p class="sub">
-      {{ isRegister() ? 'اتاق‌های ثابت بسازید، تاریخچهٔ جلساتتان را نگه دارید و
-      هر زمان خواستید ظرفیت را افزایش دهید.' : 'برای دیدن اتاق‌ها و جلسات خودتان
-      وارد شوید.' }}
-    </p>
+  <section class="main">
+    <a class="brand" routerLink="/" aria-label="روم‌کیت، صفحهٔ اصلی"
+      ><app-logo [size]="32"
+    /></a>
 
-    @if (error(); as err) {
-    <div hlmAlert variant="destructive" role="alert">
-      <p hlmAlertDescription>{{ err }}</p>
-    </div>
-    }
+    <form class="card" (submit)="$event.preventDefault(); submit()">
+      <h1>
+        {{ isRegister() ? 'ساخت حساب میزبان در روم‌کیت' : 'ورود به حساب' }}
+      </h1>
+      <p class="sub">
+        {{ isRegister() ? 'اتاق‌های ثابت بسازید، تاریخچهٔ جلساتتان را نگه دارید
+        و هر زمان خواستید ظرفیت را افزایش دهید.' : 'برای دیدن اتاق‌ها و جلسات
+        خودتان وارد شوید.' }}
+      </p>
 
-    <label class="field">
-      <span hlmLabel>ایمیل</span>
-      <input
-        hlmInput
-        type="email"
-        dir="ltr"
-        autocomplete="email"
-        placeholder="name@example.com"
-        [ngModel]="email()"
-        (ngModelChange)="email.set($event)"
-        name="email"
-        required
-      />
-    </label>
+      @if (error(); as err) {
+      <div hlmAlert variant="destructive" role="alert">
+        <p hlmAlertDescription>{{ err }}</p>
+      </div>
+      }
 
-    @if (isRegister()) {
-    <label class="field">
-      <span hlmLabel>نام نمایشی</span>
-      <input
-        hlmInput
-        type="text"
-        autocomplete="name"
-        placeholder="مثلاً سارا محمدی"
-        [ngModel]="displayName()"
-        (ngModelChange)="displayName.set($event)"
-        name="displayName"
-        required
-      />
-    </label>
-    }
+      <label class="field">
+        <span hlmLabel>ایمیل</span>
+        <input
+          hlmInput
+          type="email"
+          dir="ltr"
+          autocomplete="email"
+          placeholder="name@example.com"
+          [ngModel]="email()"
+          (ngModelChange)="email.set($event)"
+          name="email"
+          required
+        />
+      </label>
 
-    <label class="field">
-      <span hlmLabel>رمز عبور</span>
-      <input
-        hlmInput
-        type="password"
-        dir="ltr"
-        [attr.autocomplete]="isRegister() ? 'new-password' : 'current-password'"
-        [ngModel]="password()"
-        (ngModelChange)="password.set($event)"
-        name="password"
-        required
-      />
       @if (isRegister()) {
-      <small>حداقل ۸ نویسه.</small>
+      <label class="field">
+        <span hlmLabel>نام نمایشی</span>
+        <input
+          hlmInput
+          type="text"
+          autocomplete="name"
+          placeholder="مثلاً سارا محمدی"
+          [ngModel]="displayName()"
+          (ngModelChange)="displayName.set($event)"
+          name="displayName"
+          required
+        />
+      </label>
       }
-    </label>
 
-    <button hlmBtn size="lg" type="submit" [disabled]="!canSubmit()">
-      {{ busy() ? 'لطفاً صبر کنید…' : isRegister() ? 'ساخت حساب و ورود به اولین
-      اتاق' : 'ورود' }}
-    </button>
+      <label class="field">
+        <span hlmLabel>رمز عبور</span>
+        <input
+          hlmInput
+          type="password"
+          dir="ltr"
+          [attr.autocomplete]="isRegister() ? 'new-password' : 'current-password'"
+          [ngModel]="password()"
+          (ngModelChange)="password.set($event)"
+          name="password"
+          required
+        />
+        @if (isRegister()) {
+        <small>حداقل ۸ نویسه.</small>
+        }
+      </label>
 
-    <p class="alt">
-      @if (isRegister()) { حساب دارید؟ <a routerLink="/login">وارد شوید</a> }
-      @else { حساب ندارید؟ <a routerLink="/register">حساب رایگان بسازید</a>
-      }
-    </p>
+      <button hlmBtn size="lg" type="submit" [disabled]="!canSubmit()">
+        {{ busy() ? 'لطفاً صبر کنید…' : isRegister() ? 'ساخت حساب و ورود به
+        اولین اتاق' : 'ورود' }}
+      </button>
 
-    <p class="guest">
-      فقط دعوت شده‌اید؟
-      <a routerLink="/join" [queryParams]="{ mode: 'guest' }"
-        >بدون ثبت‌نام وارد اتاق شوید</a
-      >
-    </p>
-  </form>
+      <p class="alt">
+        @if (isRegister()) { حساب دارید؟ <a routerLink="/login">وارد شوید</a> }
+        @else { حساب ندارید؟ <a routerLink="/register">حساب رایگان بسازید</a>
+        }
+      </p>
+
+      <p class="guest">
+        فقط دعوت شده‌اید؟
+        <a routerLink="/join" [queryParams]="{ mode: 'guest' }"
+          >بدون ثبت‌نام وارد اتاق شوید</a
+        >
+      </p>
+    </form>
+  </section>
 </div>

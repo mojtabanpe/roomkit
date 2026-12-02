@@ -1,148 +1,144 @@
 <div class="lobby">
   <div class="aside">
-    <a class="brand" routerLink="/"><app-logo [size]="34" /></a>
-    <h1>
-      @if (mode === 'create') { اتاق خودتان را<br /><span class="hl"
-        >در چند ثانیه بسازید.</span
-      >
-      } @else { با یک نام<br /><span class="hl">وارد اتاق شوید.</span> }
-    </h1>
-    <p class="lede">
-      بدون نصب برنامه و بدون حساب کاربری. نام خود را بنویسید، اتاق را انتخاب
-      کنید و لینکش را برای بقیه بفرستید.
-    </p>
-    <div class="ticker label">
-      <span></span> سرور داخل ایران · تأخیر کم · ورود از مرورگر
-    </div>
+    <app-brand-panel
+      [title]="mode === 'create' ? 'اتاق خودتان را در چند ثانیه بسازید' : 'با یک نام وارد اتاق شوید'"
+      [points]="['بدون نصب برنامه و بدون حساب کاربری', 'سرور داخل ایران، تأخیر کم', 'لینک اتاق را برای بقیه بفرستید']"
+    />
   </div>
 
-  <form class="card" (submit)="$event.preventDefault(); join()">
-    <h2 class="form-title">
-      {{ mode === 'create' ? 'ساخت اتاق' : 'ورود به اتاق' }}
-    </h2>
+  <section class="main">
+    <a class="brand" routerLink="/" aria-label="روم‌کیت، صفحهٔ اصلی"
+      ><app-logo [size]="32"
+    /></a>
 
-    <label class="field">
-      <span hlmLabel>نام شما</span>
-      <input
-        hlmInput
-        type="text"
-        autocomplete="name"
-        placeholder="نام نمایشی"
-        [ngModel]="name()"
-        (ngModelChange)="name.set($event)"
-        name="name"
-      />
-    </label>
+    <form class="card" (submit)="$event.preventDefault(); join()">
+      <h2 class="form-title">
+        {{ mode === 'create' ? 'ساخت اتاق' : 'ورود به اتاق' }}
+      </h2>
 
-    <label class="field">
-      <span hlmLabel>نام اتاق</span>
-      <div class="room-row">
+      <label class="field">
+        <span hlmLabel>نام شما</span>
         <input
           hlmInput
           type="text"
-          dir="ltr"
-          placeholder="signal-4821"
-          [ngModel]="room()"
-          (ngModelChange)="room.set($event)"
-          (blur)="checkRoom()"
-          name="room"
+          autocomplete="name"
+          placeholder="نام نمایشی"
+          [ngModel]="name()"
+          (ngModelChange)="name.set($event)"
+          name="name"
         />
-        <button
-          hlmBtn
-          variant="outline"
-          size="icon"
-          type="button"
-          class="dice"
-          (click)="suggestRoom()"
-          title="پیشنهاد یک اتاق"
-          aria-label="پیشنهاد یک نام برای اتاق"
-        >
-          <app-icon name="shuffle" />
-        </button>
-      </div>
-    </label>
+      </label>
 
-    @if (isPrivate()) {
-    <label class="field">
-      <span hlmLabel>رمز اتاق</span>
-      <input
-        hlmInput
-        type="password"
-        dir="ltr"
-        autocomplete="off"
-        inputmode="numeric"
-        [ngModel]="passcode()"
-        (ngModelChange)="passcode.set($event)"
-        name="passcode"
-        required
-      />
-      @if (passcodeRejected()) {
-      <small class="wrong">رمز درست نبود. دوباره امتحان کنید.</small>
-      } @else {
-      <small
-        >«{{ lookup()?.name }}» اتاق خصوصی است و بدون رمز باز نمی‌شود.</small
-      >
-      }
-    </label>
-    } @if (savedRooms().length > 0) {
-    <div class="saved">
-      <span class="label">اتاق‌های شما</span>
-      <div class="chips">
-        @for (r of savedRooms(); track r.slug) {
-        <button
-          hlmBtn
-          variant="outline"
-          size="sm"
-          type="button"
-          (click)="useRoom(r.slug)"
+      <label class="field">
+        <span hlmLabel>نام اتاق</span>
+        <div class="room-row">
+          <input
+            hlmInput
+            type="text"
+            dir="ltr"
+            placeholder="signal-4821"
+            [ngModel]="room()"
+            (ngModelChange)="room.set($event)"
+            (blur)="checkRoom()"
+            name="room"
+          />
+          <button
+            hlmBtn
+            variant="outline"
+            size="icon"
+            type="button"
+            class="dice"
+            (click)="suggestRoom()"
+            title="پیشنهاد یک اتاق"
+            aria-label="پیشنهاد یک نام برای اتاق"
+          >
+            <app-icon name="shuffle" />
+          </button>
+        </div>
+      </label>
+
+      @if (isPrivate()) {
+      <label class="field">
+        <span hlmLabel>رمز اتاق</span>
+        <input
+          hlmInput
+          type="password"
+          dir="ltr"
+          autocomplete="off"
+          inputmode="numeric"
+          [ngModel]="passcode()"
+          (ngModelChange)="passcode.set($event)"
+          name="passcode"
+          required
+        />
+        @if (passcodeRejected()) {
+        <small class="wrong">رمز درست نبود. دوباره امتحان کنید.</small>
+        } @else {
+        <small
+          >«{{ lookup()?.name }}» اتاق خصوصی است و بدون رمز باز نمی‌شود.</small
         >
-          {{ r.name }}
-        </button>
         }
+      </label>
+      } @if (savedRooms().length > 0) {
+      <div class="saved">
+        <span class="label">اتاق‌های شما</span>
+        <div class="chips">
+          @for (r of savedRooms(); track r.slug) {
+          <button
+            hlmBtn
+            variant="outline"
+            size="sm"
+            type="button"
+            (click)="useRoom(r.slug)"
+          >
+            {{ r.name }}
+          </button>
+          }
+        </div>
       </div>
-    </div>
-    }
+      }
 
-    <div class="toggles">
-      <button
-        hlmBtn
-        [variant]="mic() ? 'secondary' : 'outline'"
-        type="button"
-        class="toggle"
-        [attr.aria-pressed]="mic()"
-        (click)="mic.set(!mic())"
-      >
-        <app-icon class="ico" [name]="mic() ? 'mic' : 'mic-off'" />
-        <span>میکروفون {{ mic() ? 'روشن' : 'خاموش' }}</span>
+      <div class="toggles">
+        <button
+          hlmBtn
+          [variant]="mic() ? 'secondary' : 'outline'"
+          type="button"
+          class="toggle"
+          [attr.aria-pressed]="mic()"
+          (click)="mic.set(!mic())"
+        >
+          <app-icon class="ico" [name]="mic() ? 'mic' : 'mic-off'" />
+          <span>میکروفون {{ mic() ? 'روشن' : 'خاموش' }}</span>
+        </button>
+        <button
+          hlmBtn
+          [variant]="cam() ? 'secondary' : 'outline'"
+          type="button"
+          class="toggle"
+          [attr.aria-pressed]="cam()"
+          (click)="cam.set(!cam())"
+        >
+          <app-icon class="ico" [name]="cam() ? 'video' : 'video-off'" />
+          <span>دوربین {{ cam() ? 'روشن' : 'خاموش' }}</span>
+        </button>
+      </div>
+
+      @if (error(); as err) {
+      <p class="wrong" role="alert">{{ err }}</p>
+      }
+
+      <button hlmBtn size="lg" type="submit" [disabled]="!canJoin() || busy()">
+        {{ busy() ? 'لطفاً صبر کنید…' : mode === 'create' ? 'ساخت و ورود به
+        اتاق' : 'ورود به اتاق' }}
       </button>
-      <button
-        hlmBtn
-        [variant]="cam() ? 'secondary' : 'outline'"
-        type="button"
-        class="toggle"
-        [attr.aria-pressed]="cam()"
-        (click)="cam.set(!cam())"
-      >
-        <app-icon class="ico" [name]="cam() ? 'video' : 'video-off'" />
-        <span>دوربین {{ cam() ? 'روشن' : 'خاموش' }}</span>
-      </button>
-    </div>
 
-    @if (error(); as err) {
-    <p class="wrong" role="alert">{{ err }}</p>
-    }
-
-    <button hlmBtn size="lg" type="submit" [disabled]="!canJoin() || busy()">
-      {{ busy() ? 'لطفاً صبر کنید…' : mode === 'create' ? 'ساخت و ورود به اتاق'
-      : 'ورود به اتاق' }}
-    </button>
-
-    @if (!auth.isLoggedIn()) {
-    <p class="guest-note">
-      بدون حساب هم می‌شود. اگر می‌خواهید اتاق‌ها و تاریخچه‌تان بماند،
-      <a routerLink="/register">حساب بسازید</a> یا
-      <a routerLink="/login">وارد شوید</a>.
-    </p>
-    }
-  </form>
+      @if (!auth.isLoggedIn()) {
+      <p class="guest-note">
+        بدون حساب هم می‌شود. اگر می‌خواهید اتاق‌ها و تاریخچه‌تان بماند،
+        <a routerLink="/register">حساب بسازید</a> یا
+        <a routerLink="/login">وارد شوید</a>.
+      </p>
+      }
+    </form>
+  </section>
 </div>

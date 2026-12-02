@@ -1,3 +1,4 @@
+import { BrandPanel } from '../../shared/brand-panel';
 import { Component, computed, inject } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { HlmButton, HlmCardImports } from '@org/ui';
@@ -29,7 +30,7 @@ const plans = {
 
 @Component({
   selector: 'app-checkout',
-  imports: [RouterLink, HlmButton, HlmCardImports],
+  imports: [RouterLink, HlmButton, HlmCardImports, BrandPanel],
   templateUrl: './checkout.html',
   styleUrl: './pricing.scss',
 })

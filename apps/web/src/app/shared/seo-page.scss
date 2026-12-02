@@ -8,45 +8,68 @@
 }
 
 .seo-main {
-  max-width: 980px;
+  max-width: 1100px;
   margin: 0 auto;
-  padding: clamp(40px, 6vw, 72px) var(--gutter) clamp(56px, 8vw, 90px);
+  padding: clamp(16px, 2.5vw, 28px) var(--gutter) clamp(32px, 5vw, 56px);
   display: grid;
-  gap: clamp(36px, 5vw, 56px);
+  gap: clamp(24px, 3vw, 36px);
 }
 
+/* Dark, product-style hero band shared by every content page. */
 .seo-hero {
-  text-align: center;
+  text-align: start;
   display: grid;
-  justify-items: center;
-  gap: 18px;
+  justify-items: start;
+  gap: 14px;
+  padding: clamp(24px, 4vw, 44px);
+  border-radius: 20px;
+  color: #e8edf7;
+  background:
+    radial-gradient(
+      70% 90% at 100% 0%,
+      rgba(37, 99, 235, 0.5),
+      transparent 60%
+    ),
+    radial-gradient(
+      50% 60% at 0% 100%,
+      rgba(14, 165, 233, 0.22),
+      transparent 60%
+    ),
+    #0b1220;
 }
 
 .seo-hero h1 {
   font: var(--display-lg);
   margin: 0;
-  max-width: 24ch;
+  max-width: 26ch;
+  color: #fff;
 }
 
 .seo-lede {
   margin: 0;
-  max-width: 66ch;
-  font-size: 16px;
+  max-width: 70ch;
+  font-size: 15.5px;
   line-height: 1.95;
-  color: var(--on-surface-variant);
+  color: #b6c3dc;
+}
+
+.seo-hero .seo-actions a:not(:first-child) {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #fff;
 }
 
 .seo-actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 12px;
   margin-top: 6px;
 }
 
 .seo-section {
   display: grid;
-  gap: 20px;
+  gap: 14px;
 }
 
 .seo-section h2 {
@@ -59,7 +82,7 @@
 .seo-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 12px;
 }
 .seo-grid.cols-3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -72,7 +95,7 @@
 }
 
 .seo-card {
-  padding: 24px;
+  padding: 18px;
   border-radius: var(--rk-radius);
   border-color: transparent;
   box-shadow: var(--shadow-border);
@@ -95,7 +118,7 @@
 }
 
 .seo-panel {
-  padding: 26px 28px;
+  padding: 20px 22px;
   border-radius: var(--rk-radius);
   border-color: transparent;
   box-shadow: var(--shadow-border);

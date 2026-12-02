@@ -167,3 +167,62 @@ header {
     flex-direction: column;
   }
 }
+
+/* ---- checkout: split layout with the shared brand panel ---- */
+.checkout-split {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+}
+.co-main {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(16px, 4vw, 48px);
+}
+.co-main > a {
+  align-self: flex-start;
+}
+.co-card {
+  width: min(460px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.co-kicker {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--primary);
+}
+.co-card h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 800;
+}
+.co-price {
+  font-size: 22px;
+}
+.co-desc {
+  margin: 4px 0 8px;
+  font-size: 14.5px;
+  line-height: 1.95;
+  color: var(--on-surface-variant);
+}
+.co-card .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+@media (max-width: 860px) {
+  .checkout-split {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+  .co-main {
+    justify-content: flex-start;
+  }
+}

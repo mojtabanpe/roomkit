@@ -7,6 +7,42 @@
   grid-template-rows: auto 1fr auto;
   height: 100vh;
   height: 100dvh;
+
+  /* A call is a dark surface (like Zoom, Meet and Teams): video reads best on
+     it and the controls recede. Re-pointing the tokens here re-themes the
+     stage, side panel, tiles and chat without touching their own styles. */
+  color-scheme: dark;
+  --surface: #0b1220;
+  --surface-container-lowest: #111c33;
+  --surface-container-low: #14213d;
+  --surface-container: #182848;
+  --surface-container-high: #1c2e52;
+  --surface-container-highest: #243a66;
+  --on-surface: #e8edf7;
+  --on-surface-variant: #a9b8d4;
+  --outline: #6b7c9c;
+  --outline-variant: #2b3d63;
+  --glass-bg: rgba(11, 18, 32, 0.94);
+  --glass-border: #1e2c4a;
+  --glass-border-strong: #2b3d63;
+  --primary: #5b9bff;
+  --primary-container: #1e3a8a;
+  --on-primary-container: #dbe7ff;
+  --tertiary-container: #4a1224;
+  --on-tertiary-container: #ffd9e0;
+  --error-container: #4a1414;
+  --on-error-container: #ffd6d6;
+  --background: #0b1220;
+  --foreground: #e8edf7;
+  --card: #111c33;
+  --card-foreground: #e8edf7;
+  --border: #2b3d63;
+  --muted: #182848;
+  --muted-foreground: #a9b8d4;
+  --secondary: #1c2e52;
+  --secondary-foreground: #e8edf7;
+  background: #0b1220;
+  color: var(--on-surface);
 }
 
 /* ---- top bar ---- */
@@ -142,6 +178,7 @@
   gap: 14px;
   padding: 18px;
   align-content: stretch;
+  grid-auto-rows: minmax(220px, 1fr);
   min-height: 0;
 }
 
@@ -405,4 +442,9 @@ app-participant-tile {
   .divider {
     display: none;
   }
+}
+
+/* The wordmark is dark ink; on the dark call surface it needs to be light. */
+.bar app-logo ::ng-deep .word {
+  filter: brightness(0) invert(1);
 }
