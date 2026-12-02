@@ -12,7 +12,6 @@ export const FUNNEL_EVENTS = [
   'cta_guest_join',
   'register_view',
   'register_submit',
-  'room_first_join',
 ] as const;
 
 export class FunnelEventDto {

@@ -4,7 +4,6 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { HlmButton, HlmInput, HlmLabel } from '@org/ui';
-import { Analytics } from '../../core/analytics.service';
 import { AuthService } from '../../core/auth.service';
 import { Icon } from '../../shared/icon';
 import { Logo } from '../../shared/logo';
@@ -31,7 +30,6 @@ export class Lobby {
   private readonly route = inject(ActivatedRoute);
   private readonly http = inject(HttpClient);
   protected readonly auth = inject(AuthService);
-  private readonly analytics = inject(Analytics);
 
   /** `create` (host starting a room) or `guest` (joining with a name); both lead to the same form. */
   protected readonly mode =
@@ -61,6 +59,8 @@ export class Lobby {
   /** Null until we have looked the room up; drives the passcode field. */
   protected readonly lookup = signal<RoomLookup | null>(null);
   protected readonly checking = signal(false);
+  protected readonly busy = signal(false);
+  protected readonly error = signal<string | null>(null);
 
   /** Set when the room screen bounced us back for a rejected passcode. */
   protected readonly passcodeRejected = signal(
@@ -137,16 +137,50 @@ export class Lobby {
     return this.name().trim().length > 0 && this.slug(this.room()).length > 0;
   }
 
-  protected join(): void {
-    if (!this.canJoin()) return;
+  /**
+   * A signed-in host who chose "create" claims the room for their account, so
+   * it shows up under "your rooms" next time. The api counts the host's first
+   * room itself (once per account), so this only has to make the request.
+   * Re-entering a room the account already owns, or joining as a guest, never
+   * creates anything.
+   */
+  private async claimRoom(slug: string): Promise<boolean> {
+    if (this.mode !== 'create' || !this.auth.isLoggedIn()) return true;
+    if (this.savedRooms().some((r) => r.slug === slug)) return true;
+    try {
+      const created = await firstValueFrom(
+        this.http.post<SavedRoom>('/api/rooms', {
+          slug,
+          name: this.room().trim().slice(0, 120) || slug,
+        }),
+      );
+      this.savedRooms.update((rooms) => [created, ...rooms]);
+      return true;
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      this.error.set(
+        status === 409
+          ? 'این نام اتاق قبلاً ثبت شده است. نام دیگری انتخاب کنید.'
+          : 'ذخیرهٔ اتاق انجام نشد. دوباره تلاش کنید.',
+      );
+      return false;
+    }
+  }
+
+  protected async join(): Promise<void> {
+    if (!this.canJoin() || this.busy()) return;
     this.passcodeRejected.set(false);
+    this.error.set(null);
+    this.busy.set(true);
+    const ok = await this.claimRoom(this.slug(this.room()));
+    this.busy.set(false);
+    if (!ok) return;
     const room = this.slug(this.room());
     const display = this.name().trim();
     const identity = `${this.slug(display) || 'guest'}-${Math.random()
       .toString(36)
       .slice(2, 7)}`;
 
-    this.analytics.trackFirstJoin();
     this.router.navigate(['/room', room], {
       state: {
         identity,

@@ -26,6 +26,8 @@ import { AuthUser } from '../auth/auth.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser, OptionalAuth } from '../auth/optional-auth.decorator';
 import { Room, RoomVisibility } from '../database/entities/room.entity';
+import { User } from '../database/entities/user.entity';
+import { MetricsService } from '../metrics/metrics.service';
 import { ROOM_SLUG_MESSAGE, ROOM_SLUG_PATTERN } from './slug';
 
 const PASSCODE_ROUNDS = 12;
@@ -57,6 +59,7 @@ class CreateRoomDto {
 export class RoomsController {
   constructor(
     @InjectRepository(Room) private readonly rooms: Repository<Room>,
+    private readonly metrics: MetricsService,
   ) {}
 
   /** Claim a permanent room. Requires an account. */
@@ -85,7 +88,25 @@ export class RoomsController {
         ? await bcrypt.hash(dto.passcode, PASSCODE_ROUNDS)
         : null,
     });
-    return this.rooms.save(room);
+    const saved = await this.rooms.save(room);
+    await this.markFirstRoom(user.id);
+    return saved;
+  }
+
+  /**
+   * Counts a host's first room exactly once per account. The conditional
+   * UPDATE is the gate: only the request that flips `firstRoomAt` from NULL
+   * sees `affected === 1`, so concurrent creates, later rooms, and a delete
+   * followed by a new room never count again. Failed or conflicting creates
+   * never reach this point, and guests (no account) cannot create rooms.
+   */
+  private async markFirstRoom(userId: string): Promise<void> {
+    const res = await this.rooms.manager.update(
+      User,
+      { id: userId, firstRoomAt: IsNull() },
+      { firstRoomAt: new Date() },
+    );
+    if (res.affected === 1) this.metrics.hostFirstRooms.inc();
   }
 
   @Get('mine')
@@ -108,7 +129,8 @@ export class RoomsController {
     const room = await this.rooms.findOne({
       where: { slug, tenantId: IsNull() },
     });
-    if (!room) throw new NotFoundException('اتاق ثبت‌شده‌ای با این نشانی نیست.');
+    if (!room)
+      throw new NotFoundException('اتاق ثبت‌شده‌ای با این نشانی نیست.');
     return { slug: room.slug, name: room.name, visibility: room.visibility };
   }
 

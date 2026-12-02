@@ -47,6 +47,13 @@ export class MetricsService {
     registers: [this.registry],
   });
 
+  /** Accounts that claimed their very first permanent room (once per account). */
+  readonly hostFirstRooms = new Counter({
+    name: 'roomkit_host_first_rooms_total',
+    help: 'Host accounts that created their first room, counted once per account',
+    registers: [this.registry],
+  });
+
   /** Funnel steps reported by the web app (whitelisted names only). */
   readonly funnel = new Counter({
     name: 'roomkit_funnel_events_total',

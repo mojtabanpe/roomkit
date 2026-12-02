@@ -33,6 +33,10 @@ export class User {
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt!: Date;
 
+  /** Set once, when the account first claims a permanent room; never reset. */
+  @Column({ type: 'timestamptz', nullable: true })
+  firstRoomAt!: Date | null;
+
   @OneToMany(() => Room, (room) => room.owner)
   rooms!: Room[];
 }

@@ -191,3 +191,9 @@ h1 .hl {
 .dice {
   flex: none;
 }
+
+p.wrong {
+  margin: 0;
+  font-size: 13px;
+  color: var(--error);
+}

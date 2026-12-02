@@ -8,10 +8,7 @@ export type FunnelEvent =
   | 'cta_create_room'
   | 'cta_guest_join'
   | 'register_view'
-  | 'register_submit'
-  | 'room_first_join';
-
-const FIRST_JOIN_KEY = 'rk-first-join';
+  | 'register_submit';
 
 /**
  * Anonymous funnel counters. Sends the event name and nothing else — no user
@@ -26,17 +23,5 @@ export class Analytics {
   track(event: FunnelEvent): void {
     if (!this.browser) return;
     this.http.post('/api/events', { event }).subscribe({ error: () => void 0 });
-  }
-
-  /** Counts a browser's first room entry once, not every join. */
-  trackFirstJoin(): void {
-    if (!this.browser) return;
-    try {
-      if (localStorage.getItem(FIRST_JOIN_KEY)) return;
-      localStorage.setItem(FIRST_JOIN_KEY, '1');
-    } catch {
-      return; // storage blocked: skip rather than over-count
-    }
-    this.track('room_first_join');
   }
 }

@@ -128,8 +128,13 @@
       </button>
     </div>
 
-    <button hlmBtn size="lg" type="submit" [disabled]="!canJoin()">
-      {{ mode === 'create' ? 'ساخت و ورود به اتاق' : 'ورود به اتاق' }}
+    @if (error(); as err) {
+    <p class="wrong" role="alert">{{ err }}</p>
+    }
+
+    <button hlmBtn size="lg" type="submit" [disabled]="!canJoin() || busy()">
+      {{ busy() ? 'لطفاً صبر کنید…' : mode === 'create' ? 'ساخت و ورود به اتاق'
+      : 'ورود به اتاق' }}
     </button>
 
     @if (!auth.isLoggedIn()) {
