@@ -8,7 +8,7 @@
   display: flex;
   flex-direction: column;
   gap: 20px;
-  padding: 22px clamp(16px, 4vw, 48px) 8vh;
+  padding: 22px clamp(16px, 4vw, 48px) 40px;
   max-width: 1080px;
   margin-inline: auto;
 }
@@ -33,7 +33,7 @@
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-border-strong);
-  box-shadow: var(--shadow);
+  box-shadow: none;
 }
 
 .gate {
@@ -42,7 +42,7 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-  margin-block-start: 6vh;
+  margin-block-start: 24px;
 }
 
 h1 {
