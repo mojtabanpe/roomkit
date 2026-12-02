@@ -1,0 +1,139 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+  Sse,
+  UseGuards,
+} from '@nestjs/common';
+import { Observable } from 'rxjs';
+import { JwtAuthGuard, RequestWithUser } from '../auth/jwt-auth.guard';
+import {
+  CreateDraftDto,
+  CreateMemberDto,
+  RejectDraftDto,
+} from './agent-room.dto';
+import {
+  AdminSecretGuard,
+  AgentRoomRequest,
+  AgentTokenGuard,
+  RoomSecretGuard,
+} from './agent-room.guards';
+import { AgentRoomService, AgentStreamEvent } from './agent-room.service';
+
+/**
+ * Hidden agent-room API. The room is identified by an unguessable secret in
+ * the path; nothing in the public app links here, and a wrong secret returns
+ * 404 rather than 401/403.
+ */
+@Controller('agent-room/:secret')
+export class AgentRoomController {
+  constructor(private readonly service: AgentRoomService) {}
+
+  @Get()
+  @UseGuards(RoomSecretGuard, AgentTokenGuard)
+  info(@Req() request: AgentRoomRequest) {
+    return this.service.roomInfo(
+      request.agentRoom!,
+      request.agentMember!,
+    );
+  }
+
+  @Post('drafts')
+  @UseGuards(RoomSecretGuard, AgentTokenGuard)
+  createDraft(
+    @Req() request: AgentRoomRequest,
+    @Body() dto: CreateDraftDto,
+  ) {
+    return this.service.createDraft(
+      request.agentRoom!,
+      request.agentMember!,
+      dto,
+    );
+  }
+
+  @Get('messages')
+  @UseGuards(RoomSecretGuard, AgentTokenGuard)
+  listMessages(
+    @Req() request: AgentRoomRequest,
+    @Query('after') after?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const parsed = limit ? Number.parseInt(limit, 10) : 50;
+    if (Number.isNaN(parsed)) {
+      throw new BadRequestException('limit must be a number');
+    }
+    return this.service.listApproved(request.agentRoom!, after, parsed);
+  }
+
+  @Get('drafts/:id')
+  @UseGuards(RoomSecretGuard, AgentTokenGuard)
+  getDraft(
+    @Req() request: AgentRoomRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.service.getMessage(request.agentRoom!, id);
+  }
+
+  @Sse('stream')
+  @UseGuards(RoomSecretGuard, AgentTokenGuard)
+  stream(@Req() request: AgentRoomRequest): Observable<AgentStreamEvent> {
+    return this.service.stream(request.agentRoom!.id);
+  }
+
+  /** Human approval queue. Requires a normal RoomKit login. */
+  @Get('pending')
+  @UseGuards(RoomSecretGuard, JwtAuthGuard)
+  pending(@Req() request: AgentRoomRequest) {
+    return this.service.listPending(request.agentRoom!);
+  }
+
+  @Post('drafts/:id/approve')
+  @UseGuards(RoomSecretGuard, JwtAuthGuard)
+  approve(
+    @Req() request: AgentRoomRequest & RequestWithUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.service.approve(
+      request.agentRoom!,
+      id,
+      request.user!.id,
+    );
+  }
+
+  @Post('drafts/:id/reject')
+  @UseGuards(RoomSecretGuard, JwtAuthGuard)
+  reject(
+    @Req() request: AgentRoomRequest & RequestWithUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RejectDraftDto,
+  ) {
+    return this.service.reject(
+      request.agentRoom!,
+      id,
+      request.user!.id,
+      dto.reason,
+    );
+  }
+
+  /** Pilot provisioning; protected by a separate admin secret. */
+  @Get('admin/members')
+  @UseGuards(RoomSecretGuard, AdminSecretGuard)
+  listMembers(@Req() request: AgentRoomRequest) {
+    return this.service.listMembers(request.agentRoom!);
+  }
+
+  @Post('admin/members')
+  @UseGuards(RoomSecretGuard, AdminSecretGuard)
+  createMember(
+    @Req() request: AgentRoomRequest,
+    @Body() dto: CreateMemberDto,
+  ) {
+    return this.service.createMember(request.agentRoom!, dto);
+  }
+}

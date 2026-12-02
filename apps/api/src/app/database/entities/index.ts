@@ -1,4 +1,7 @@
 import { ApiKey } from './api-key.entity';
+import { AgentMember } from './agent-member.entity';
+import { AgentMessage } from './agent-message.entity';
+import { AgentRoom } from './agent-room.entity';
 import { MeetingSession } from './meeting-session.entity';
 import { Message } from './message.entity';
 import { PaymentOrder } from './payment-order.entity';
@@ -16,6 +19,9 @@ import { User } from './user.entity';
  * migration CLI's DataSource can import it without pulling a Nest module in.
  */
 export const ENTITIES = [
+  AgentRoom,
+  AgentMember,
+  AgentMessage,
   User,
   Room,
   Message,
