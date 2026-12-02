@@ -186,3 +186,13 @@ p.wrong {
     font-weight: 800;
   }
 }
+
+.m-mock {
+  display: none;
+}
+@media (max-width: 860px) {
+  .m-mock {
+    display: block;
+    width: 100%;
+  }
+}

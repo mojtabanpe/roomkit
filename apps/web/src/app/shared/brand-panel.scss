@@ -144,3 +144,20 @@ li::before {
     font-size: 19px;
   }
 }
+
+.panel.mock-only {
+  min-height: 0;
+  height: auto;
+  padding: 16px;
+  border-radius: 16px;
+}
+.panel.mock-only .mock {
+  display: block;
+  margin: 0 auto;
+  width: 100%;
+}
+@media (max-width: 860px) {
+  :host {
+    height: auto;
+  }
+}

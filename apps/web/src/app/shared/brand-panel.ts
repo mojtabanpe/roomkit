@@ -8,13 +8,15 @@ import { Component, input } from '@angular/core';
 @Component({
   selector: 'app-brand-panel',
   template: `
-    <div class="panel">
+    <div class="panel" [class.mock-only]="mockOnly()">
+      @if (!mockOnly()) {
       <h2>{{ title() }}</h2>
       <ul>
         @for (p of points(); track p) {
           <li>{{ p }}</li>
         }
       </ul>
+      }
       <div class="mock" aria-hidden="true">
         <div class="bar">
           <span class="latin">team-sync</span><span><i></i> ۴ نفر آنلاین</span>
@@ -34,6 +36,8 @@ import { Component, input } from '@angular/core';
   styleUrl: './brand-panel.scss',
 })
 export class BrandPanel {
-  readonly title = input.required<string>();
+  readonly title = input<string>('');
+  /** Mobile footer variant: just the product sample, no headline or list. */
+  readonly mockOnly = input(false);
   readonly points = input<string[]>([]);
 }
