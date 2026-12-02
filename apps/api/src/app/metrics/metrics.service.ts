@@ -39,6 +39,22 @@ export class MetricsService {
     registers: [this.registry],
   });
 
+  /** Account sign-ups by outcome. No identifiers, only the aggregate. */
+  readonly signups = new Counter({
+    name: 'roomkit_signups_total',
+    help: 'Account registrations by result (success, conflict, invalid)',
+    labelNames: ['result'] as const,
+    registers: [this.registry],
+  });
+
+  /** Funnel steps reported by the web app (whitelisted names only). */
+  readonly funnel = new Counter({
+    name: 'roomkit_funnel_events_total',
+    help: 'Anonymous funnel events reported by the web app',
+    labelNames: ['event'] as const,
+    registers: [this.registry],
+  });
+
   constructor(
     @InjectRepository(UsageEvent)
     private readonly events: Repository<UsageEvent>,

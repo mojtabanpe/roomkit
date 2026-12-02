@@ -11,10 +11,81 @@
   align-items: center;
   gap: 20px;
   padding: 12px var(--gutter);
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--glass-border);
+}
+
+.skip {
+  position: absolute;
+  inset-inline-start: 12px;
+  top: -48px;
+  z-index: 40;
+  padding: 10px 14px;
+  border-radius: var(--rk-radius-sm);
+  background: var(--on-surface);
+  color: #fff;
+  font-size: 14px;
+}
+.skip:focus {
+  top: 10px;
+}
+
+.menu {
+  display: none;
+  position: relative;
+}
+.menu summary {
+  list-style: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--rk-radius-sm);
+  border: 1px solid var(--glass-border);
+  cursor: pointer;
+}
+.menu summary::-webkit-details-marker {
+  display: none;
+}
+.menu summary span,
+.menu summary span::before {
+  display: block;
+  width: 18px;
+  height: 2px;
+  background: var(--on-surface);
+  border-radius: 2px;
+  position: relative;
+}
+.menu summary span::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  inset-inline-start: 0;
+  box-shadow: 0 12px 0 var(--on-surface);
+}
+.menu nav {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 52px;
+  display: grid;
+  min-width: 220px;
+  padding: 8px;
+  border-radius: var(--rk-radius);
+  background: #fff;
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow);
+}
+.menu nav a {
+  padding: 12px 14px;
+  border-radius: var(--rk-radius-sm);
+  font-size: 15px;
+  color: var(--on-surface);
+  text-decoration: none;
+}
+.menu nav a:hover {
+  background: var(--surface-container-low);
 }
 
 .brand {
@@ -85,6 +156,16 @@
   }
   .nav-account {
     margin-inline-start: auto;
+  }
+  .menu {
+    display: block;
+  }
+}
+
+@media (max-width: 520px) {
+  .hide-sm,
+  .nav-account .who {
+    display: none;
   }
 }
 

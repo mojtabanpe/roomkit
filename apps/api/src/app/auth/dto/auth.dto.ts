@@ -16,12 +16,14 @@ export class RegisterDto {
   @MaxLength(254)
   email!: string;
 
+  /** Optional: when omitted the server derives a unique one from the email. */
+  @IsOptional()
   @IsString()
   @Matches(USERNAME_PATTERN, {
     message:
       'نام کاربری باید ۳ تا ۳۲ نویسه و شامل حروف کوچک لاتین، عدد، خط تیره یا زیرخط باشد.',
   })
-  username!: string;
+  username?: string;
 
   @IsString()
   @IsNotEmpty({ message: 'نام را وارد کنید.' })

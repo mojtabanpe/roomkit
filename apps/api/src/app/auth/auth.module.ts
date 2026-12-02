@@ -5,6 +5,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { User } from '../database/entities/user.entity';
 import { Tenant } from '../database/entities/tenant.entity';
 import { TenantMember } from '../database/entities/tenant-member.entity';
+import { MetricsModule } from '../metrics/metrics.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
@@ -12,6 +13,7 @@ import { JwtAuthGuard } from './jwt-auth.guard';
 @Module({
   imports: [
     TypeOrmModule.forFeature([User, Tenant, TenantMember]),
+    MetricsModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

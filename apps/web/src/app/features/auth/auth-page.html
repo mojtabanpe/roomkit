@@ -2,11 +2,11 @@
   <a class="brand" routerLink="/"><app-logo [size]="34" /></a>
 
   <form class="card" (submit)="$event.preventDefault(); submit()">
-    <h1>{{ isRegister() ? 'ساخت حساب کاربری' : 'ورود به حساب' }}</h1>
+    <h1>{{ isRegister() ? 'ساخت حساب میزبان در روم‌کیت' : 'ورود به حساب' }}</h1>
     <p class="sub">
-      {{ isRegister() ? 'با یک حساب، نامتان ثابت می‌ماند و تاریخچهٔ جلسات و
-      اتاق‌هایتان ذخیره می‌شود.' : 'برای دیدن اتاق‌ها و جلسات خودتان وارد شوید.'
-      }}
+      {{ isRegister() ? 'اتاق‌های ثابت بسازید، تاریخچهٔ جلساتتان را نگه دارید و
+      هر زمان خواستید ظرفیت را افزایش دهید.' : 'برای دیدن اتاق‌ها و جلسات خودتان
+      وارد شوید.' }}
     </p>
 
     @if (error(); as err) {
@@ -22,7 +22,7 @@
         type="email"
         dir="ltr"
         autocomplete="email"
-        placeholder="you@example.com"
+        placeholder="name@example.com"
         [ngModel]="email()"
         (ngModelChange)="email.set($event)"
         name="email"
@@ -32,48 +32,17 @@
 
     @if (isRegister()) {
     <label class="field">
-      <span hlmLabel>نام کاربری یکتا</span>
-      <input
-        hlmInput
-        type="text"
-        dir="ltr"
-        autocomplete="username"
-        placeholder="mojtaba"
-        [ngModel]="username()"
-        (ngModelChange)="username.set($event.toLowerCase())"
-        name="username"
-        pattern="[a-z0-9][a-z0-9_-]{2,31}"
-        required
-      />
-      <small>tenantها شما را با این نام پیدا می‌کنند.</small>
-    </label>
-    <label class="field">
       <span hlmLabel>نام نمایشی</span>
       <input
         hlmInput
         type="text"
         autocomplete="name"
-        placeholder="مثلاً مجتبی"
+        placeholder="مثلاً سارا محمدی"
         [ngModel]="displayName()"
         (ngModelChange)="displayName.set($event)"
         name="displayName"
         required
       />
-    </label>
-
-    <label class="field">
-      <span hlmLabel>شناسه tenant (اختیاری)</span>
-      <input
-        hlmInput
-        type="text"
-        dir="ltr"
-        autocomplete="off"
-        placeholder="acme"
-        [ngModel]="tenantKey()"
-        (ngModelChange)="tenantKey.set($event.toLowerCase())"
-        name="tenantKey"
-      />
-      <small>درخواست عضویت پس از ثبت‌نام برای tenant ارسال می‌شود.</small>
     </label>
     }
 
@@ -95,18 +64,21 @@
     </label>
 
     <button hlmBtn size="lg" type="submit" [disabled]="!canSubmit()">
-      {{ busy() ? 'لطفاً صبر کنید…' : isRegister() ? 'ساختن حساب' : 'ورود' }}
+      {{ busy() ? 'لطفاً صبر کنید…' : isRegister() ? 'ساخت حساب و ورود به اولین
+      اتاق' : 'ورود' }}
     </button>
 
     <p class="alt">
       @if (isRegister()) { حساب دارید؟ <a routerLink="/login">وارد شوید</a> }
-      @else { حساب ندارید؟ <a routerLink="/register">حساب بسازید</a>
+      @else { حساب ندارید؟ <a routerLink="/register">حساب رایگان بسازید</a>
       }
     </p>
 
     <p class="guest">
-      یا <a routerLink="/join">به‌عنوان مهمان وارد اتاق شوید</a> — برای این کار
-      حساب لازم نیست.
+      فقط دعوت شده‌اید؟
+      <a routerLink="/join" [queryParams]="{ mode: 'guest' }"
+        >بدون ثبت‌نام وارد اتاق شوید</a
+      >
     </p>
   </form>
 </div>

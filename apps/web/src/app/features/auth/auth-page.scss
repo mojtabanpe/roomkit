@@ -27,10 +27,8 @@
   gap: 16px;
   padding: 34px;
   border-radius: var(--rk-radius);
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border-strong);
+  background: #fff;
+  border: 1px solid var(--glass-border);
   box-shadow: var(--shadow);
 }
 

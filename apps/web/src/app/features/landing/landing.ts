@@ -1,22 +1,34 @@
-import { Component, inject } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
+import { Component, PLATFORM_ID, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { HlmButton, HlmCardImports } from '@org/ui';
+import { HlmButton } from '@org/ui';
+import { Analytics } from '../../core/analytics.service';
 import { AuthService } from '../../core/auth.service';
 import { LANDING_FAQ_ITEMS } from '../../core/seo.data';
-import { Logo } from '../../shared/logo';
+import { PublicShell } from '../../shared/public-shell';
 
 @Component({
   selector: 'app-landing',
-  imports: [RouterLink, Logo, HlmButton, HlmCardImports],
+  imports: [RouterLink, HlmButton, PublicShell],
   templateUrl: './landing.html',
   styleUrl: './landing.scss',
 })
 export class Landing {
   protected readonly auth = inject(AuthService);
+  private readonly analytics = inject(Analytics);
   protected readonly faqs = LANDING_FAQ_ITEMS;
 
-  /** Persian calendar year, so the footer never goes stale. */
-  protected readonly year = new Intl.DateTimeFormat('fa-IR', {
-    year: 'numeric',
-  }).format(new Date());
+  constructor() {
+    if (isPlatformBrowser(inject(PLATFORM_ID))) {
+      this.analytics.track('landing_view');
+    }
+  }
+
+  protected createRoom(): void {
+    this.analytics.track('cta_create_room');
+  }
+
+  protected guestJoin(): void {
+    this.analytics.track('cta_guest_join');
+  }
 }

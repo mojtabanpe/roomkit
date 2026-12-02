@@ -1,33 +1,35 @@
 @use './fonts';
 
-/* روم‌کیت · Luminous Glass (RTL)
-Design tokens imported from Google Stitch — "Luminous Glass".
-High-key, airy surfaces with a heavy backdrop blur for depth. */
+/* روم‌کیت · Design system v2 (RTL)
+Calm, professional product UI: solid neutral surfaces, hairline borders, one
+blue accent, tight radii and quiet shadows. Replaces the earlier translucent
+"Luminous Glass" look; token names are unchanged so every surface (public
+pages, auth, room, panels) picks the new look up without per-component edits. */
 
 :root {
   color-scheme: light;
 
   /* ---- Surfaces ---- */
-  --surface: #faf8ff;
-  --surface-dim: #d2d9f4;
-  --surface-bright: #faf8ff;
+  --surface: #f6f7f9;
+  --surface-dim: #d9dde5;
+  --surface-bright: #ffffff;
   --surface-container-lowest: #ffffff;
-  --surface-container-low: #f2f3ff;
-  --surface-container: #eaedff;
-  --surface-container-high: #e2e7ff;
-  --surface-container-highest: #dae2fd;
+  --surface-container-low: #f1f3f6;
+  --surface-container: #eaedf2;
+  --surface-container-high: #e2e6ed;
+  --surface-container-highest: #d8dde6;
 
   /* ---- Ink & lines ---- */
-  --on-surface: #131b2e;
-  --on-surface-variant: #464555;
-  --outline: #777587;
-  --outline-variant: #c7c4d8;
+  --on-surface: #0f172a;
+  --on-surface-variant: #475569;
+  --outline: #7b8494;
+  --outline-variant: #d5dae3;
 
   /* ---- Accents ---- */
-  --primary: #4f46e5;
+  --primary: #1d4ed8;
   --on-primary: #ffffff;
-  --primary-container: #e2dfff;
-  --on-primary-container: #0f0069;
+  --primary-container: #e3ebff;
+  --on-primary-container: #0b2a78;
 
   --teal: #00687a;
   --on-teal: #ffffff;
@@ -63,17 +65,17 @@ negative letter-spacing breaks the joins between letters. */
   --label: 500 12px / 16px var(--font);
 
   /* ---- Glass ---- */
-  --glass-bg: rgba(255, 255, 255, 0.4);
-  --glass-blur: blur(20px);
-  --glass-border: rgba(255, 255, 255, 0.3);
-  --glass-border-strong: rgba(255, 255, 255, 0.5);
+  --glass-bg: rgba(255, 255, 255, 0.92);
+  --glass-blur: blur(12px);
+  --glass-border: #e1e5ec;
+  --glass-border-strong: #d5dae3;
 
-  --rk-radius: 20px;
-  --rk-radius-sm: 12px;
+  --rk-radius: 16px;
+  --rk-radius-sm: 10px;
   --rk-radius-pill: 999px;
 
-  --shadow: 0 24px 60px -28px rgba(19, 27, 46, 0.35);
-  --shadow-sm: 0 8px 24px -14px rgba(19, 27, 46, 0.3);
+  --shadow: 0 24px 48px -24px rgba(15, 23, 42, 0.28), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --shadow-sm: 0 6px 16px -10px rgba(15, 23, 42, 0.25);
   --shadow-border:
     0 0 0 1px oklch(0 0 0 / 0.06), 0 1px 2px -1px oklch(0 0 0 / 0.06),
     0 2px 4px oklch(0 0 0 / 0.04);
@@ -90,8 +92,8 @@ negative letter-spacing breaks the joins between letters. */
   --video-alert-bg: rgba(255, 218, 214, 0.92);
   --video-active-bg: rgba(226, 223, 255, 0.92);
   --video-shadow: 0 2px 12px rgba(19, 27, 46, 0.18);
-  --primary-ring: 0 0 0 3px rgba(79, 70, 229, 0.25);
-  --primary-glow: 0 0 32px -6px rgba(79, 70, 229, 0.6);
+  --primary-ring: 0 0 0 3px rgba(29, 78, 216, 0.25);
+  --primary-glow: 0 8px 24px -10px rgba(29, 78, 216, 0.55);
   --tertiary-ring: 0 0 0 3px rgba(149, 0, 43, 0.18);
   --error-lift-shadow: 0 14px 28px -14px rgba(186, 26, 26, 0.8);
 }
@@ -112,50 +114,6 @@ body {
   font: var(--body-base);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-}
-
-/* Cinematic fluid backdrop — slow-drifting colour fields the glass sits on.
-Done in CSS rather than WebGL so it costs nothing during a video call. */
-body::before {
-  content: '';
-  position: fixed;
-  inset: -25%;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(
-      38% 42% at 22% 28%,
-      rgba(79, 70, 229, 0.3),
-      transparent 62%
-    ),
-    radial-gradient(
-      34% 40% at 78% 18%,
-      rgba(0, 104, 122, 0.24),
-      transparent 62%
-    ),
-    radial-gradient(
-      42% 44% at 64% 82%,
-      rgba(149, 0, 43, 0.14),
-      transparent 62%
-    ),
-    radial-gradient(36% 38% at 12% 84%, rgba(79, 70, 229, 0.2), transparent 62%);
-  filter: blur(40px);
-  animation: drift 28s ease-in-out infinite alternate;
-}
-
-@keyframes drift {
-  50% {
-    transform: translate3d(2%, -3%, 0) scale(1.12) rotate(4deg);
-  }
-  100% {
-    transform: translate3d(-3%, 2%, 0) scale(1.06) rotate(-3deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  body::before {
-    animation: none;
-  }
 }
 
 app-root {
@@ -200,11 +158,10 @@ and is cursive — no uppercase, no tracking. */
   font-variant-numeric: tabular-nums;
 }
 
-/* Frosted panel — the core surface treatment of this theme. */
+/* Panel surface. Class name kept from the previous theme so templates need no
+churn; it is now a solid white card with a hairline border. */
 .glass {
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
+  background: var(--surface-container-lowest);
   border: 1px solid var(--glass-border);
 }
 
@@ -240,7 +197,7 @@ button:disabled,
   --font-sans: var(--font);
 
   /* Spartan's component radius — tighter than our 20px panel radius. */
-  --radius: 0.75rem;
+  --radius: 0.625rem;
 
   --background: var(--surface);
   --foreground: var(--on-surface);
@@ -250,7 +207,7 @@ button:disabled,
   --popover: var(--surface-container-lowest);
   --popover-foreground: var(--on-surface);
 
-  --primary: #4f46e5;
+  --primary: #1d4ed8;
   --primary-foreground: #ffffff;
 
   /* "secondary" in Spartan is a quiet surface, not a second brand colour. */
@@ -279,8 +236,8 @@ button:disabled,
 }
 
 @layer base {
-  /* Spartan's default base layer also paints body bg/text, which would cover
-     the fluid backdrop — body styling stays with the Luminous Glass rules. */
+  /* Spartan's default base layer also paints body bg/text — body styling
+     stays with the rules above. */
   * {
     @apply border-border outline-ring/50;
   }

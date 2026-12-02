@@ -147,3 +147,37 @@ describe('metrics', () => {
     expect(startMetricsServer(metrics, 0)).toBeNull();
   });
 });
+
+describe('FunnelController', () => {
+  it('counts whitelisted events and rejects unknown ones', async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [MetricsModule],
+    })
+      .overrideProvider(getRepositoryToken(UsageEvent))
+      .useValue(repoReturning([]))
+      .compile();
+    const app = moduleRef.createNestApplication();
+    const { ValidationPipe } = await import('@nestjs/common');
+    app.useGlobalPipes(
+      new ValidationPipe({ whitelist: true, transform: true }),
+    );
+    await app.init();
+    const metrics = app.get(MetricsService);
+
+    await request(app.getHttpServer())
+      .post('/events')
+      .send({ event: 'register_view' })
+      .expect(204);
+    await request(app.getHttpServer())
+      .post('/events')
+      .send({ event: 'not-a-real-event' })
+      .expect(400);
+
+    const text = await metrics.registry.metrics();
+    expect(text).toContain(
+      'roomkit_funnel_events_total{event="register_view"} 1',
+    );
+    expect(text).not.toContain('not-a-real-event');
+    await app.close();
+  });
+});

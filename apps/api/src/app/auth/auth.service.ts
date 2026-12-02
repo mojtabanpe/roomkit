@@ -8,6 +8,7 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
 import { DataSource, Repository } from 'typeorm';
+import { MetricsService } from '../metrics/metrics.service';
 import { Tenant } from '../database/entities/tenant.entity';
 import { TenantMember } from '../database/entities/tenant-member.entity';
 import { User } from '../database/entities/user.entity';
@@ -41,13 +42,17 @@ export class AuthService {
     private readonly members: Repository<TenantMember>,
     private readonly jwt: JwtService,
     private readonly dataSource: DataSource,
+    private readonly metrics: MetricsService,
   ) {}
 
   async register(dto: RegisterDto): Promise<AuthResult> {
     const email = dto.email.trim().toLowerCase();
-    const username = dto.username.trim().toLowerCase();
+    const username = dto.username
+      ? dto.username.trim().toLowerCase()
+      : await this.generateUsername(email);
 
     if (await this.users.exists({ where: [{ email }, { username }] })) {
+      this.metrics.signups.inc({ result: 'conflict' });
       throw new ConflictException('این ایمیل قبلاً ثبت شده است.');
     }
 
@@ -84,7 +89,31 @@ export class AuthService {
       return created;
     });
 
+    this.metrics.signups.inc({ result: 'success' });
     return this.issue(user);
+  }
+
+  /**
+   * A free username from the email's local part, e.g. `sara` or `sara-4821`.
+   * Sign-up asks only for what the user cares about; the handle is theirs to
+   * change later in the profile.
+   */
+  private async generateUsername(email: string): Promise<string> {
+    const base =
+      email
+        .split('@')[0]
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '-')
+        .replace(/^[^a-z0-9]+/, '')
+        .slice(0, 24) || 'user';
+    for (let i = 0; i < 8; i++) {
+      const suffix = Math.floor(1000 + Math.random() * 9000);
+      const candidate = `${base.padEnd(3, 'x')}-${suffix}`;
+      if (!(await this.users.exists({ where: { username: candidate } }))) {
+        return candidate;
+      }
+    }
+    return `user-${Date.now().toString(36)}`;
   }
 
   async login(dto: LoginDto): Promise<AuthResult> {

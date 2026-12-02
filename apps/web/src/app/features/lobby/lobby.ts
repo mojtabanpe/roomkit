@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { HlmButton, HlmInput, HlmLabel } from '@org/ui';
+import { Analytics } from '../../core/analytics.service';
 import { AuthService } from '../../core/auth.service';
 import { Icon } from '../../shared/icon';
 import { Logo } from '../../shared/logo';
@@ -30,6 +31,13 @@ export class Lobby {
   private readonly route = inject(ActivatedRoute);
   private readonly http = inject(HttpClient);
   protected readonly auth = inject(AuthService);
+  private readonly analytics = inject(Analytics);
+
+  /** `create` (host starting a room) or `guest` (joining with a name); both lead to the same form. */
+  protected readonly mode =
+    this.route.snapshot.queryParamMap.get('mode') === 'create'
+      ? 'create'
+      : 'guest';
 
   /**
    * Signed-in users get their account name; guests type one. A name handed
@@ -43,9 +51,7 @@ export class Lobby {
       this.auth.user()?.displayName ??
       '',
   );
-  protected room = signal(
-    this.route.snapshot.queryParamMap.get('room') ?? '',
-  );
+  protected room = signal(this.route.snapshot.queryParamMap.get('room') ?? '');
   protected mic = signal(true);
   protected cam = signal(true);
 
@@ -65,6 +71,8 @@ export class Lobby {
     if (this.auth.isLoggedIn()) void this.loadSavedRooms();
     // A room may already be filled in from ?room= on a bounced direct link.
     if (this.room().trim()) void this.checkRoom();
+    // A host arriving from "create room" gets a ready name instead of a blank field.
+    else if (this.mode === 'create') this.suggestRoom();
   }
 
   private async loadSavedRooms(): Promise<void> {
@@ -138,6 +146,7 @@ export class Lobby {
       .toString(36)
       .slice(2, 7)}`;
 
+    this.analytics.trackFirstJoin();
     this.router.navigate(['/room', room], {
       state: {
         identity,

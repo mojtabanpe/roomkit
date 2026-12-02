@@ -1,8 +1,16 @@
+<a class="skip" href="#main">رفتن به محتوا</a>
 <header class="nav">
-  <a class="brand" routerLink="/"><app-logo [size]="30" /></a>
+  <a class="brand" routerLink="/" aria-label="روم‌کیت، صفحهٔ اصلی"
+    ><app-logo [size]="30"
+  /></a>
 
   <nav class="links" aria-label="ناوبری اصلی">
-    <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">خانه</a>
+    <a
+      routerLink="/"
+      routerLinkActive="active"
+      [routerLinkActiveOptions]="{ exact: true }"
+      >خانه</a
+    >
     <a routerLink="/online-class" routerLinkActive="active">کلاس آنلاین</a>
     <a routerLink="/webinar" routerLinkActive="active">وبینار</a>
     <a routerLink="/alternatives" routerLinkActive="active">مقایسه</a>
@@ -12,13 +20,44 @@
 
   <div class="nav-account">
     @if (auth.user(); as user) {
-      <a class="who" routerLink="/profile" title="{{ user.email }}">{{ user.displayName }}</a>
-      <button type="button" class="link" (click)="auth.logout()">خروج</button>
+    <a class="who" routerLink="/profile" title="{{ user.email }}"
+      >{{ user.displayName }}</a
+    >
+    <button type="button" class="link hide-sm" (click)="auth.logout()">
+      خروج
+    </button>
     } @else {
-      <a routerLink="/login" class="link">ورود</a>
+    <a routerLink="/login" class="link">ورود</a>
     }
-    <a hlmBtn size="sm" routerLink="/join">ورود به اتاق</a>
+    <a
+      hlmBtn
+      size="sm"
+      variant="outline"
+      class="hide-sm"
+      routerLink="/join"
+      [queryParams]="{ mode: 'guest' }"
+      >ورود به اتاق</a
+    >
+    @if (!auth.user()) {
+    <a hlmBtn size="sm" routerLink="/register">ساخت حساب رایگان</a>
+    } @else {
+    <a hlmBtn size="sm" routerLink="/join" [queryParams]="{ mode: 'create' }"
+      >ساخت اتاق</a
+    >
+    }
   </div>
+
+  <details class="menu">
+    <summary aria-label="منو"><span></span></summary>
+    <nav aria-label="منوی موبایل">
+      <a routerLink="/online-class">کلاس آنلاین</a>
+      <a routerLink="/webinar">وبینار</a>
+      <a routerLink="/alternatives">مقایسه</a>
+      <a routerLink="/pricing">پلن‌ها</a>
+      <a routerLink="/faq">سؤالات متداول</a>
+      <a routerLink="/join" [queryParams]="{ mode: 'guest' }">ورود به اتاق</a>
+    </nav>
+  </details>
 </header>
 
 <ng-content />

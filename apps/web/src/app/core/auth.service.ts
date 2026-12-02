@@ -75,7 +75,7 @@ export class AuthService {
 
   async register(
     email: string,
-    username: string,
+    username: string | undefined,
     displayName: string,
     password: string,
     tenantKey?: string,
@@ -83,7 +83,7 @@ export class AuthService {
     const res = await firstValueFrom(
       this.http.post<AuthResult>('/api/auth/register', {
         email,
-        username,
+        ...(username ? { username } : {}),
         displayName,
         password,
         ...(tenantKey ? { tenantKey } : {}),

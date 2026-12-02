@@ -1,299 +1,272 @@
-<header class="nav">
-  <a class="brand" routerLink="/"><app-logo [size]="30" /></a>
-
-  <nav class="links">
-    <a href="#hero" class="active">خانه</a>
-    <a routerLink="/online-class">کلاس آنلاین</a>
-    <a routerLink="/webinar">وبینار</a>
-    <a routerLink="/alternatives">مقایسه</a>
-    <a routerLink="/pricing">پلن‌ها</a>
-    <a routerLink="/faq">سؤالات متداول</a>
-  </nav>
-
-  <div class="nav-account">
-    @if (auth.user(); as user) {
-    <a class="who" routerLink="/profile" title="{{ user.email }}"
-      >{{ user.displayName }}</a
-    >
-    <button type="button" class="link" (click)="auth.logout()">خروج</button>
-    } @else {
-    <a routerLink="/login" class="link">ورود</a>
-    }
-    <a hlmBtn size="sm" routerLink="/join">ورود به اتاق</a>
-  </div>
-</header>
-
-<main>
-  <!-- ---- hero ---- -->
-  <section class="hero" id="hero">
-    <h1>ویدیوکنفرانس و جلسهٔ آنلاین ایرانی، بدون نصب</h1>
-    <p class="lede">
-      روم‌کیت پلتفرم ایرانی برگزاری جلسهٔ آنلاین، وبینار و کلاس مجازی است. لینک
-      اتاق را بفرستید؛ شرکت‌کنندگان بدون نصب برنامه و بدون ساختن حساب، از مرورگر
-      وارد می‌شوند.
-    </p>
-    <div class="actions">
-      <a hlmBtn size="lg" routerLink="/join">شروع کنید — رایگان</a>
-      <a hlmBtn size="lg" variant="outline" routerLink="/pricing"
-        >دیدن پلن‌ها</a
-      >
-      <a hlmBtn size="lg" variant="outline" href="#features">دیدن امکانات</a>
-    </div>
-  </section>
-
-  <!-- ---- product preview ---- -->
-  <section class="preview" aria-label="نمای اتاق جلسه">
-    <div class="frame">
-      <div class="chrome">
-        <span class="dot"></span><span class="dot"></span
-        ><span class="dot"></span>
-        <span class="title">جلسهٔ تیم محصول · روم‌کیت</span>
-      </div>
-      <div class="shot">
-        <div class="tiles">
-          <div class="t t1"><span class="chip">سارا امینی</span></div>
-          <div class="t t2"><span class="chip">علی احمدی</span></div>
-          <div class="t t3"><span class="chip">مریم کریمی</span></div>
-          <div class="t t4"><span class="chip">رضا کیانی</span></div>
+<app-public-shell>
+  <main id="main">
+    <!-- ---- hero ---- -->
+    <section class="hero" id="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">
+          سرور داخل ایران · بدون نیاز به فیلترشکن · دارای اینماد
+        </p>
+        <h1>جلسهٔ آنلاین و کلاس مجازی، بدون نصب و با کیفیت پایدار</h1>
+        <p class="lede">
+          اتاق جلسه یا کلاس آنلاین خود را در چند ثانیه بسازید و لینک آن را
+          بفرستید. مهمان‌ها بدون نصب برنامه و بدون ساخت حساب از مرورگر گوشی یا
+          کامپیوتر وارد می‌شوند؛ شما هم با حساب میزبان، اتاق‌ها و تاریخچهٔ
+          جلساتتان را یک‌جا مدیریت می‌کنید.
+        </p>
+        <div class="actions">
+          <a hlmBtn size="lg" routerLink="/register" (click)="createRoom()"
+            >ساخت حساب میزبان — رایگان</a
+          >
+          <a
+            hlmBtn
+            size="lg"
+            variant="outline"
+            routerLink="/join"
+            [queryParams]="{ mode: 'guest' }"
+            (click)="guestJoin()"
+            >تست سریع اتاق بدون ثبت‌نام</a
+          >
         </div>
-        <aside class="side">
-          <span class="s-title">شرکت‌کنندگان</span>
-          <span class="row"></span>
-          <span class="row"></span>
-          <span class="row"></span>
-          <span class="row"></span>
-        </aside>
+        <a class="price-link" routerLink="/pricing"
+          >مشاهدهٔ تعرفهٔ مصرفی (دقیقه‌ای ۱۰۰ تومان) و پلن پرو ←</a
+        >
       </div>
-      <div class="dock">
-        <span class="d"></span><span class="d"></span><span class="d"></span>
-        <span class="d end"></span>
+
+      <!-- Real product UI, rendered as markup so it stays crisp and light. -->
+      <div
+        class="product"
+        role="img"
+        aria-label="نمونهٔ اتاق جلسه در روم‌کیت با چهار شرکت‌کننده، چت و نوار کنترل"
+      >
+        <div class="bar">
+          <span class="room latin">team-sync</span>
+          <span class="live"><i></i> ۴ نفر آنلاین</span>
+        </div>
+        <div class="stage">
+          <div class="grid">
+            <div class="tile t1"><b>س</b><span>سارا امینی</span></div>
+            <div class="tile t2"><b>ع</b><span>علی احمدی</span></div>
+            <div class="tile t3"><b>م</b><span>مریم کریمی</span></div>
+            <div class="tile t4"><b>ر</b><span>رضا کیانی</span></div>
+          </div>
+          <aside class="chat">
+            <strong>گفتگو</strong>
+            <p><em>سارا</em> لینک گزارش را فرستادم.</p>
+            <p><em>علی</em> دیدم، ممنون.</p>
+            <p class="me"><em>شما</em> صفحه را به اشتراک می‌گذارم.</p>
+          </aside>
+        </div>
+        <div class="dock">
+          <span class="d">میکروفون</span>
+          <span class="d">دوربین</span>
+          <span class="d on">اشتراک صفحه</span>
+          <span class="d end">خروج</span>
+        </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <!-- ---- features ---- -->
-  <section class="features" id="features">
-    <h2>امکانات ویدیوکنفرانس روم‌کیت</h2>
+    <!-- ---- trust strip ---- -->
+    <section class="trust" aria-label="واقعیت‌های کلیدی">
+      <ul>
+        <li>میزبانی روی سرورهای داخل ایران</li>
+        <li>اجرا مستقیم در مرورگر موبایل و دسکتاپ</li>
+        <li>پرداخت ریالی از درگاه زیبال</li>
+        <li>دارای نماد اعتماد الکترونیکی (اینماد)</li>
+      </ul>
+    </section>
 
-    <div class="cards">
-      <article hlmCard class="card glass">
-        <span class="icon i-speed" aria-hidden="true">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
+    <!-- ---- two paths ---- -->
+    <section class="paths" aria-labelledby="paths-h">
+      <h2 id="paths-h">هم برای شروع سریع، هم برای برگزاری منظم</h2>
+      <div class="path-grid">
+        <article class="path">
+          <h3>فقط می‌خواهید همین الان تست کنید؟</h3>
+          <p>
+            نام خود و نام اتاق را بنویسید و در کمتر از ۱۰ ثانیه وارد جلسهٔ
+            رایگان (تا ۱۰ نفر و ۳۰ دقیقه) شوید.
+          </p>
+          <a
+            hlmBtn
+            variant="outline"
+            routerLink="/join"
+            [queryParams]="{ mode: 'guest' }"
+            (click)="guestJoin()"
+            >ورود به اتاق بدون ثبت‌نام</a
           >
-            <path d="M12 21a9 9 0 1 0-9-9" />
-            <path d="M12 12l4.5-3.5" />
-          </svg>
-        </span>
-        <h3 hlmCardTitle>تأخیر نزدیک به صفر</h3>
-        <p hlmCardDescription>
-          سرورهای داخل ایران برای کمترین تأخیر صدا و تصویر؛ مناسب کاربران ایرانی
-          و پایدار حتی با محدودیت اینترنت بین‌الملل.
-        </p>
-      </article>
-
-      <article hlmCard class="card glass">
-        <span class="icon i-shield" aria-hidden="true">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
+        </article>
+        <article class="path primary">
+          <span class="tag">پیشنهادی</span>
+          <h3>کلاس، وبینار یا جلسهٔ منظم برگزار می‌کنید؟</h3>
+          <p>
+            با ساخت حساب رایگان، نام نمایشی شما ثابت می‌ماند، تاریخچهٔ جلسات و
+            اتاق‌هایتان ذخیره می‌شود و هر زمان بخواهید می‌توانید پلن مصرفی یا
+            پرو را فعال کنید.
+          </p>
+          <a hlmBtn routerLink="/register" (click)="createRoom()"
+            >ساخت حساب رایگان میزبان</a
           >
-            <path d="M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6z" />
-            <path d="M9.5 12.2l1.8 1.8 3.4-3.6" />
-          </svg>
-        </span>
-        <h3 hlmCardTitle>ارتباط امن</h3>
-        <p hlmCardDescription>
-          انتقال رمزنگاری‌شدهٔ صدا و تصویر روی WebRTC و توکن‌های کوتاه‌عمر برای
-          ورود به هر اتاق.
-        </p>
-      </article>
+        </article>
+      </div>
+    </section>
 
-      <article hlmCard class="card glass">
-        <span class="icon i-share" aria-hidden="true">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <rect x="3" y="4" width="18" height="13" rx="2" />
-            <path d="M8 21h8M12 17v4" />
-          </svg>
-        </span>
-        <h3 hlmCardTitle>اشتراک‌گذاری صفحه</h3>
-        <p hlmCardDescription>
-          نمایش کل صفحه یا یک پنجره برای ارائهٔ مطالب، با تشخیص خودکار و نمایش
-          برجستهٔ آن برای بقیهٔ شرکت‌کنندگان.
-        </p>
-      </article>
+    <!-- ---- features ---- -->
+    <section class="features" id="features">
+      <h2>هرچه برای جلسه و کلاس بدون دردسر لازم دارید</h2>
+      <div class="cards">
+        <article class="card">
+          <h3>تأخیر کم روی سرور ایران</h3>
+          <p>
+            انتقال رمزنگاری‌شدهٔ صدا و تصویر (WebRTC) از سرورهای داخل ایران،
+            پایدار حتی هنگام اختلال اینترنت بین‌الملل.
+          </p>
+        </article>
+        <article class="card">
+          <h3>ورود با یک لینک روی هر دستگاهی</h3>
+          <p>
+            بدون نصب اپلیکیشن؛ سازگار با مرورگرهای Chrome و Safari در موبایل و
+            دسکتاپ.
+          </p>
+        </article>
+        <article class="card">
+          <h3>اشتراک‌گذاری صفحه برای ارائه و تدریس</h3>
+          <p>
+            نمایش کل صفحه یا یک پنجره (اسلاید، PDF یا نرم‌افزار) با برجسته‌سازی
+            خودکار برای همهٔ شرکت‌کنندگان.
+          </p>
+        </article>
+        <article class="card">
+          <h3>چت متنی هم‌زمان داخل اتاق</h3>
+          <p>
+            ارسال لینک، سؤال و یادداشت در کنار تصویر بدون قطع کردن صحبت سخنران.
+          </p>
+        </article>
+        <article class="card">
+          <h3>اتاق خصوصی با رمز عبور</h3>
+          <p>امکان قفل کردن اتاق‌های خصوصی تا فقط افراد دعوت‌شده وارد شوند.</p>
+        </article>
+        <article class="card">
+          <h3>پنل سازمانی برای آموزشگاه‌ها و شرکت‌ها</h3>
+          <p>
+            ساخت اتاق‌های ثابت با ظرفیت دلخواه، افزودن گروهی اعضا و مدیریت
+            کیف‌پول ریالی در یک پنل مستقل.
+          </p>
+        </article>
+      </div>
+    </section>
 
-      <article hlmCard class="card glass">
-        <span class="icon i-chat" aria-hidden="true">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z" />
-            <path d="M9 11h6M9 14h4" />
-          </svg>
-        </span>
-        <h3 hlmCardTitle>گفتگوی هم‌زمان</h3>
-        <p hlmCardDescription>
-          چت متنی داخل هر اتاق در کنار تصویر، برای رد و بدل کردن لینک و یادداشت
-          بدون قطع کردن صحبت کسی.
-        </p>
-      </article>
-    </div>
-  </section>
-
-  <!-- ---- use cases ---- -->
-  <section class="use-cases" id="use-cases">
-    <h2>روم‌کیت برای چه کاری مناسب است؟</h2>
-
-    <div class="cards">
-      <article hlmCard class="card glass">
-        <h3 hlmCardTitle>جلسات کاری و تیمی</h3>
-        <p hlmCardDescription>
-          جلسات روزانه، مرور اسپرینت و هماهنگی با مشتریان را بدون نیاز به نصب
-          نرم‌افزار یا فیلترشکن برگزار کنید. با اشتراک صفحه و چت متنی، تصمیم‌ها
-          و لینک‌ها همان‌جا ثبت می‌شوند.
-        </p>
-      </article>
-
-      <article hlmCard class="card glass">
-        <h3 hlmCardTitle>کلاس آنلاین و آموزش مجازی</h3>
-        <p hlmCardDescription>
-          مدارس، آموزشگاه‌ها و مدرسان مستقل می‌توانند کلاس‌های زنده را با کیفیت
-          پایدار و ورود سادهٔ دانش‌پذیران از مرورگر موبایل یا دسکتاپ برگزار کنند.
-          فضای سازمانی امکان مدیریت اعضا و اتاق‌های اختصاصی را فراهم می‌کند.
-        </p>
-      </article>
-
-      <article hlmCard class="card glass">
-        <h3 hlmCardTitle>برگزاری وبینار تا ۳۰۰ نفر</h3>
-        <p hlmCardDescription>
-          در پلن پرو و مصرفی بدون محدودیت زمانی و با کیفیت تصویر تا FHD رویدادها
-          و وبینارهای خود را اجرا کنید. شرکت‌کنندگان تنها با یک لینک وارد جلسه
-          می‌شوند و پرداخت ریالی آنلاین از طریق زیبال در دسترس است.
-        </p>
-      </article>
-
-      <article hlmCard class="card glass">
-        <h3 hlmCardTitle>مشاوره و جلسات یک‌به‌یک</h3>
-        <p hlmCardDescription>
-          برای جلسات مشاوره، مصاحبهٔ شغلی یا پشتیبانی تصویری، اتاق اختصاصی
-          بسازید و لینک آن را برای مراجع بفرستید. ارتباط رمزنگاری‌شده روی
-          سرورهای داخل ایران کیفیت صدا و تصویر را حفظ می‌کند.
-        </p>
-      </article>
-    </div>
-  </section>
-
-  <!-- ---- faq ---- -->
-  <section class="faq" id="faq">
-    <h2>سؤالات متداول</h2>
-
-    <div class="faq-list">
-      @for (item of faqs; track item.question) {
-      <article hlmCard class="faq-item glass">
-        <h3>{{ item.question }}</h3>
-        <p>{{ item.answer }}</p>
-      </article>
-      }
-    </div>
-
-    <div class="faq-more">
-      <a hlmBtn variant="outline" routerLink="/pricing">
-        مشاهدهٔ تعرفه‌ها و سؤالات خرید
-      </a>
-    </div>
-  </section>
-
-  <!-- ---- closing CTA ---- -->
-  <section class="cta" id="cta">
-    <h2>همین حالا یک جلسهٔ آنلاین رایگان بسازید</h2>
-    <p>
-      بدون نصب برنامه و بدون ساختن حساب کاربری — یک نام برای خودت انتخاب کن و
-      اتاق را باز کن.
-    </p>
-    <a hlmBtn size="lg" routerLink="/join">همین حالا شروع کنید</a>
-  </section>
-</main>
-
-<footer class="foot">
-  <div class="cols">
-    <div class="col about">
-      <app-logo [size]="30" />
-      <p>
-        پلتفرم ایرانی ویدیوکنفرانس، جلسهٔ آنلاین، وبینار و کلاس مجازی مستقیم در
-        مرورگر.
+    <!-- ---- pricing summary ---- -->
+    <section class="plans" aria-labelledby="plans-h">
+      <h2 id="plans-h">رایگان شروع کنید؛ فقط به اندازهٔ مصرفتان بپردازید</h2>
+      <p class="plans-sub">
+        نیازی به تعهد ماهانهٔ سنگین نیست. با پلن رایگان تست کنید و برای جلسات
+        طولانی‌تر یا بالای ۱۰ نفر، پلن مصرفی یا پرو را انتخاب کنید.
       </p>
-    </div>
+      <div class="plan-grid">
+        <article class="plan">
+          <h3>رایگان</h3>
+          <p class="price">۰ تومان</p>
+          <ul>
+            <li>تا ۱۰ نفر</li>
+            <li>تا ۳۰ دقیقه</li>
+          </ul>
+        </article>
+        <article class="plan hot">
+          <h3>مصرفی</h3>
+          <p class="price">۱۰۰ تومان <small>به ازای هر نفر در دقیقه</small></p>
+          <ul>
+            <li>زمان نامحدود</li>
+            <li>کیفیت تا FHD</li>
+            <li>مثال: جلسهٔ ۶۰ دقیقه‌ای با ۱۰ نفر = ۶۰٬۰۰۰ تومان</li>
+          </ul>
+        </article>
+        <article class="plan">
+          <h3>پرو</h3>
+          <p class="price">۷٬۰۰۰٬۰۰۰ تومان <small>ماهانه</small></p>
+          <ul>
+            <li>تا ۳۰۰ نفر هم‌زمان</li>
+            <li>زمان نامحدود</li>
+            <li>کیفیت تا FHD</li>
+          </ul>
+        </article>
+      </div>
+      <a hlmBtn variant="outline" routerLink="/pricing"
+        >مقایسهٔ کامل پلن‌ها و محاسبهٔ هزینه</a
+      >
+    </section>
 
-    <div class="col">
-      <h3>محصول</h3>
-      <ul>
-        <li><a href="#features">امکانات</a></li>
-        <li><a routerLink="/pricing">پلن‌ها</a></li>
-        <li><a routerLink="/join">ورود به اتاق</a></li>
-        <li><a routerLink="/tenant/register">ثبت سازمان</a></li>
-      </ul>
-    </div>
+    <!-- ---- use cases ---- -->
+    <section class="use-cases" id="use-cases">
+      <h2>روم‌کیت برای چه کاری مناسب است؟</h2>
+      <div class="cases">
+        <a class="case" routerLink="/">
+          <h3>جلسات کاری و تیمی</h3>
+          <p>
+            جلسات روزانه، مرور اسپرینت و هماهنگی با مشتریان را بدون نیاز به نصب
+            نرم‌افزار یا فیلترشکن برگزار کنید. با اشتراک صفحه و چت متنی،
+            تصمیم‌ها و لینک‌ها همان‌جا ثبت می‌شوند.
+          </p>
+        </a>
+        <a class="case" routerLink="/online-class">
+          <h3>کلاس آنلاین و آموزش مجازی</h3>
+          <p>
+            مدارس، آموزشگاه‌ها و مدرسان مستقل می‌توانند کلاس‌های زنده را با
+            کیفیت پایدار و ورود سادهٔ دانش‌پذیران از مرورگر موبایل یا دسکتاپ
+            برگزار کنند. فضای سازمانی امکان مدیریت اعضا و اتاق‌های اختصاصی را
+            فراهم می‌کند.
+          </p>
+        </a>
+        <a class="case" routerLink="/webinar">
+          <h3>برگزاری وبینار تا ۳۰۰ نفر</h3>
+          <p>
+            در پلن پرو و مصرفی بدون محدودیت زمانی و با کیفیت تصویر تا FHD
+            رویدادها و وبینارهای خود را اجرا کنید. شرکت‌کنندگان تنها با یک لینک
+            وارد جلسه می‌شوند و پرداخت ریالی آنلاین از طریق زیبال در دسترس است.
+          </p>
+        </a>
+        <a class="case" routerLink="/">
+          <h3>مشاوره و جلسات یک‌به‌یک</h3>
+          <p>
+            برای جلسات مشاوره، مصاحبهٔ شغلی یا پشتیبانی تصویری، اتاق اختصاصی
+            بسازید و لینک آن را برای مراجع بفرستید. ارتباط رمزنگاری‌شده روی
+            سرورهای داخل ایران کیفیت صدا و تصویر را حفظ می‌کند.
+          </p>
+        </a>
+      </div>
+    </section>
 
-    <div class="col">
-      <h3>راهکارها</h3>
-      <ul>
-        <li><a routerLink="/online-class">کلاس آنلاین</a></li>
-        <li><a routerLink="/webinar">برگزاری وبینار</a></li>
-        <li><a routerLink="/alternatives">مقایسه با رقبا</a></li>
-      </ul>
-    </div>
+    <!-- ---- faq ---- -->
+    <section class="faq" id="faq">
+      <h2>سؤالات متداول</h2>
+      <div class="faq-list">
+        @for (item of faqs; track item.question) {
+        <details class="faq-item">
+          <summary>{{ item.question }}</summary>
+          <p>{{ item.answer }}</p>
+        </details>
+        }
+      </div>
+      <div class="faq-more">
+        <a hlmBtn variant="outline" routerLink="/pricing">
+          مشاهدهٔ تعرفه‌ها و سؤالات خرید
+        </a>
+      </div>
+    </section>
 
-    <div class="col">
-      <h3>پشتیبانی</h3>
-      <ul class="soon">
-        <li><a routerLink="/faq">سؤالات متداول</a></li>
-        <li><a routerLink="/contact">تماس با ما</a></li>
-        <li>مستندات <em>به‌زودی</em></li>
-      </ul>
-    </div>
-  </div>
-
-  <div class="legal">
-    <span>© {{ year }} روم‌کیت. تمامی حقوق محفوظ است.</span>
-
-    <!-- نشان ملی اعتماد (اینماد) — اسکریپت اینماد روی این <a> با شناسهٔ code کلیک را اعتبارسنجی می‌کند؛ این ویژگی‌ها باید دست‌نخورده بمانند. -->
-    <a
-      class="enamad"
-      referrerpolicy="origin"
-      target="_blank"
-      href="https://trustseal.enamad.ir/?id=8325340&amp;Code=mEDfwY3K4DyeeZ3iwEUtfAuQOutxtgXh"
-    >
-      <img
-        referrerpolicy="origin"
-        src="https://trustseal.enamad.ir/logo.aspx?id=8325340&amp;Code=mEDfwY3K4DyeeZ3iwEUtfAuQOutxtgXh"
-        alt="نشان ملی اعتماد الکترونیکی"
-        code="mEDfwY3K4DyeeZ3iwEUtfAuQOutxtgXh"
-        width="64"
-        height="76"
-        loading="lazy"
-      />
-    </a>
-  </div>
-</footer>
+    <!-- ---- closing CTA ---- -->
+    <section class="cta" id="cta">
+      <h2>اولین اتاق آنلاین خود را همین حالا بسازید</h2>
+      <p>
+        در کمتر از یک دقیقه حساب میزبان بسازید، اتاق اختصاصی خود را باز کنید و
+        لینک آن را برای تیم یا شاگردان بفرستید.
+      </p>
+      <div class="actions">
+        <a hlmBtn size="lg" routerLink="/register" (click)="createRoom()"
+          >ساخت حساب رایگان و شروع</a
+        >
+        <a hlmBtn size="lg" variant="outline" routerLink="/tenant/register"
+          >ثبت فضای سازمانی</a
+        >
+      </div>
+    </section>
+  </main>
+</app-public-shell>

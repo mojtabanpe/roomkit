@@ -1,8 +1,16 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, input, signal } from '@angular/core';
+import {
+  Component,
+  OnInit,
+  computed,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { HlmAlertImports, HlmButton, HlmInput, HlmLabel } from '@org/ui';
+import { Analytics } from '../../core/analytics.service';
 import { AuthService } from '../../core/auth.service';
 import { Logo } from '../../shared/logo';
 
@@ -22,17 +30,21 @@ type Mode = 'login' | 'register';
   templateUrl: './auth-page.html',
   styleUrl: './auth-page.scss',
 })
-export class AuthPage {
+export class AuthPage implements OnInit {
   /** Set from the route data so one component serves both screens. */
   readonly mode = input.required<Mode>();
 
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly analytics = inject(Analytics);
 
   protected readonly email = signal('');
-  protected readonly username = signal('');
   protected readonly displayName = signal('');
-  protected readonly tenantKey = signal('');
+  /** Tenant invitations arrive as `?tenant=`, so the form no longer asks for it. */
+  private readonly tenantKey =
+    this.route.snapshot.queryParamMap.get('tenant')?.trim().toLowerCase() ||
+    undefined;
   protected readonly password = signal('');
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -44,10 +56,14 @@ export class AuthPage {
     const base = this.email().trim().length > 0 && this.password().length > 0;
     return this.isRegister()
       ? base &&
-          /^[a-z0-9][a-z0-9_-]{2,31}$/.test(this.username()) &&
+          this.password().length >= 8 &&
           this.displayName().trim().length > 0
       : base;
   });
+
+  ngOnInit(): void {
+    if (this.mode() === 'register') this.analytics.track('register_view');
+  }
 
   protected async submit(): Promise<void> {
     if (!this.canSubmit()) return;
@@ -56,12 +72,13 @@ export class AuthPage {
 
     try {
       if (this.isRegister()) {
+        this.analytics.track('register_submit');
         await this.auth.register(
           this.email().trim(),
-          this.username().trim().toLowerCase(),
+          undefined,
           this.displayName().trim(),
           this.password(),
-          this.tenantKey().trim().toLowerCase() || undefined,
+          this.tenantKey,
         );
       } else {
         await this.auth.login(this.email().trim(), this.password());

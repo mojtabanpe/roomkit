@@ -2,19 +2,24 @@
   <div class="aside">
     <a class="brand" routerLink="/"><app-logo [size]="34" /></a>
     <h1>
-      قدم بگذار در<br /><span class="hl">اتاق زنده.</span>
+      @if (mode === 'create') { اتاق خودتان را<br /><span class="hl"
+        >در چند ثانیه بسازید.</span
+      >
+      } @else { با یک نام<br /><span class="hl">وارد اتاق شوید.</span> }
     </h1>
     <p class="lede">
-      اتاق‌های ویدیویی با تأخیر بسیار کم، بر پایهٔ LiveKit. اسمت را بنویس، یک
-      اتاق انتخاب کن و روی خط بیا.
+      بدون نصب برنامه و بدون حساب کاربری. نام خود را بنویسید، اتاق را انتخاب
+      کنید و لینکش را برای بقیه بفرستید.
     </p>
     <div class="ticker label">
-      <span></span> بلادرنگ · WebRTC · اتاق‌های اختصاصی
+      <span></span> سرور داخل ایران · تأخیر کم · ورود از مرورگر
     </div>
   </div>
 
   <form class="card" (submit)="$event.preventDefault(); join()">
-    <span class="label">— ورود به اتاق —</span>
+    <h2 class="form-title">
+      {{ mode === 'create' ? 'ساخت اتاق' : 'ورود به اتاق' }}
+    </h2>
 
     <label class="field">
       <span hlmLabel>نام شما</span>
@@ -58,36 +63,44 @@
     </label>
 
     @if (isPrivate()) {
-      <label class="field">
-        <span hlmLabel>رمز اتاق</span>
-        <input
-          hlmInput
-          type="password"
-          dir="ltr"
-          autocomplete="off"
-          inputmode="numeric"
-          [ngModel]="passcode()"
-          (ngModelChange)="passcode.set($event)"
-          name="passcode"
-          required
-        />
-        @if (passcodeRejected()) {
-          <small class="wrong">رمز درست نبود. دوباره امتحان کنید.</small>
-        } @else {
-          <small>«{{ lookup()?.name }}» اتاق خصوصی است و بدون رمز باز نمی‌شود.</small>
+    <label class="field">
+      <span hlmLabel>رمز اتاق</span>
+      <input
+        hlmInput
+        type="password"
+        dir="ltr"
+        autocomplete="off"
+        inputmode="numeric"
+        [ngModel]="passcode()"
+        (ngModelChange)="passcode.set($event)"
+        name="passcode"
+        required
+      />
+      @if (passcodeRejected()) {
+      <small class="wrong">رمز درست نبود. دوباره امتحان کنید.</small>
+      } @else {
+      <small
+        >«{{ lookup()?.name }}» اتاق خصوصی است و بدون رمز باز نمی‌شود.</small
+      >
+      }
+    </label>
+    } @if (savedRooms().length > 0) {
+    <div class="saved">
+      <span class="label">اتاق‌های شما</span>
+      <div class="chips">
+        @for (r of savedRooms(); track r.slug) {
+        <button
+          hlmBtn
+          variant="outline"
+          size="sm"
+          type="button"
+          (click)="useRoom(r.slug)"
+        >
+          {{ r.name }}
+        </button>
         }
-      </label>
-    }
-
-    @if (savedRooms().length > 0) {
-      <div class="saved">
-        <span class="label">اتاق‌های شما</span>
-        <div class="chips">
-          @for (r of savedRooms(); track r.slug) {
-            <button hlmBtn variant="outline" size="sm" type="button" (click)="useRoom(r.slug)">{{ r.name }}</button>
-          }
-        </div>
       </div>
+    </div>
     }
 
     <div class="toggles">
@@ -116,14 +129,15 @@
     </div>
 
     <button hlmBtn size="lg" type="submit" [disabled]="!canJoin()">
-      ورود به اتاق <span>←</span>
+      {{ mode === 'create' ? 'ساخت و ورود به اتاق' : 'ورود به اتاق' }}
     </button>
 
     @if (!auth.isLoggedIn()) {
-      <p class="guest-note">
-        مهمان هستید. <a routerLink="/login">وارد شوید</a> تا اتاق‌ها و تاریخچهٔ
-        جلساتتان ذخیره شود.
-      </p>
+    <p class="guest-note">
+      بدون حساب هم می‌شود. اگر می‌خواهید اتاق‌ها و تاریخچه‌تان بماند،
+      <a routerLink="/register">حساب بسازید</a> یا
+      <a routerLink="/login">وارد شوید</a>.
+    </p>
     }
   </form>
 </div>
