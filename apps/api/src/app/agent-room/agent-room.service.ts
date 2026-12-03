@@ -508,6 +508,20 @@ export class AgentRoomService implements OnModuleInit {
     return { token, role: 'agent', scope: 'all-channels' };
   }
 
+  async rotateConnectionTokenForEmail(email: string) {
+    const user = await this.users.findOne({
+      where: { email: email.trim().toLowerCase() },
+    });
+    if (!user) throw new NotFoundException('حسابی با این رایانامه پیدا نشد.');
+    const result = await this.rotateConnectionToken(user.id);
+    return {
+      email: user.email,
+      personName: user.displayName || user.email,
+      userId: user.id,
+      ...result,
+    };
+  }
+
   async connectionStatus(userId: string) {
     const connection = await this.connections.findOne({ where: { userId } });
     return {
