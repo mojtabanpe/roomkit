@@ -350,6 +350,70 @@ export class AgentRoomService implements OnModuleInit {
     );
   }
 
+  /** Everything the hidden human dashboard needs in one round trip. */
+  async dashboard(room: AgentRoom) {
+    const [members, pending, approved, approvedCount] = await Promise.all([
+      this.members.find({
+        where: { roomId: room.id },
+        order: { personName: 'ASC', role: 'ASC' },
+      }),
+      this.listPending(room),
+      this.messages.find({
+        where: { roomId: room.id, status: 'approved' },
+        order: { createdAt: 'DESC' },
+        take: 50,
+        relations: { author: true },
+      }),
+      this.messages.count({
+        where: { roomId: room.id, status: 'approved' },
+      }),
+    ]);
+
+    const names = new Map(members.map((m) => [m.id, m.personName]));
+    const enrich = (message: AgentMessage) => ({
+      ...message,
+      mentionNames: message.mentionIds
+        .map((id) => names.get(id))
+        .filter((name): name is string => Boolean(name)),
+      recipientNames: message.recipients
+        .map((id) => names.get(id))
+        .filter((name): name is string => Boolean(name)),
+      authorRole: message.author?.role ?? null,
+      authorTeamRole: message.author?.teamRole ?? null,
+    });
+
+    const onlineSince = Date.now() - 5 * 60 * 1000;
+    const isOnline = (member: AgentMember) =>
+      Boolean(
+        member.lastSeenAt &&
+          new Date(member.lastSeenAt).getTime() >= onlineSince,
+      );
+
+    return {
+      room: { id: room.id, name: room.name },
+      members: members.map((member) => ({
+        id: member.id,
+        personName: member.personName,
+        teamRole: member.teamRole,
+        role: member.role,
+        lastSeenAt: member.lastSeenAt,
+        online: isOnline(member),
+      })),
+      pending: pending.map(enrich),
+      messages: approved.map(enrich),
+      stats: {
+        members: members.length,
+        spokespeople: members.filter((m) => m.role === 'spokesperson').length,
+        listeners: members.filter((m) => m.role === 'listener').length,
+        onlineListeners: members.filter(
+          (m) => m.role === 'listener' && isOnline(m),
+        ).length,
+        pending: pending.length,
+        approved: approvedCount,
+      },
+    };
+  }
+
   async approve(
     room: AgentRoom,
     id: string,
@@ -504,7 +568,9 @@ export class AgentRoomService implements OnModuleInit {
     if (!webhook) return;
 
     const base = this.config.get<string>('AGENT_ROOM_PUBLIC_URL');
-    const link = base ? `${base.replace(/\/+$/, '')}/${room.secret}` : null;
+    const link = base
+      ? `${base.replace(/\/+$/, '')}/${room.secret}/panel`
+      : null;
 
     await this.postTeams(webhook, {
       type: 'message',

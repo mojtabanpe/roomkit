@@ -122,6 +122,13 @@ export class AgentRoomController {
     return this.service.listPending(request.agentRoom!);
   }
 
+  /** Full hidden dashboard: queue, history, members, and live counters. */
+  @Get('dashboard')
+  @UseGuards(RoomSecretGuard, JwtAuthGuard)
+  dashboard(@Req() request: AgentRoomRequest) {
+    return this.service.dashboard(request.agentRoom!);
+  }
+
   @Post('drafts/:id/approve')
   @UseGuards(RoomSecretGuard, JwtAuthGuard)
   approve(
