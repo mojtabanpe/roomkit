@@ -178,7 +178,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
     var badge = el('connection-state');
     if (state.token) {
       badge.textContent = 'توکن تازه ساخته شد'; badge.className = 'pill ok';
-      area.innerHTML = '<div class="token"><input id="new-token" readonly value="' + esc(state.token) + '"><button class="btn primary" id="copy-token">کپی توکن</button></div><div class="muted" style="margin-top:6px">این توکن فقط یک بار نشان داده می‌شود. آن را در صفحهٔ تأیید برنامه (کلاد، جی‌پی‌تی یا هر ابزار دیگر) بگذارید؛ نیازی نیست جایی در نشانی نوشته شود.</div>';
+      area.innerHTML = '<div class="token"><input id="new-token" readonly value="' + esc(state.token) + '"><button class="btn primary" id="copy-token">کپی توکن</button></div><div class="muted" style="margin-top:6px">این توکن فقط یک بار نشان داده می‌شود. آن را در صفحهٔ تأیید برنامه (کلاد، جی‌پی‌تی یا هر ابزار دیگر) بگذارید؛ نیازی نیست جایی در نشانی نوشته شود. ساخت توکن تازه، اتصال‌های فعلی همان شخص را قطع می‌کند.</div>';
       el('copy-token').onclick = function(){ navigator.clipboard.writeText(state.token).then(function(){ setStatus('token-status','توکن کپی شد.'); }); };
       return;
     }
