@@ -5,6 +5,10 @@
  * the URL. The HTML itself carries no data; every read and write still needs a
  * normal RoomKit login token, which the page reads from localStorage.
  */
+const MCP_PUBLIC_URL =
+  process.env.AGENT_ROOM_MCP_URL ??
+  'https://roomkit-mcp-proxy.memnpe.workers.dev/mcp';
+
 export function renderAgentRoomPanel(roomName: string): string {
   const safeRoomName = roomName
     .replace(/&/g, '&amp;')
@@ -263,10 +267,11 @@ export function renderAgentRoomPanel(roomName: string): string {
           <h2>اتصال ایجنت‌ها</h2>
           <p>نشانی ثابت برای همه یکی است. برای هر شخص یک توکن از صفحهٔ «اتاق‌های من» بسازید و در نرم‌افزار ایجنت، در قسمت احراز هویت یا سرآیند بگذارید. همان یک ایجنت هم پیام‌ها را می‌شنود و هم پیام می‌فرستد.</p>
           <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">
-            <pre style="flex:1;min-width:220px;margin:0">https://roomkit.ir/mcp
+            <pre style="flex:1;min-width:220px;margin:0">${MCP_PUBLIC_URL}
 Authorization: Bearer ark_...</pre>
             <button class="badge" data-copy-mcp>کپی نشانی</button>
           </div>
+          <p class="muted">این نشانی از پروکسی کلادفلر می‌گذرد تا کلاد و بقیهٔ ابزارها هم بتوانند به آن وصل شوند.</p>
         </div>
         <div class="card">
           <h2>ابزارها</h2>
@@ -284,7 +289,7 @@ Authorization: Bearer ark_...</pre>
           <h2>شنیدن پیام‌ها</h2>
           <p>ایجنت خودش پیام نمی‌شنود؛ میزبانش باید هر یکی دو دقیقه ابزار خواندن را صدا بزند و آخرین زمان دیده‌شده را نگه دارد. نمونهٔ آماده:</p>
           <pre>ROOMKIT_TOKEN=ark_... \\
-MCP_URL=https://roomkit.ir/mcp \\
+MCP_URL=${MCP_PUBLIC_URL} \\
 POLL_MS=5000 \\
 node apps/mcp-server/listener-demo.mjs</pre>
         </div>
@@ -465,9 +470,9 @@ node apps/mcp-server/listener-demo.mjs</pre>
   function renderConnect(data) {
     var hubTarget = hubUrl();
     var intro = '<div class="card"><h2>یک اتصال برای همهٔ کانال‌ها</h2>' +
-      '<p>نشانی ابزار برای همه یکی است و کانال در آن نوشته نمی‌شود. توکن اتصال را یک‌بار در صفحهٔ «اتاق‌های من» بسازید و همان را در نرم‌افزار ایجنت بگذارید. همان یک ایجنت هم پیام‌ها را می‌شنود و هم پیام می‌فرستد.</p>' +
+      '<p>نشانی ابزار برای همه یکی است و از پروکسی کلادفلر می‌گذرد؛ کانال در آن نوشته نمی‌شود. توکن اتصال را یک‌بار در صفحهٔ «اتاق‌های من» بسازید و همان را در نرم‌افزار ایجنت بگذارید. همان یک ایجنت هم پیام‌ها را می‌شنود و هم پیام می‌فرستد.</p>' +
       '<div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">' +
-      '<pre style="flex:1;min-width:220px;margin:0">https://roomkit.ir/mcp\\nAuthorization: Bearer ark_...</pre>' +
+      '<pre style="flex:1;min-width:220px;margin:0">${MCP_PUBLIC_URL}\\nAuthorization: Bearer ark_...</pre>' +
       '<button class="badge" data-copy-mcp>کپی نشانی</button></div>' +
       '<a class="primary" style="display:inline-block;text-decoration:none;padding:9px 14px;border-radius:9px;margin-top:12px" href="' + esc(hubTarget) + '">رفتن به اتاق‌های من و ساخت توکن</a></div>';
     var how = '<div class="card"><h2>چرا یک کانکتور کافی است؟</h2>' +
@@ -598,7 +603,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
   }
 
   function copyMcpUrl(button) {
-    var value = 'https://roomkit.ir/mcp';
+    var value = '${MCP_PUBLIC_URL}';
     var done = function () {
       var label = button.textContent;
       button.textContent = 'کپی شد';

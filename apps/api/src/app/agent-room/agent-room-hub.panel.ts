@@ -1,3 +1,7 @@
+const MCP_PUBLIC_URL =
+  process.env.AGENT_ROOM_MCP_URL ??
+  'https://roomkit-mcp-proxy.memnpe.workers.dev/mcp';
+
 export function renderAgentRoomHub(): string {
   return `<!doctype html>
 <html lang="fa" dir="rtl">
@@ -68,7 +72,8 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
         <div><h2>اتصال ایجنت</h2><div class="muted">یک توکن برای همهٔ کانال‌ها. نشانی ابزار همیشه یکی است و هیچ کانالی در آن نوشته نمی‌شود.</div></div>
         <span class="pill" id="connection-state">اتصال بررسی می‌شود</span>
       </div>
-      <div class="token"><pre id="mcp-url" style="flex:1;margin:0">https://roomkit.ir/mcp</pre><button class="btn" id="copy-mcp">کپی نشانی</button></div>
+      <div class="token"><pre id="mcp-url" style="flex:1;margin:0">${MCP_PUBLIC_URL}</pre><button class="btn" id="copy-mcp">کپی نشانی</button></div>
+      <div class="muted" style="margin-top:6px">این نشانی از پروکسی کلادفلر می‌گذرد تا کلاد و بقیهٔ ابزارها هم بتوانند به آن وصل شوند.</div>
       <div id="token-area"></div>
       <div class="status" id="token-status"></div>
     </div>
@@ -94,7 +99,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
     </div>
   </div>
 
-  <footer>این صفحه فقط با ورود به روم‌کیت داده نشان می‌دهد. نشانی ابزار: roomkit.ir/mcp</footer>
+  <footer>این صفحه فقط با ورود به روم‌کیت داده نشان می‌دهد. نشانی ابزار: ${MCP_PUBLIC_URL}</footer>
 </div>
 <script>
 (function(){
@@ -260,7 +265,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
   el('refresh').onclick = load;
   el('copy-mcp').onclick = function(){
     var button = this;
-    copyText('https://roomkit.ir/mcp', function(){
+    copyText('${MCP_PUBLIC_URL}', function(){
       button.textContent = 'کپی شد';
       setTimeout(function(){ button.textContent = 'کپی نشانی'; }, 1800);
     });
