@@ -1,12 +1,17 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from '../auth/auth.module';
+import { AgentConnection } from '../database/entities/agent-connection.entity';
 import { AgentMember } from '../database/entities/agent-member.entity';
 import { AgentMessage } from '../database/entities/agent-message.entity';
 import { AgentRoom } from '../database/entities/agent-room.entity';
+import { User } from '../database/entities/user.entity';
 import { AgentRoomController } from './agent-room.controller';
+import { AgentRoomGatewayController } from './agent-room-gateway.controller';
+import { AgentRoomHubController } from './agent-room-hub.controller';
 import {
   AdminSecretGuard,
+  AgentAccessGuard,
   AgentTokenGuard,
   RoomSecretGuard,
 } from './agent-room.guards';
@@ -15,15 +20,27 @@ import { CoordinatorService } from './coordinator.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([AgentRoom, AgentMember, AgentMessage]),
+    TypeOrmModule.forFeature([
+      AgentRoom,
+      AgentMember,
+      AgentMessage,
+      AgentConnection,
+      User,
+    ]),
     AuthModule,
   ],
-  controllers: [AgentRoomController],
+  // Literal routes must be registered before the legacy ':secret' controller.
+  controllers: [
+    AgentRoomGatewayController,
+    AgentRoomHubController,
+    AgentRoomController,
+  ],
   providers: [
     AgentRoomService,
     CoordinatorService,
     RoomSecretGuard,
     AgentTokenGuard,
+    AgentAccessGuard,
     AdminSecretGuard,
   ],
 })

@@ -27,6 +27,14 @@ export class AgentRoom {
   @Column({ type: 'varchar', length: 120 })
   name!: string;
 
+  /** The RoomKit user who created this channel; only the owner can invite. */
+  @Column({ type: 'uuid', nullable: true })
+  ownerUserId!: string | null;
+
+  /** Optional team/workspace label used to group channels in the hub. */
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  teamName!: string | null;
+
   @Column({ type: 'boolean', default: true })
   enabled!: boolean;
 

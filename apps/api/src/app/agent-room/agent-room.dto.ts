@@ -21,7 +21,7 @@ export class CreateMemberDto {
   @Length(1, 32)
   teamRole!: string;
 
-  @IsIn(['spokesperson', 'listener', 'coordinator'])
+  @IsIn(['spokesperson', 'listener', 'coordinator', 'agent'])
   role!: AgentRole;
 
   @IsOptional()
@@ -37,6 +37,33 @@ export class SectionDto {
   @IsString()
   @Length(1, 4000)
   text!: string;
+}
+
+export class CreateChannelDto {
+  @IsString()
+  @Length(1, 120)
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  teamName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  teamRole?: string;
+}
+
+export class InviteMemberDto {
+  @IsString()
+  @Length(3, 200)
+  email!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  teamRole?: string;
 }
 
 export class CreateDraftDto {
