@@ -12,7 +12,11 @@ import { AgentRoom } from './agent-room.entity';
 import { AgentMessage } from './agent-message.entity';
 
 /** What the agent does in the room. */
-export type AgentRole = 'spokesperson' | 'listener' | 'coordinator';
+export type AgentRole =
+  | 'agent'
+  | 'spokesperson'
+  | 'listener'
+  | 'coordinator';
 
 /**
  * A member of an agent room. `personName` is the human's display name and
@@ -55,6 +59,14 @@ export class AgentMember {
   @Index('ux_agent_members_token', { unique: true })
   @Column({ type: 'varchar', length: 64, select: false })
   tokenHash!: string;
+
+  /**
+   * Old listener token kept valid after the two rows of a person were merged
+   * into one combined `agent` row. Never selected by normal queries.
+   */
+  @Index('ux_agent_members_legacy_token', { unique: true })
+  @Column({ type: 'varchar', length: 64, nullable: true, select: false })
+  legacyTokenHash!: string | null;
 
   /**
    * Optional unified token for the whole person. It lives on the listener row

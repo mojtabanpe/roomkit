@@ -11,6 +11,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'node:crypto';
 import { filter, map, Observable, Subject } from 'rxjs';
 import { Repository } from 'typeorm';
+import { AgentConnection } from '../database/entities/agent-connection.entity';
 import {
   AgentMember,
   AgentRole,
@@ -21,6 +22,7 @@ import {
   AgentMessageType,
 } from '../database/entities/agent-message.entity';
 import { AgentRoom } from '../database/entities/agent-room.entity';
+import { User } from '../database/entities/user.entity';
 import {
   CoordinatorService,
   CoordinatorSuggestion,
@@ -54,6 +56,31 @@ export interface CreateDraftInput {
   type: AgentMessageType;
   sections?: AgentMessageSection[];
   correctsMessageId?: string;
+}
+
+/** One channel as seen by one person's combined agent. */
+export interface AgentChannel {
+  room: AgentRoom;
+  member: AgentMember;
+  listener: AgentMember | null;
+  pair: boolean;
+}
+
+export interface AgentAccess {
+  userId: string | null;
+  connection: AgentConnection | null;
+  channels: AgentChannel[];
+}
+
+export interface CreateChannelInput {
+  name: string;
+  teamName?: string;
+  teamRole?: string;
+}
+
+export interface InviteMemberInput {
+  email: string;
+  teamRole?: string;
 }
 
 const MENTION_PATTERN = /(?:^|\s)@([\p{L}\p{N}_\-\u200c]+)/gu;
@@ -92,6 +119,10 @@ export class AgentRoomService implements OnModuleInit {
     private readonly members: Repository<AgentMember>,
     @InjectRepository(AgentMessage)
     private readonly messages: Repository<AgentMessage>,
+    @InjectRepository(AgentConnection)
+    private readonly connections: Repository<AgentConnection>,
+    @InjectRepository(User)
+    private readonly users: Repository<User>,
     private readonly config: ConfigService,
     private readonly coordinator: CoordinatorService,
   ) {}
@@ -140,6 +171,142 @@ export class AgentRoomService implements OnModuleInit {
     const room = await this.rooms.findOne({ where: { id } });
     if (!room || !room.enabled) throw new NotFoundException();
     return room;
+  }
+
+  private touchConnection(connection: AgentConnection): void {
+    void this.connections
+      .update({ id: connection.id }, { lastSeenAt: new Date() })
+      .catch(() => undefined);
+  }
+
+  /** Collapses the rows of one person in one room into their single agent. */
+  private toChannel(rows: AgentMember[]): AgentChannel | null {
+    const agent = rows.find((member) => member.role === 'agent');
+    if (agent) {
+      return { room: agent.room, member: agent, listener: null, pair: false };
+    }
+
+    const spokesperson = rows.find(
+      (member) => member.role === 'spokesperson',
+    );
+    const listener = rows.find((member) => member.role === 'listener');
+    if (spokesperson) {
+      return {
+        room: spokesperson.room,
+        member: spokesperson,
+        listener: listener ?? null,
+        pair: Boolean(listener),
+      };
+    }
+    if (listener) {
+      return {
+        room: listener.room,
+        member: listener,
+        listener: null,
+        pair: false,
+      };
+    }
+    return null;
+  }
+
+  async findConnectionByToken(token: string): Promise<AgentConnection | null> {
+    const connection = await this.connections.findOne({
+      where: { tokenHash: this.hashToken(token) },
+    });
+    if (connection) this.touchConnection(connection);
+    return connection;
+  }
+
+  /** Resolves a room-scoped legacy token without knowing the room upfront. */
+  async findAnyAgentByToken(token: string): Promise<AgentChannel | null> {
+    const hash = this.hashToken(token);
+    const member = await this.members
+      .createQueryBuilder('member')
+      .innerJoinAndSelect('member.room', 'room')
+      .where('room.enabled = true')
+      .andWhere(
+        '(member.tokenHash = :hash OR member.legacyTokenHash = :hash OR member.pairTokenHash = :hash)',
+        { hash },
+      )
+      .getOne();
+    if (!member) return null;
+    if (member.role === 'agent') {
+      this.touch(member);
+      return { room: member.room, member, listener: null, pair: false };
+    }
+    if (member.role === 'listener') {
+      const spokesperson = await this.members.findOne({
+        where: {
+          roomId: member.roomId,
+          personName: member.personName,
+          role: 'spokesperson',
+        },
+      });
+      if (spokesperson) {
+        this.touch(member);
+        this.touch(spokesperson);
+        return {
+          room: member.room,
+          member: spokesperson,
+          listener: member,
+          pair: true,
+        };
+      }
+    }
+    this.touch(member);
+    return { room: member.room, member, listener: null, pair: false };
+  }
+
+  async channelsForUser(userId: string): Promise<AgentChannel[]> {
+    const rows = await this.members
+      .createQueryBuilder('member')
+      .innerJoinAndSelect('member.room', 'room')
+      .where('member.personUserId = :userId', { userId })
+      .andWhere('room.enabled = true')
+      .orderBy('room.teamName', 'ASC')
+      .addOrderBy('room.name', 'ASC')
+      .getMany();
+    const byRoom = new Map<string, AgentMember[]>();
+    for (const row of rows) {
+      const group = byRoom.get(row.roomId) ?? [];
+      group.push(row);
+      byRoom.set(row.roomId, group);
+    }
+    return Array.from(byRoom.values())
+      .map((group) => this.toChannel(group))
+      .filter((channel): channel is AgentChannel => Boolean(channel));
+  }
+
+  async resolveAccess(token: string): Promise<AgentAccess | null> {
+    const connection = await this.findConnectionByToken(token);
+    if (connection) {
+      return {
+        userId: connection.userId,
+        connection,
+        channels: await this.channelsForUser(connection.userId),
+      };
+    }
+    const legacy = await this.findAnyAgentByToken(token);
+    if (!legacy) return null;
+    return {
+      userId: legacy.member.personUserId,
+      connection: null,
+      channels: [legacy],
+    };
+  }
+
+  async channelForUser(
+    roomId: string,
+    userId: string,
+  ): Promise<AgentChannel> {
+    const room = await this.findRoomById(roomId);
+    const rows = await this.members.find({
+      where: { roomId: room.id, personUserId: userId },
+      relations: { room: true },
+    });
+    const channel = this.toChannel(rows);
+    if (!channel) throw new NotFoundException('این کانال برای شما پیدا نشد.');
+    return channel;
   }
 
   async roomInfo(
@@ -211,10 +378,27 @@ export class AgentRoomService implements OnModuleInit {
       };
     }
 
+    // A token issued before the pair merge keeps working as an alias of the
+    // combined agent row.
+    const legacy = await this.members.findOne({
+      where: { roomId, legacyTokenHash: hash },
+    });
+    if (legacy) {
+      this.touch(legacy);
+      return { member: legacy, listener: null, pair: false };
+    }
+
     const listener = await this.members.findOne({
       where: { roomId, pairTokenHash: hash },
     });
-    if (!listener || listener.role !== 'listener') return null;
+    if (!listener) return null;
+
+    // A pair token on a merged agent is just another alias for that agent.
+    if (listener.role === 'agent') {
+      this.touch(listener);
+      return { member: listener, listener: null, pair: false };
+    }
+    if (listener.role !== 'listener') return null;
 
     const spokesperson = await this.members.findOne({
       where: {
@@ -270,6 +454,9 @@ export class AgentRoomService implements OnModuleInit {
     if (!listener) {
       throw new NotFoundException('عضو پیدا نشد.');
     }
+    if (listener.role === 'agent') {
+      return this.rotateToken(room, listener.id, userId);
+    }
     if (listener.role !== 'listener') {
       throw new BadRequestException('توکن یکپارچه فقط برای شنونده ساخته می‌شود.');
     }
@@ -305,6 +492,232 @@ export class AgentRoomService implements OnModuleInit {
     };
   }
 
+  async rotateConnectionToken(userId: string) {
+    const token = `ark_${randomBytes(24).toString('base64url')}`;
+    let connection = await this.connections.findOne({ where: { userId } });
+    if (connection) {
+      connection.tokenHash = this.hashToken(token);
+      connection.lastSeenAt = null;
+    } else {
+      connection = this.connections.create({
+        userId,
+        tokenHash: this.hashToken(token),
+      });
+    }
+    await this.connections.save(connection);
+    return { token, role: 'agent', scope: 'all-channels' };
+  }
+
+  async connectionStatus(userId: string) {
+    const connection = await this.connections.findOne({ where: { userId } });
+    return {
+      hasToken: Boolean(connection),
+      lastSeenAt: connection?.lastSeenAt ?? null,
+    };
+  }
+
+  async createChannel(userId: string, input: CreateChannelInput) {
+    const user = await this.users.findOne({ where: { id: userId } });
+    if (!user) throw new NotFoundException('حساب کاربری پیدا نشد.');
+    const name = input.name?.trim();
+    if (!name) throw new BadRequestException('نام کانال لازم است.');
+    const teamName = input.teamName?.trim() || null;
+    const teamRole = (input.teamRole ?? 'lead').trim().toLowerCase();
+    const room = await this.rooms.save(
+      this.rooms.create({
+        secret: randomBytes(24).toString('hex'),
+        name,
+        ownerUserId: userId,
+        teamName,
+        enabled: true,
+      }),
+    );
+    const member = await this.members.save(
+      this.members.create({
+        roomId: room.id,
+        personName: user.displayName || user.email,
+        teamRole,
+        role: 'agent',
+        personUserId: userId,
+        tokenHash: this.hashToken(
+          `ark_${randomBytes(24).toString('base64url')}`,
+        ),
+      }),
+    );
+    return {
+      id: room.id,
+      name: room.name,
+      teamName: room.teamName,
+      memberId: member.id,
+      personName: member.personName,
+    };
+  }
+
+  async inviteMember(
+    roomId: string,
+    actorUserId: string,
+    input: InviteMemberInput,
+  ) {
+    const room = await this.findRoomById(roomId);
+    if (room.ownerUserId !== actorUserId) {
+      throw new ForbiddenException('فقط سازندهٔ کانال می‌تواند عضو اضافه کند.');
+    }
+    return this.ensureMemberByEmail(room, input);
+  }
+
+  async ensureMemberByEmail(room: AgentRoom, input: InviteMemberInput) {
+    const email = input.email?.trim().toLowerCase();
+    if (!email) throw new BadRequestException('رایانامه لازم است.');
+    const user = await this.users.findOne({ where: { email } });
+    if (!user) throw new NotFoundException('حسابی با این رایانامه پیدا نشد.');
+
+    const existing = await this.members.findOne({
+      where: { roomId: room.id, personUserId: user.id },
+    });
+    if (existing) {
+      return {
+        id: existing.id,
+        personName: existing.personName,
+        teamRole: existing.teamRole,
+        role: existing.role,
+        alreadyMember: true,
+      };
+    }
+
+    let personName = user.displayName || user.email;
+    const collision = await this.members.findOne({
+      where: { roomId: room.id, personName, role: 'agent' },
+    });
+    if (collision) personName = `${personName} (${user.username})`;
+
+    const member = await this.members.save(
+      this.members.create({
+        roomId: room.id,
+        personName,
+        teamRole: (input.teamRole ?? 'backend').trim().toLowerCase(),
+        role: 'agent',
+        personUserId: user.id,
+        tokenHash: this.hashToken(
+          `ark_${randomBytes(24).toString('base64url')}`,
+        ),
+      }),
+    );
+    return {
+      id: member.id,
+      personName: member.personName,
+      teamRole: member.teamRole,
+      role: member.role,
+      alreadyMember: false,
+    };
+  }
+
+  async setChannelOwner(roomId: string, email: string) {
+    const room = await this.findRoomById(roomId);
+    const user = await this.users.findOne({
+      where: { email: email.trim().toLowerCase() },
+    });
+    if (!user) throw new NotFoundException('حسابی با این رایانامه پیدا نشد.');
+    room.ownerUserId = user.id;
+    await this.rooms.save(room);
+    await this.ensureMemberByEmail(room, {
+      email: user.email,
+      teamRole: 'lead',
+    });
+    return {
+      id: room.id,
+      name: room.name,
+      ownerUserId: user.id,
+      ownerEmail: user.email,
+    };
+  }
+
+  async channelSummaries(channels: AgentChannel[]) {
+    return Promise.all(
+      channels.map(async (channel) => {
+        const [pending, membersCount, last] = await Promise.all([
+          this.messages.count({
+            where: { roomId: channel.room.id, status: 'pending' },
+          }),
+          this.members.count({ where: { roomId: channel.room.id } }),
+          this.messages.findOne({
+            where: { roomId: channel.room.id, status: 'approved' },
+            order: { createdAt: 'DESC' },
+          }),
+        ]);
+        return {
+          id: channel.room.id,
+          name: channel.room.name,
+          teamName: channel.room.teamName,
+          personName: channel.member.personName,
+          teamRole: channel.member.teamRole,
+          role: channel.member.role,
+          pending,
+          members: membersCount,
+          lastMessageAt: last?.createdAt ?? null,
+        };
+      }),
+    );
+  }
+
+  async hub(userId: string) {
+    const channels = await this.channelsForUser(userId);
+    const summaries = await this.channelSummaries(channels);
+    return {
+      connection: await this.connectionStatus(userId),
+      channels: summaries,
+    };
+  }
+
+  channelInfo(channel: AgentChannel) {
+    return this.roomInfo(channel.room, channel.member, channel.listener);
+  }
+
+  channelMessages(
+    channel: AgentChannel,
+    after?: string,
+    limit = 50,
+  ) {
+    return this.listApproved(
+      channel.room,
+      channel.member,
+      channel.listener,
+      after,
+      limit,
+    );
+  }
+
+  createChannelDraft(channel: AgentChannel, input: CreateDraftInput) {
+    return this.createDraft(channel.room, channel.member, input);
+  }
+
+  channelDraft(channel: AgentChannel, id: string) {
+    return this.getMessage(
+      channel.room,
+      channel.member,
+      channel.listener,
+      id,
+    );
+  }
+
+  channelDashboard(channel: AgentChannel, userId: string) {
+    return this.dashboard(channel.room, userId);
+  }
+
+  channelPending(channel: AgentChannel) {
+    return this.listPending(channel.room);
+  }
+
+  channelFromAccess(access: AgentAccess, roomIdOrName: string): AgentChannel {
+    const channel = access.channels.find(
+      (item) =>
+        item.room.id === roomIdOrName ||
+        item.room.name.toLocaleLowerCase('fa') ===
+          roomIdOrName.toLocaleLowerCase('fa'),
+    );
+    if (!channel) throw new NotFoundException('کانال پیدا نشد.');
+    return channel;
+  }
+
   async listMembers(room: AgentRoom) {
     const members = await this.members.find({
       where: { roomId: room.id },
@@ -324,9 +737,9 @@ export class AgentRoomService implements OnModuleInit {
     author: AgentMember,
     input: CreateDraftInput,
   ): Promise<{ message: AgentMessage; coordinator: CoordinatorSuggestion | null }> {
-    if (author.role !== 'spokesperson') {
+    if (author.role !== 'spokesperson' && author.role !== 'agent') {
       throw new ForbiddenException(
-        'توکن شنونده فقط برای خواندن است؛ برای ارسال از توکن یکپارچهٔ همان شخص استفاده کنید.',
+        'این عضو فقط برای خواندن است؛ برای ارسال از عامل یکپارچهٔ همان شخص استفاده کنید.',
       );
     }
     const members = await this.members.find({ where: { roomId: room.id } });
@@ -336,7 +749,9 @@ export class AgentRoomService implements OnModuleInit {
     const hasMentions = this.extractMentions(input.body).length > 0;
 
     const otherListeners = members.filter(
-      (m) => m.role === 'listener' && m.personName !== author.personName,
+      (m) =>
+        (m.role === 'listener' || m.role === 'agent') &&
+        m.personName !== author.personName,
     );
     const fallback = members.filter(
       (m) => m.personName !== author.personName,
@@ -536,10 +951,14 @@ export class AgentRoomService implements OnModuleInit {
       messages: approved.map(enrich),
       stats: {
         members: members.length,
+        agents: members.filter((m) => m.role === 'agent').length,
         spokespeople: members.filter((m) => m.role === 'spokesperson').length,
         listeners: members.filter((m) => m.role === 'listener').length,
         onlineListeners: members.filter(
           (m) => m.role === 'listener' && isOnline(m),
+        ).length,
+        onlineAgents: members.filter(
+          (m) => m.role === 'agent' && isOnline(m),
         ).length,
         pending: pending.length,
         approved: approvedCount,

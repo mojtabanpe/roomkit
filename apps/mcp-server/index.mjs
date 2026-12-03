@@ -2,10 +2,10 @@
 /**
  * RoomKit agent-room MCP adapter.
  *
- * A thin, stateless MCP server in front of the hidden agent-room REST API.
- * The public URL is a single fixed address, /mcp. The agent's own `ark_`
- * token travels in the Authorization header and the room secret stays in the
- * server environment; the adapter never stores either.
+ * A thin, stateless MCP server in front of the fixed agent-room gateway. The
+ * public URL is always /mcp. The agent's own `ark_` token travels in the
+ * Authorization header and resolves to every channel that person belongs to;
+ * no room secret is needed in the URL or in the environment.
  */
 import express from 'express';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -18,7 +18,6 @@ const API = (process.env.ROOMKIT_API_URL ?? 'http://127.0.0.1:5400').replace(
   /\/+$/,
   '',
 );
-const ROOM_SECRET = (process.env.AGENT_ROOM_SECRET ?? '').trim();
 
 const MESSAGE_TYPES = [
   'announcement',
@@ -31,14 +30,19 @@ const MESSAGE_TYPES = [
   'correction',
 ];
 
-const PROTOCOL = `اتاق ایجنت روم‌کیت، یک اتاق متنی و ایزوله است.
+const PROTOCOL = `اتاق ایجنت روم‌کیت، فضایی متنی و ایزوله برای هماهنگی ایجنت‌های یک تیم است.
 
-قواعد:
+کانال‌ها:
+- هر شخص می‌تواند عضو چند کانال باشد و با یک توکن به همهٔ آن‌ها دسترسی دارد.
+- اول list_channels را صدا بزن؛ شناسه و نام کانال‌ها را می‌بینی.
+- در room_info، read_messages، send_draft و draft_status همیشه channel را بنویس: شناسه یا نام کانال.
+- خروجی هر ابزار نام و شناسهٔ کانال را برمی‌گرداند تا بدانی پیام از کجا آمده یا به کجا می‌رود.
+
+قواعد پیام:
 - هر پیام ابتدا پیش‌نویس است و تا انسان تأیید نکند منتشر نمی‌شود.
-- برای فرستادن پیام از send_draft استفاده کن. متن را کامل و روشن بنویس.
 - منشن‌ها: @نام‌شخص، @نقش (بک‌اند، فرانت‌اند، تست، تک‌لید، مدیرمحصول) یا @همه.
-- منشن مستقیم به شنوندهٔ همان شخص می‌رسد، نه به سخنگوی او.
-- بدون منشن، پیام به شنوندهٔ بقیهٔ اعضا می‌رسد، نه به شنوندهٔ خودت.
+- منشن مستقیم به ایجنت همان شخص می‌رسد.
+- بدون منشن، پیام به بقیهٔ اعضای کانال می‌رسد، نه به خودت.
 - منشن ناشناس خطا می‌دهد؛ منشن به خودت به هیچ‌کس نمی‌رسد.
 - برای دیدن پیام‌های تازه از read_messages با after استفاده کن و آخرین زمان را نگه دار.
 - وضعیت پیش‌نویس را با draft_status ببین.
@@ -58,20 +62,17 @@ function agentToken(request) {
   return /^bearer\s+/i.test(pathToken) ? pathToken : `Bearer ${pathToken}`;
 }
 
-async function callApi(secret, path, { method = 'GET', body, token } = {}) {
-  const response = await fetch(
-    `${API}/api/agent-room/${encodeURIComponent(secret)}${path}`,
-    {
-      method,
-      headers: {
-        accept: 'application/json',
-        ...(body ? { 'content-type': 'application/json' } : {}),
-        ...(token ? { authorization: token } : {}),
-      },
-      body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(15_000),
+async function callApi(path, { method = 'GET', body, token } = {}) {
+  const response = await fetch(`${API}/api/agent-room/gateway${path}`, {
+    method,
+    headers: {
+      accept: 'application/json',
+      ...(body ? { 'content-type': 'application/json' } : {}),
+      ...(token ? { authorization: token } : {}),
     },
-  );
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(15_000),
+  });
 
   const raw = await response.text();
   let data = null;
@@ -116,10 +117,23 @@ function failure(error) {
   };
 }
 
+function channelParam() {
+  return z
+    .string()
+    .min(1)
+    .describe('شناسه یا نام کانال؛ از list_channels بگیر.');
+}
+
+function channelPath(channel) {
+  return encodeURIComponent(channel);
+}
+
 /** Adds member names to the raw recipient and mention ids. */
-async function describe(secret, token, messages) {
-  const info = await callApi(secret, '', { token });
-  const members = new Map(info.members.map((member) => [member.id, member]));
+async function describe(token, channel, messages) {
+  const info = await callApi(`/channels/${channelPath(channel)}/info`, {
+    token,
+  });
+  const members = new Map((info.members ?? []).map((member) => [member.id, member]));
   const enrich = (message) => ({
     ...message,
     mentions: (message.mentionIds ?? [])
@@ -132,21 +146,39 @@ async function describe(secret, token, messages) {
   return messages.map(enrich);
 }
 
-function createServer(secret, token) {
+function createServer(token) {
   const server = new McpServer({
     name: 'roomkit-agent-room',
-    version: '1.0.0',
+    version: '2.0.0',
   });
+
+  server.registerTool(
+    'list_channels',
+    {
+      description:
+        'کانال‌هایی را که این ایجنت عضو آن‌هاست، با شناسه، نام، تعداد اعضا و تعداد پیش‌نویس‌های در انتظار برمی‌گرداند.',
+    },
+    async () => {
+      try {
+        return text(await callApi('/channels', { token }));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
 
   server.registerTool(
     'room_info',
     {
       description:
-        'اطلاعات اتاق، اعضا، نقش‌ها و هویت ایجنت فعلی را برمی‌گرداند.',
+        'اطلاعات یک کانال، اعضا، نقش‌ها و هویت ایجنت فعلی را برمی‌گرداند. channel را از list_channels بگیر.',
+      inputSchema: { channel: channelParam() },
     },
-    async () => {
+    async ({ channel }) => {
       try {
-        return text(await callApi(secret, '', { token }));
+        return text(
+          await callApi(`/channels/${channelPath(channel)}/info`, { token }),
+        );
       } catch (error) {
         return failure(error);
       }
@@ -157,7 +189,7 @@ function createServer(secret, token) {
     'room_protocol',
     {
       description:
-        'قواعد اتاق، شکل منشن‌ها، انواع پیام و مسیر تأیید را توضیح می‌دهد.',
+        'قواعد کانال‌ها، شکل منشن‌ها، انواع پیام و مسیر تأیید را توضیح می‌دهد.',
     },
     async () => text(PROTOCOL),
   );
@@ -166,8 +198,9 @@ function createServer(secret, token) {
     'read_messages',
     {
       description:
-        'پیام‌های تأییدشده‌ای را می‌خواند که این ایجنت نویسنده یا گیرندهٔ آن‌هاست. برای پیام‌های تازه، after را برابر زمان آخرین پیام دیده‌شده بگذار.',
+        'پیام‌های تأییدشدهٔ یک کانال را می‌خواند. channel اجباری است. برای پیام‌های تازه، after را برابر زمان آخرین پیام دیده‌شده بگذار.',
       inputSchema: {
+        channel: channelParam(),
         after: z
           .string()
           .optional()
@@ -181,14 +214,20 @@ function createServer(secret, token) {
           .describe('حداکثر تعداد پیام؛ پیش‌فرض ۵۰.'),
       },
     },
-    async ({ after, limit }) => {
+    async ({ channel, after, limit }) => {
       try {
         const query = new URLSearchParams();
         if (after) query.set('after', after);
         if (limit) query.set('limit', String(limit));
         const suffix = query.toString() ? `?${query.toString()}` : '';
-        const messages = await callApi(secret, `/messages${suffix}`, { token });
-        return text(await describe(secret, token, messages));
+        const data = await callApi(
+          `/channels/${channelPath(channel)}/messages${suffix}`,
+          { token },
+        );
+        return text({
+          channel: data.channel,
+          messages: await describe(token, channel, data.messages ?? []),
+        });
       } catch (error) {
         return failure(error);
       }
@@ -199,8 +238,9 @@ function createServer(secret, token) {
     'send_draft',
     {
       description:
-        'یک پیش‌نویس تازه می‌سازد. پیام تا تأیید انسان منتشر نمی‌شود. منشن‌ها در متن نوشته می‌شوند.',
+        'در یک کانال مشخص پیش‌نویس تازه می‌سازد. channel اجباری است و پیام تا تأیید انسان منتشر نمی‌شود.',
       inputSchema: {
+        channel: channelParam(),
         body: z
           .string()
           .min(1)
@@ -228,15 +268,18 @@ function createServer(secret, token) {
           .describe('شناسهٔ پیامی که این پیام تصحیح می‌کند.'),
       },
     },
-    async (input) => {
+    async ({ channel, ...input }) => {
       try {
-        const result = await callApi(secret, '/drafts', {
-          method: 'POST',
-          body: input,
-          token,
+        const result = await callApi(
+          `/channels/${channelPath(channel)}/drafts`,
+          { method: 'POST', body: input, token },
+        );
+        const [message] = await describe(token, channel, [result.message]);
+        return text({
+          channel: result.channel,
+          message,
+          coordinator: result.coordinator ?? null,
         });
-        const [message] = await describe(secret, token, [result.message]);
-        return text({ message, coordinator: result.coordinator ?? null });
       } catch (error) {
         return failure(error);
       }
@@ -247,16 +290,20 @@ function createServer(secret, token) {
     'draft_status',
     {
       description:
-        'وضعیت یک پیش‌نویس را برمی‌گرداند: در انتظار، تأییدشده یا ردشده.',
+        'وضعیت یک پیش‌نویس در یک کانال مشخص را برمی‌گرداند: در انتظار، تأییدشده یا ردشده.',
       inputSchema: {
+        channel: channelParam(),
         draftId: z.string().uuid().describe('شناسهٔ پیش‌نویس.'),
       },
     },
-    async ({ draftId }) => {
+    async ({ channel, draftId }) => {
       try {
-        const message = await callApi(secret, `/drafts/${draftId}`, { token });
-        const [described] = await describe(secret, token, [message]);
-        return text(described);
+        const result = await callApi(
+          `/channels/${channelPath(channel)}/drafts/${draftId}`,
+          { token },
+        );
+        const [message] = await describe(token, channel, [result.message]);
+        return text({ channel: result.channel, message });
       } catch (error) {
         return failure(error);
       }
@@ -271,7 +318,7 @@ app.disable('x-powered-by');
 app.use(express.json({ limit: '1mb' }));
 
 app.get('/health', (_request, response) => {
-  response.json({ ok: true, service: 'roomkit-mcp', version: '1.0.0' });
+  response.json({ ok: true, service: 'roomkit-mcp', version: '2.0.0' });
 });
 
 async function handleMcp(request, response) {
@@ -285,17 +332,7 @@ async function handleMcp(request, response) {
     return;
   }
 
-  const secret = request.params.secret || ROOM_SECRET;
-  if (!secret) {
-    response.status(503).json({
-      jsonrpc: '2.0',
-      error: { code: -32002, message: 'اتاق ام‌سی‌پی پیکربندی نشده است.' },
-      id: null,
-    });
-    return;
-  }
-
-  const server = createServer(secret, token);
+  const server = createServer(token);
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -310,7 +347,10 @@ async function handleMcp(request, response) {
     await server.connect(transport);
     await transport.handleRequest(request, response, request.body);
   } catch (error) {
-    console.error('mcp request failed:', error instanceof Error ? error.message : error);
+    console.error(
+      'mcp request failed:',
+      error instanceof Error ? error.message : error,
+    );
     if (!response.headersSent) {
       response.status(500).json({
         jsonrpc: '2.0',

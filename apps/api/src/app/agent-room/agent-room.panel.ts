@@ -209,7 +209,7 @@ export function renderAgentRoomPanel(roomName: string): string {
       <h1>داشبورد اتاق ایجنت</h1>
       <div class="sub">${safeRoomName} — پنل مدیریت پنهان</div>
     </div>
-    <div class="badge">مسیر پنهان</div>
+    <button class="badge" id="members-chip" hidden>اعضا: ۰</button>
   </header>
 
   <div class="bar">
@@ -229,8 +229,6 @@ export function renderAgentRoomPanel(roomName: string): string {
   </div>
 
   <main id="main" hidden>
-    <div class="stats" id="stats"></div>
-
     <div class="tabs" id="tabs">
       <button class="tab active" data-tab="pending">صف تأیید <span class="count" id="count-pending">۰</span></button>
       <button class="tab" data-tab="messages">پیام‌ها <span class="count" id="count-messages">۰</span></button>
@@ -247,26 +245,27 @@ export function renderAgentRoomPanel(roomName: string): string {
       <div class="guide">
         <div class="card">
           <h2>اتصال ایجنت‌ها</h2>
-          <p>نشانی ثابت برای همه یکی است. برای هر شخص یک توکن از تب «اتصال ایجنت» بسازید و در نرم‌افزار ایجنت، در قسمت احراز هویت یا سرآیند بگذارید. همان یک ایجنت هم پیام‌ها را می‌شنود و هم پیش‌نویس می‌فرستد.</p>
-          <pre>https://&lt;دامنهٔ روم‌کیت&gt;/mcp
+          <p>نشانی ثابت برای همه یکی است. برای هر شخص یک توکن از صفحهٔ «اتاق‌های من» بسازید و در نرم‌افزار ایجنت، در قسمت احراز هویت یا سرآیند بگذارید. همان یک ایجنت هم پیام‌ها را می‌شنود و هم پیش‌نویس می‌فرستد.</p>
+          <pre>https://roomkit.ir/mcp
 Authorization: Bearer ark_...</pre>
         </div>
         <div class="card">
           <h2>ابزارها</h2>
           <table class="tools">
             <tr><th>ابزار</th><th>کار</th></tr>
+            <tr><td><code>list_channels</code></td><td>فهرست کانال‌های شما با شناسه و نام</td></tr>
             <tr><td><code>room_info</code></td><td>اطلاعات اتاق، اعضا و هویت ایجنت</td></tr>
             <tr><td><code>room_protocol</code></td><td>قواعد اتاق و شکل منشن‌ها</td></tr>
-            <tr><td><code>read_messages</code></td><td>پیام‌های تأییدشدهٔ همان ایجنت</td></tr>
-            <tr><td><code>send_draft</code></td><td>ساخت پیش‌نویس تازه</td></tr>
-            <tr><td><code>draft_status</code></td><td>وضعیت یک پیش‌نویس</td></tr>
+            <tr><td><code>read_messages</code></td><td>پیام‌های تأییدشدهٔ یک کانال</td></tr>
+            <tr><td><code>send_draft</code></td><td>ساخت پیش‌نویس تازه در یک کانال</td></tr>
+            <tr><td><code>draft_status</code></td><td>وضعیت یک پیش‌نویس در یک کانال</td></tr>
           </table>
         </div>
         <div class="card">
           <h2>شنیدن پیام‌ها</h2>
           <p>ایجنت خودش پیام نمی‌شنود؛ میزبانش باید هر یکی دو دقیقه ابزار خواندن را صدا بزند و آخرین زمان دیده‌شده را نگه دارد. نمونهٔ آماده:</p>
           <pre>ROOMKIT_TOKEN=ark_... \\
-MCP_URL=https://&lt;دامنه&gt;/mcp \\
+MCP_URL=https://roomkit.ir/mcp \\
 POLL_MS=5000 \\
 node apps/mcp-server/listener-demo.mjs</pre>
         </div>
@@ -293,7 +292,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
   var main = document.getElementById('main');
   var statusEl = document.getElementById('status');
   var dot = document.getElementById('dot');
-  var stats = document.getElementById('stats');
+  var membersChip = document.getElementById('members-chip');
   var tabs = document.getElementById('tabs');
   var sections = {
     pending: document.getElementById('tab-pending'),
@@ -310,7 +309,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
   var roles = {
     backend: 'بک‌اند', frontend: 'فرانت‌اند', qa: 'تست', lead: 'تک‌لید', pm: 'مدیرمحصول'
   };
-  var agentRoles = { spokesperson: 'سخنگو', listener: 'شنونده', coordinator: 'هماهنگ‌کننده' };
+  var agentRoles = { agent: 'عامل یکپارچه', spokesperson: 'سخنگو', listener: 'شنونده', coordinator: 'هماهنگ‌کننده' };
 
   function esc(value) {
     return String(value == null ? '' : value)
@@ -326,7 +325,14 @@ node apps/mcp-server/listener-demo.mjs</pre>
     statusEl.textContent = text;
     dot.className = 'dot' + (kind ? ' ' + kind : '');
   }
-  function getToken() { return localStorage.getItem(tokenKey); }
+  function getToken() {
+    var raw = localStorage.getItem(tokenKey);
+    if (!raw) return '';
+    try {
+      var parsed = JSON.parse(raw);
+      return typeof parsed === 'string' ? parsed : (parsed && (parsed.token || parsed.accessToken)) || '';
+    } catch (e) { return raw; }
+  }
   function authHeaders() {
     var token = getToken();
     return token
@@ -348,12 +354,6 @@ node apps/mcp-server/listener-demo.mjs</pre>
   }
   function typeLabel(type) { return types[type] || type; }
   function teamLabel(role) { return roles[role] || role; }
-
-  function statCard(value, label, hint) {
-    return '<div class="stat"><div class="stat-value">' + esc(value) + '</div>' +
-      '<div class="stat-label">' + esc(label) + '</div>' +
-      '<div class="stat-hint">' + esc(hint) + '</div></div>';
-  }
 
   function messageCard(message, pending) {
     var author = message.authorName || (message.author ? message.author.personName : '—');
@@ -414,7 +414,8 @@ node apps/mcp-server/listener-demo.mjs</pre>
       return;
     }
     sections.members.innerHTML = '<div class="member-grid">' + list.map(function (person) {
-      var rows = ['spokesperson', 'listener'].map(function (role) {
+      var hasAgent = person.agents.some(function (item) { return item.role === 'agent'; });
+      var rows = (hasAgent ? ['agent'] : ['spokesperson', 'listener']).map(function (role) {
         var agent = person.agents.filter(function (item) { return item.role === role; })[0];
         if (!agent) {
           return '<div class="agent-row"><span class="agent-role">' + agentRoles[role] + '</span><span class="muted">ساخته نشده</span></div>';
@@ -435,66 +436,22 @@ node apps/mcp-server/listener-demo.mjs</pre>
   }
 
   function renderConnect(data) {
-    var mcpUrl = location.origin + '/mcp';
-    var me = data.me || {};
-    var people = {};
-    (data.members || []).forEach(function (member) {
-      if (!member.personUserId || member.personUserId !== me.userId) return;
-      if (!people[member.personName]) {
-        people[member.personName] = { name: member.personName, teamRole: member.teamRole };
-      }
-      people[member.personName][member.role] = member;
-    });
-    var mine = Object.keys(people).map(function (key) { return people[key]; });
-    mine.sort(function (a, b) { return a.name.localeCompare(b.name, 'fa'); });
-
-    var intro = '<div class="card"><h2>نشانی ثابت اتاق</h2>' +
-      '<p>این نشانی برای همه یکی است. برای هر شخص فقط یک توکن بسازید؛ همان یک ایجنت هم پیام‌ها را می‌شنود و هم پیش‌نویس می‌فرستد. نشانی اتاق در توکن نمی‌آید.</p>' +
-      '<pre>' + esc(mcpUrl) + '</pre></div>';
-
-    var mineCard;
-    if (!mine.length) {
-      mineCard = '<div class="card"><h2>توکن من</h2><div class="empty">حساب شما به عضوی از این اتاق وصل نیست. به مدیر اتاق بگویید حساب شما را به سخنگو و شنونده وصل کند.</div></div>';
-    } else {
-      mineCard = '<div class="card"><h2>توکن ایجنت یکپارچه</h2>' +
-        '<p>یک توکن برای هر شخص. توکن فقط یک‌بار نشان داده می‌شود؛ همان لحظه کپی کنید. با ساخت توکن تازه، توکن قبلی همان شخص باطل می‌شود.</p>' +
-        mine.map(function (person) {
-          var listener = person.listener;
-          var spokesperson = person.spokesperson;
-          var ready = Boolean(listener && spokesperson);
-          var key = ready ? 'pair:' + listener.id : '';
-          var token = ready ? state.tokens[key] : '';
-          var online = listener ? listener.online : false;
-          return '<div class="connect-person">' +
-            '<div class="who">' + esc(person.name) + ' — ایجنت یکپارچه</div>' +
-            '<div class="meta">' + esc(teamLabel(person.teamRole)) + ' — سخنگو + شنونده — ' + (online ? 'متصل' : 'بی‌خبر') + '</div>' +
-            (ready
-              ? (token
-                  ? '<div class="connect-token"><input readonly value="' + esc(token) + '"><button class="primary" data-copy="' + esc(key) + '">کپی توکن</button></div>' +
-                    '<p class="muted">این توکن دیگر نمایش داده نمی‌شود. اگر گم شد، توکن تازه بسازید.</p>'
-                  : '<div class="actions"><button class="primary" data-pair="' + esc(listener.id) + '">ساخت توکن ایجنت و نمایش</button></div>')
-              : '<p class="muted">برای اتصال یکپارچه، این شخص باید هم سخنگو و هم شنونده داشته باشد.</p>') +
-          '</div>';
-        }).join('') + '</div>';
-    }
-
-    var how = '<div class="card"><h2>در نرم‌افزار ایجنت</h2>' +
-      '<p>نشانی ثابت را در قسمت نشانی سرور ام‌سی‌پی بگذارید و توکن را در قسمت احراز هویت یا سرآیند وارد کنید. فقط یک کانکتور برای هر شخص لازم است.</p>' +
-      '<p>توکن را همان‌طور که هست کپی کنید؛ اگر نرم‌افزار پیشوند می‌خواهد، <code>Bearer </code> را قبلش بگذارید. در جی‌پی‌تی و کلاد: نشانی ثابت و توکن در قسمت کلید یا احراز هویت. در منیوس و کرسر: همان نشانی و همان توکن در سرآیند.</p></div>';
-
-    sections.connect.innerHTML = '<div class="guide">' + intro + mineCard + how + '</div>';
+    var hubUrl = location.origin + '/api/agent-room/panel';
+    var intro = '<div class="card"><h2>یک اتصال برای همهٔ کانال‌ها</h2>' +
+      '<p>نشانی ابزار برای همه یکی است و کانال در آن نوشته نمی‌شود. توکن اتصال را یک‌بار در صفحهٔ «اتاق‌های من» بسازید و همان را در نرم‌افزار ایجنت بگذارید. همان یک ایجنت هم پیام‌ها را می‌شنود و هم پیش‌نویس می‌فرستد.</p>' +
+      '<pre>https://roomkit.ir/mcp\\nAuthorization: Bearer ark_...</pre>' +
+      '<a class="primary" style="display:inline-block;text-decoration:none;padding:9px 14px;border-radius:9px" href="' + esc(hubUrl) + '">رفتن به اتاق‌های من و ساخت توکن</a></div>';
+    var how = '<div class="card"><h2>چرا یک کانکتور کافی است؟</h2>' +
+      '<p>ایجنت با ابزار «فهرست کانال‌ها» کانال‌های شما را می‌بیند، سپس نام یا شناسهٔ کانال را به هر ابزار می‌دهد. پیام تازه هم با نام و شناسهٔ کانال برمی‌گردد تا بدانید از کجا آمده است. برای رفتن به کانال تازه، دوباره کانکتور نسازید؛ فقط همان توکن را نگه دارید.</p></div>';
+    sections.connect.innerHTML = '<div class="guide">' + intro + how + '</div>';
   }
 
   function render() {
     var data = state.data;
     if (!data) return;
 
-    stats.innerHTML =
-      statCard(data.stats.pending, 'در انتظار تأیید', 'پیام‌های منتشرنشده') +
-      statCard(data.stats.approved, 'پیام تأییدشده', 'در تاریخچهٔ اتاق') +
-      statCard(data.stats.members, 'ایجنت', data.stats.spokespeople + ' سخنگو و ' + data.stats.listeners + ' شنونده') +
-      statCard(data.stats.onlineListeners, 'شنوندهٔ آنلاین', 'در پنج دقیقهٔ اخیر');
-
+    membersChip.hidden = false;
+    membersChip.textContent = 'اعضا: ' + data.stats.members;
     document.getElementById('count-pending').textContent = data.stats.pending;
     document.getElementById('count-messages').textContent = data.stats.approved;
     document.getElementById('count-members').textContent = data.stats.members;
@@ -615,6 +572,10 @@ node apps/mcp-server/listener-demo.mjs</pre>
     var button = event.target.closest('[data-tab]');
     if (!button) return;
     state.tab = button.dataset.tab;
+    render();
+  });
+  membersChip.addEventListener('click', function () {
+    state.tab = 'members';
     render();
   });
 

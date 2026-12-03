@@ -9,7 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { Request } from 'express';
 import { AgentMember } from '../database/entities/agent-member.entity';
 import { AgentRoom } from '../database/entities/agent-room.entity';
-import { AgentRoomService } from './agent-room.service';
+import { AgentAccess, AgentRoomService } from './agent-room.service';
 
 export interface AgentRoomRequest extends Request {
   agentRoom?: AgentRoom;
@@ -17,6 +17,10 @@ export interface AgentRoomRequest extends Request {
   /** Present when the bearer token is the person's unified pair token. */
   agentListener?: AgentMember;
   agentPair?: boolean;
+}
+
+export interface AgentAccessRequest extends Request {
+  agentAccess?: AgentAccess;
 }
 
 /**
@@ -60,6 +64,28 @@ export class AgentTokenGuard implements CanActivate {
     request.agentMember = view.member;
     request.agentListener = view.pair ? view.listener ?? undefined : undefined;
     request.agentPair = view.pair;
+    return true;
+  }
+}
+
+/**
+ * Resolves one global connection token into every channel the person belongs
+ * to. Legacy per-room tokens keep working and resolve to that single channel.
+ */
+@Injectable()
+export class AgentAccessGuard implements CanActivate {
+  constructor(private readonly service: AgentRoomService) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest<AgentAccessRequest>();
+    const header = request.headers.authorization;
+    if (!header?.startsWith('Bearer ')) {
+      throw new UnauthorizedException('توکن ایجنت لازم است.');
+    }
+    const token = header.slice('Bearer '.length).trim();
+    const access = await this.service.resolveAccess(token);
+    if (!access) throw new UnauthorizedException('توکن ایجنت معتبر نیست.');
+    request.agentAccess = access;
     return true;
   }
 }

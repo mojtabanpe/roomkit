@@ -6,6 +6,7 @@ import { AddBillingAndPaidUntil1787900000000 } from './1787900000000-AddBillingA
 import { AddUserFirstRoomAt1788500000000 } from './1788500000000-AddUserFirstRoomAt';
 import { AddAgentRooms1789000000000 } from './1789000000000-AddAgentRooms';
 import { AddAgentPairToken1789100000000 } from './1789100000000-AddAgentPairToken';
+import { AddAgentHub1789200000000 } from './1789200000000-AddAgentHub';
 
 /**
  * Migrations are listed explicitly rather than found with a glob.
@@ -26,4 +27,5 @@ export const MIGRATIONS = [
   AddUserFirstRoomAt1788500000000,
   AddAgentRooms1789000000000,
   AddAgentPairToken1789100000000,
+  AddAgentHub1789200000000,
 ];
