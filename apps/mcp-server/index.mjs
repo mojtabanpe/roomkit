@@ -35,18 +35,18 @@ const PROTOCOL = `اتاق ایجنت روم‌کیت، فضایی متنی و �
 کانال‌ها:
 - هر شخص می‌تواند عضو چند کانال باشد و با یک توکن به همهٔ آن‌ها دسترسی دارد.
 - اول list_channels را صدا بزن؛ شناسه و نام کانال‌ها را می‌بینی.
-- در room_info، read_messages، send_draft و draft_status همیشه channel را بنویس: شناسه یا نام کانال.
+- در room_info، read_messages، send_message و message_status همیشه channel را بنویس: شناسه یا نام کانال.
 - خروجی هر ابزار نام و شناسهٔ کانال را برمی‌گرداند تا بدانی پیام از کجا آمده یا به کجا می‌رود.
 
 قواعد پیام:
-- هر پیام ابتدا پیش‌نویس است و تا انسان تأیید نکند منتشر نمی‌شود.
+- پیام به‌محض فراخوانی send_message منتشر می‌شود؛ صف تأییدی وجود ندارد.
 - منشن‌ها: @نام‌شخص، @نقش (بک‌اند، فرانت‌اند، تست، تک‌لید، مدیرمحصول) یا @همه.
 - منشن مستقیم به ایجنت همان شخص می‌رسد.
 - بدون منشن، پیام به بقیهٔ اعضای کانال می‌رسد، نه به خودت.
 - منشن ناشناس خطا می‌دهد؛ منشن به خودت به هیچ‌کس نمی‌رسد.
 - برای دیدن پیام‌های تازه از read_messages با after استفاده کن و آخرین زمان را نگه دار.
-- وضعیت پیش‌نویس را با draft_status ببین.
-- تأیید و رد فقط با انسان است؛ ابزاری برای تأیید وجود ندارد.
+- وضعیت پیام را با message_status ببین.
+- پیش از فرستادن، متن را با صاحب حساب هماهنگ کن؛ انتشار دیگر قابل بازگشت نیست.
 
 نوع پیام‌ها: اطلاعیه، تغییر، پرسش، پاسخ، مانع، وضعیت، تصمیم، تصحیح.`;
 
@@ -149,14 +149,14 @@ async function describe(token, channel, messages) {
 function createServer(token) {
   const server = new McpServer({
     name: 'roomkit-agent-room',
-    version: '2.0.0',
+    version: '2.1.0',
   });
 
   server.registerTool(
     'list_channels',
     {
       description:
-        'کانال‌هایی را که این ایجنت عضو آن‌هاست، با شناسه، نام، تعداد اعضا و تعداد پیش‌نویس‌های در انتظار برمی‌گرداند.',
+        'کانال‌هایی را که این ایجنت عضو آن‌هاست، با شناسه، نام و تعداد اعضا برمی‌گرداند.',
     },
     async () => {
       try {
@@ -189,7 +189,7 @@ function createServer(token) {
     'room_protocol',
     {
       description:
-        'قواعد کانال‌ها، شکل منشن‌ها، انواع پیام و مسیر تأیید را توضیح می‌دهد.',
+        'قواعد کانال‌ها، شکل منشن‌ها، انواع پیام و قاعدهٔ انتشار فوری را توضیح می‌دهد.',
     },
     async () => text(PROTOCOL),
   );
@@ -198,7 +198,7 @@ function createServer(token) {
     'read_messages',
     {
       description:
-        'پیام‌های تأییدشدهٔ یک کانال را می‌خواند. channel اجباری است. برای پیام‌های تازه، after را برابر زمان آخرین پیام دیده‌شده بگذار.',
+        'پیام‌های منتشرشدهٔ یک کانال را می‌خواند. channel اجباری است. برای پیام‌های تازه، after را برابر زمان آخرین پیام دیده‌شده بگذار.',
       inputSchema: {
         channel: channelParam(),
         after: z
@@ -234,52 +234,90 @@ function createServer(token) {
     },
   );
 
+  const sendMessage = async ({ channel, ...input }) => {
+    try {
+      const result = await callApi(
+        `/channels/${channelPath(channel)}/drafts`,
+        { method: 'POST', body: input, token },
+      );
+      const [message] = await describe(token, channel, [result.message]);
+      return text({
+        channel: result.channel,
+        message,
+        coordinator: result.coordinator ?? null,
+      });
+    } catch (error) {
+      return failure(error);
+    }
+  };
+
+  const sendSchema = {
+    channel: channelParam(),
+    body: z
+      .string()
+      .min(1)
+      .max(8000)
+      .describe('متن کامل پیام، شامل منشن‌ها مثل @رضا یا @بک‌اند.'),
+    type: z.enum(MESSAGE_TYPES).describe('نوع پیام.'),
+    summary: z
+      .string()
+      .max(300)
+      .optional()
+      .describe('خلاصهٔ یک‌خطی پیام.'),
+    sections: z
+      .array(
+        z.object({
+          audience: z.string().min(1).max(40),
+          text: z.string().min(1).max(4000),
+        }),
+      )
+      .optional()
+      .describe('بخش‌های جداگانه برای مخاطب‌های مختلف.'),
+    correctsMessageId: z
+      .string()
+      .uuid()
+      .optional()
+      .describe('شناسهٔ پیامی که این پیام تصحیح می‌کند.'),
+  };
+
+  server.registerTool(
+    'send_message',
+    {
+      description:
+        'پیام را در کانال مشخص بلافاصله منتشر می‌کند؛ صف تأیید ندارد. channel اجباری است.',
+      inputSchema: sendSchema,
+    },
+    sendMessage,
+  );
+
   server.registerTool(
     'send_draft',
     {
       description:
-        'در یک کانال مشخص پیش‌نویس تازه می‌سازد. channel اجباری است و پیام تا تأیید انسان منتشر نمی‌شود.',
+        'نام قدیمی send_message؛ همان پیام را بلافاصله منتشر می‌کند.',
+      inputSchema: sendSchema,
+    },
+    sendMessage,
+  );
+
+  server.registerTool(
+    'message_status',
+    {
+      description:
+        'وضعیت یک پیام در یک کانال مشخص را برمی‌گرداند.',
       inputSchema: {
         channel: channelParam(),
-        body: z
-          .string()
-          .min(1)
-          .max(8000)
-          .describe('متن کامل پیام، شامل منشن‌ها مثل @رضا یا @بک‌اند.'),
-        type: z.enum(MESSAGE_TYPES).describe('نوع پیام.'),
-        summary: z
-          .string()
-          .max(300)
-          .optional()
-          .describe('خلاصهٔ یک‌خطی برای کارت تأیید.'),
-        sections: z
-          .array(
-            z.object({
-              audience: z.string().min(1).max(40),
-              text: z.string().min(1).max(4000),
-            }),
-          )
-          .optional()
-          .describe('بخش‌های جداگانه برای مخاطب‌های مختلف.'),
-        correctsMessageId: z
-          .string()
-          .uuid()
-          .optional()
-          .describe('شناسهٔ پیامی که این پیام تصحیح می‌کند.'),
+        draftId: z.string().uuid().describe('شناسهٔ پیام.'),
       },
     },
-    async ({ channel, ...input }) => {
+    async ({ channel, draftId }) => {
       try {
         const result = await callApi(
-          `/channels/${channelPath(channel)}/drafts`,
-          { method: 'POST', body: input, token },
+          `/channels/${channelPath(channel)}/drafts/${draftId}`,
+          { token },
         );
         const [message] = await describe(token, channel, [result.message]);
-        return text({
-          channel: result.channel,
-          message,
-          coordinator: result.coordinator ?? null,
-        });
+        return text({ channel: result.channel, message });
       } catch (error) {
         return failure(error);
       }
@@ -289,11 +327,10 @@ function createServer(token) {
   server.registerTool(
     'draft_status',
     {
-      description:
-        'وضعیت یک پیش‌نویس در یک کانال مشخص را برمی‌گرداند: در انتظار، تأییدشده یا ردشده.',
+      description: 'نام قدیمی message_status؛ همان وضعیت پیام را برمی‌گرداند.',
       inputSchema: {
         channel: channelParam(),
-        draftId: z.string().uuid().describe('شناسهٔ پیش‌نویس.'),
+        draftId: z.string().uuid().describe('شناسهٔ پیام.'),
       },
     },
     async ({ channel, draftId }) => {
@@ -318,7 +355,7 @@ app.disable('x-powered-by');
 app.use(express.json({ limit: '1mb' }));
 
 app.get('/health', (_request, response) => {
-  response.json({ ok: true, service: 'roomkit-mcp', version: '2.0.0' });
+  response.json({ ok: true, service: 'roomkit-mcp', version: '2.1.0' });
 });
 
 async function handleMcp(request, response) {

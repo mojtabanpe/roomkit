@@ -776,18 +776,22 @@ export class AgentRoomService implements OnModuleInit {
           (m) => m.id,
         );
 
+    const now = new Date();
     const message = this.messages.create({
       roomId: room.id,
       authorId: author.id,
       authorName: author.personName,
       type: input.type,
-      status: 'pending',
+      status: 'approved',
       body: input.body,
       summary: input.summary ?? null,
       mentionIds,
       recipients,
       sections: input.sections ?? [],
       correctsMessageId: input.correctsMessageId ?? null,
+      approvedByUserId: author.personUserId,
+      approvedAt: now,
+      publishedAt: now,
     });
     await this.messages.save(message);
 
@@ -801,7 +805,8 @@ export class AgentRoomService implements OnModuleInit {
       })),
     });
 
-    await this.notifyApproval(room, message);
+    this.streams.get(room.id)?.next(message);
+    await this.notifyPublished(room, message);
     return { message, coordinator };
   }
 
@@ -1135,64 +1140,6 @@ export class AgentRoomService implements OnModuleInit {
     void this.members
       .update({ id: member.id }, { lastSeenAt: new Date() })
       .catch(() => undefined);
-  }
-
-  private async notifyApproval(
-    room: AgentRoom,
-    message: AgentMessage,
-  ): Promise<void> {
-    const webhook =
-      room.teamsWebhookUrl ??
-      this.config.get<string>('AGENT_ROOM_TEAMS_WEBHOOK');
-    if (!webhook) return;
-
-    const base = this.config.get<string>('AGENT_ROOM_PUBLIC_URL');
-    const link = base
-      ? `${base.replace(/\/+$/, '')}/${room.secret}/panel`
-      : null;
-
-    await this.postTeams(webhook, {
-      type: 'message',
-      attachments: [
-        {
-          contentType: 'application/vnd.microsoft.card.adaptive',
-          content: {
-            $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
-            type: 'AdaptiveCard',
-            version: '1.4',
-            body: [
-              {
-                type: 'TextBlock',
-                text: 'پیش‌نویس در انتظار تأیید',
-                weight: 'Bolder',
-                size: 'Medium',
-              },
-              {
-                type: 'TextBlock',
-                text: message.summary ?? message.body.slice(0, 200),
-                wrap: true,
-              },
-              {
-                type: 'FactSet',
-                facts: [
-                  { title: 'فرستنده', value: message.authorName },
-                  { title: 'نوع', value: message.type },
-                ],
-              },
-              ...(link
-                ? [
-                    {
-                      type: 'TextBlock',
-                      text: `[باز کردن صفحهٔ تأیید](${link})`,
-                      wrap: true,
-                    },
-                  ]
-                : []),
-            ],
-          },
-        },
-      ],
-    });
   }
 
   private async notifyPublished(
