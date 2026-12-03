@@ -39,6 +39,7 @@ label{font-size:12px;color:var(--muted);display:block;margin-bottom:5px}
 .error{color:var(--danger);font-size:13px}
 footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
 @media(max-width:600px){.top{align-items:flex-start}.token{flex-direction:column}}
+@media(max-width:600px){.account-email{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 </style>
 </head>
 <body>
@@ -106,6 +107,33 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
     if (!raw) return null;
     try { var parsed = JSON.parse(raw); return typeof parsed === 'string' ? parsed : (parsed && (parsed.token || parsed.accessToken)) || null; }
     catch(e){ return raw; }
+  }
+  function accountEmail(t){
+    try {
+      var part = t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      var payload = JSON.parse(atob(part));
+      return payload.email || '';
+    } catch(e){ return ''; }
+  }
+  function renderAccount(){
+    var t = jwt();
+    var box = el('account');
+    if (!t) {
+      box.innerHTML = '<button class="btn primary small" id="login-jump">ورود</button>';
+      el('login-jump').onclick = function(){
+        el('login').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el('email').focus();
+      };
+      return;
+    }
+    box.innerHTML = '<span class="pill account-email">' + esc(accountEmail(t) || 'وارد شده') + '</span><button class="btn small" id="logout">خروج</button>';
+    el('logout').onclick = function(){
+      localStorage.removeItem(key);
+      state.data = null;
+      state.token = '';
+      login();
+      renderAccount();
+    };
   }
   function auth(){ var t = jwt(); return t ? { 'Authorization': 'Bearer ' + t, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' }; }
   function login(){ el('login').classList.remove('hidden'); el('app').classList.add('hidden'); }
@@ -190,6 +218,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
   async function load(){
     if (!jwt()) { login(); return; }
     showApp();
+    renderAccount();
     try {
       state.data = await call('/hub');
       renderToken(); renderChannels();
@@ -202,6 +231,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
       var body = await response.json().catch(function(){ return {}; });
       if (!response.ok) throw new Error(body.message || 'ورود ناموفق بود.');
       localStorage.setItem(key, JSON.stringify(body.accessToken || body.token || body.access_token));
+      renderAccount();
       await load();
     } catch(e){ setStatus('login-error', e.message, true); }
   };
@@ -215,6 +245,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
     } catch(e){ setStatus('create-status', e.message, true); }
   };
   el('refresh').onclick = load;
+  renderAccount();
   load();
 })();
 </script>
