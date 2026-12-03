@@ -82,6 +82,12 @@ export class AgentRoomHubController {
     return this.service.ensureMemberByEmail(room, dto);
   }
 
+  @Post('admin/connections/:email/token')
+  @UseGuards(AdminSecretGuard)
+  adminConnectionToken(@Param('email') email: string) {
+    return this.service.rotateConnectionTokenForEmail(email);
+  }
+
   @Post('channels/:id/members')
   @UseGuards(JwtAuthGuard)
   invite(
