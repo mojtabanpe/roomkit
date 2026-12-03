@@ -92,12 +92,12 @@ export class AgentOAuthService implements OAuthServerProvider {
   /** The public origin of the MCP endpoint: the Cloudflare worker by default. */
   get origin(): string {
     const configured =
-      this.config.get<string>('AGENT_ROOM_PUBLIC_URL') ||
+      this.config.get<string>('AGENT_ROOM_MCP_PUBLIC_URL') ||
       'https://roomkit-mcp-proxy.memnpe.workers.dev';
     const url = new URL(configured);
     const local = ['localhost', '127.0.0.1'].includes(url.hostname);
     if (url.protocol !== 'https:' && !local) {
-      throw new Error('AGENT_ROOM_PUBLIC_URL must use HTTPS.');
+      throw new Error('AGENT_ROOM_MCP_PUBLIC_URL must use HTTPS.');
     }
     return url.origin;
   }

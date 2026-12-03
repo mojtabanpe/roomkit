@@ -12,6 +12,6 @@
 
 - آدرس: `https://roomkit-mcp-proxy.memnpe.workers.dev`
 - استقرار: با ابزار کلادفلر در حساب `memnpe@gmail.com`، یا `npx wrangler deploy` از همین پوشه.
-- مقدار `AGENT_ROOM_PUBLIC_URL` در سرویس api و mcp همین آدرس است (پیش‌فرض کد هم همین است).
+- مقدار `AGENT_ROOM_MCP_PUBLIC_URL` در سرویس api و mcp همین آدرس است (پیش‌فرض کد هم همین است).
 - صفحهٔ تأیید با `AGENT_ROOM_SITE_URL` روی `https://roomkit.ir` باز می‌شود تا از ایران هم در دسترس باشد؛
   تبادل توکن و ثبت برنامه همچنان از همین ورکر انجام می‌شود.
