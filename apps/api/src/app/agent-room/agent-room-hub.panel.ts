@@ -6,6 +6,8 @@ export function renderAgentRoomHub(): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>اتاق ایجنت‌ها</title>
 <style>
+@font-face{font-family:Vazirmatn;font-style:normal;font-display:swap;font-weight:100 900;src:url('/fonts/vazirmatn-arabic-wght-normal.woff2') format('woff2')}
+@font-face{font-family:Vazirmatn;font-style:normal;font-display:swap;font-weight:100 900;src:url('/fonts/vazirmatn-latin-wght-normal.woff2') format('woff2')}
 :root{--bg:#0f1220;--card:#181c2f;--card2:#20263d;--line:#303852;--text:#eef1fb;--muted:#9aa4c0;--accent:#7c9cff;--ok:#43d19e;--warn:#ffc46b;--danger:#ff7a90}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 20% 0%,#1b2140,#0f1220 55%);color:var(--text);font-family:Vazirmatn,Tahoma,sans-serif;min-height:100vh}
 a{color:var(--accent);text-decoration:none}button,input,select{font:inherit}
@@ -66,7 +68,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
         <div><h2>اتصال ایجنت</h2><div class="muted">یک توکن برای همهٔ کانال‌ها. نشانی ابزار همیشه یکی است و هیچ کانالی در آن نوشته نمی‌شود.</div></div>
         <span class="pill" id="connection-state">اتصال بررسی می‌شود</span>
       </div>
-      <pre>https://roomkit.ir/mcp</pre>
+      <div class="token"><pre id="mcp-url" style="flex:1;margin:0">https://roomkit.ir/mcp</pre><button class="btn" id="copy-mcp">کپی نشانی</button></div>
       <div id="token-area"></div>
       <div class="status" id="token-status"></div>
     </div>
@@ -102,6 +104,17 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
   var state = { data: null, token: '', channelToken: null };
   var el = function(id){ return document.getElementById(id); };
   function esc(value){ return String(value == null ? '' : value).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function copyText(text, done){
+    var fallback = function(){
+      var box = document.createElement('textarea');
+      box.value = text; box.style.position = 'fixed'; box.style.opacity = '0';
+      document.body.appendChild(box); box.select(); document.execCommand('copy');
+      document.body.removeChild(box); done();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(fallback);
+    } else { fallback(); }
+  }
   function jwt(){
     var raw = localStorage.getItem(key);
     if (!raw) return null;
@@ -194,7 +207,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
         html += '<div class="channel"><div class="row spread"><h3>' + esc(c.name) + '</h3><span class="pill">' + c.members + ' عضو</span></div>' +
           '<div class="meta"><span class="pill">' + esc(roleLabel(c.teamRole)) + '</span>' + (c.pending ? '<span class="pill warn">' + c.pending + ' در انتظار تأیید</span>' : '<span class="pill ok">بدون صف</span>') + '</div>' +
           '<div class="muted">' + (c.lastMessageAt ? 'آخرین پیام تأییدشده: ' + esc(new Date(c.lastMessageAt).toLocaleString('fa-IR')) : 'هنوز پیام تأییدشده‌ای ندارد.') + '</div>' +
-          '<a class="btn primary small" style="text-align:center;margin-top:auto" href="' + apiBase + '/channels/' + c.id + '/panel">ورود به کانال و صف تأیید</a>' +
+          '<a class="btn primary small" style="text-align:center;margin-top:auto" href="' + base + '/channels/' + c.id + '/panel">ورود به کانال و صف تأیید</a>' +
           '<details class="invite"><summary>افزودن عضو با رایانامه</summary><div class="row"><input class="invite-email" placeholder="رایانامهٔ عضو"><button class="btn small invite-btn" data-channel="' + c.id + '">افزودن</button></div><div class="status invite-status"></div></details></div>';
       });
       html += '</div>';
@@ -245,6 +258,13 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
     } catch(e){ setStatus('create-status', e.message, true); }
   };
   el('refresh').onclick = load;
+  el('copy-mcp').onclick = function(){
+    var button = this;
+    copyText('https://roomkit.ir/mcp', function(){
+      button.textContent = 'کپی شد';
+      setTimeout(function(){ button.textContent = 'کپی نشانی'; }, 1800);
+    });
+  };
   renderAccount();
   load();
 })();

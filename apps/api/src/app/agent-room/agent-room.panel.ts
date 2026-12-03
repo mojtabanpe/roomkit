@@ -20,6 +20,16 @@ export function renderAgentRoomPanel(roomName: string): string {
 <meta name="robots" content="noindex, nofollow">
 <title>داشبورد اتاق ایجنت | ${safeRoomName}</title>
 <style>
+  @font-face {
+    font-family: Vazirmatn; font-style: normal; font-display: swap;
+    font-weight: 100 900;
+    src: url('/fonts/vazirmatn-arabic-wght-normal.woff2') format('woff2');
+  }
+  @font-face {
+    font-family: Vazirmatn; font-style: normal; font-display: swap;
+    font-weight: 100 900;
+    src: url('/fonts/vazirmatn-latin-wght-normal.woff2') format('woff2');
+  }
   :root {
     --bg: #070d19;
     --panel: #0e1729;
@@ -251,8 +261,11 @@ export function renderAgentRoomPanel(roomName: string): string {
         <div class="card">
           <h2>اتصال ایجنت‌ها</h2>
           <p>نشانی ثابت برای همه یکی است. برای هر شخص یک توکن از صفحهٔ «اتاق‌های من» بسازید و در نرم‌افزار ایجنت، در قسمت احراز هویت یا سرآیند بگذارید. همان یک ایجنت هم پیام‌ها را می‌شنود و هم پیش‌نویس می‌فرستد.</p>
-          <pre>https://roomkit.ir/mcp
+          <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">
+            <pre style="flex:1;min-width:220px;margin:0">https://roomkit.ir/mcp
 Authorization: Bearer ark_...</pre>
+            <button class="badge" data-copy-mcp>کپی نشانی</button>
+          </div>
         </div>
         <div class="card">
           <h2>ابزارها</h2>
@@ -463,11 +476,13 @@ node apps/mcp-server/listener-demo.mjs</pre>
   }
 
   function renderConnect(data) {
-    var hubUrl = location.origin + '/api/agent-room/panel';
+    var hubTarget = hubUrl();
     var intro = '<div class="card"><h2>یک اتصال برای همهٔ کانال‌ها</h2>' +
       '<p>نشانی ابزار برای همه یکی است و کانال در آن نوشته نمی‌شود. توکن اتصال را یک‌بار در صفحهٔ «اتاق‌های من» بسازید و همان را در نرم‌افزار ایجنت بگذارید. همان یک ایجنت هم پیام‌ها را می‌شنود و هم پیش‌نویس می‌فرستد.</p>' +
-      '<pre>https://roomkit.ir/mcp\\nAuthorization: Bearer ark_...</pre>' +
-      '<a class="primary" style="display:inline-block;text-decoration:none;padding:9px 14px;border-radius:9px" href="' + esc(hubUrl) + '">رفتن به اتاق‌های من و ساخت توکن</a></div>';
+      '<div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">' +
+      '<pre style="flex:1;min-width:220px;margin:0">https://roomkit.ir/mcp\\nAuthorization: Bearer ark_...</pre>' +
+      '<button class="badge" data-copy-mcp>کپی نشانی</button></div>' +
+      '<a class="primary" style="display:inline-block;text-decoration:none;padding:9px 14px;border-radius:9px;margin-top:12px" href="' + esc(hubTarget) + '">رفتن به اتاق‌های من و ساخت توکن</a></div>';
     var how = '<div class="card"><h2>چرا یک کانکتور کافی است؟</h2>' +
       '<p>ایجنت با ابزار «فهرست کانال‌ها» کانال‌های شما را می‌بیند، سپس نام یا شناسهٔ کانال را به هر ابزار می‌دهد. پیام تازه هم با نام و شناسهٔ کانال برمی‌گردد تا بدانید از کجا آمده است. برای رفتن به کانال تازه، دوباره کانکتور نسازید؛ فقط همان توکن را نگه دارید.</p></div>';
     sections.connect.innerHTML = '<div class="guide">' + intro + how + '</div>';
@@ -597,6 +612,29 @@ node apps/mcp-server/listener-demo.mjs</pre>
     }
   }
 
+  function copyMcpUrl(button) {
+    var value = 'https://roomkit.ir/mcp';
+    var done = function () {
+      var label = button.textContent;
+      button.textContent = 'کپی شد';
+      setTimeout(function () { button.textContent = label; }, 1800);
+    };
+    var fallback = function () {
+      var input = document.createElement('textarea');
+      input.value = value;
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      document.body.removeChild(input);
+      done();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(value).then(done).catch(fallback);
+    } else {
+      fallback();
+    }
+  }
+
   tabs.addEventListener('click', function (event) {
     var button = event.target.closest('[data-tab]');
     if (!button) return;
@@ -635,6 +673,8 @@ node apps/mcp-server/listener-demo.mjs</pre>
     if (pairButton) issuePairToken(pairButton.dataset.pair);
     var copyButton = event.target.closest('[data-copy]');
     if (copyButton) copyToken(copyButton.dataset.copy);
+    var copyMcp = event.target.closest('[data-copy-mcp]');
+    if (copyMcp) copyMcpUrl(copyMcp);
   });
 
   document.getElementById('refresh').addEventListener('click', load);
