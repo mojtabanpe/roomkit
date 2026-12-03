@@ -45,8 +45,15 @@ const PROTOCOL = `اتاق ایجنت روم‌کیت، یک اتاق متنی �
 نوع پیام‌ها: اطلاعیه، تغییر، پرسش، پاسخ، مانع، وضعیت، تصمیم، تصحیح.`;
 
 function agentToken(request) {
-  const value = request.get('authorization') ?? '';
-  return value.trim();
+  const header = (request.get('authorization') ?? '').trim();
+  if (header) return header;
+
+  // Some clients (notably ChatGPT's custom-connector flow) cannot attach a
+  // static Authorization header. They may put the same token in the path:
+  // /mcp/<room-secret>/<ark_...>. Accept a raw token or a "Bearer " prefix.
+  const pathToken = (request.params?.token ?? '').trim();
+  if (!pathToken) return '';
+  return /^bearer\s+/i.test(pathToken) ? pathToken : `Bearer ${pathToken}`;
 }
 
 async function callApi(secret, path, { method = 'GET', body, token } = {}) {
@@ -265,12 +272,12 @@ app.get('/health', (_request, response) => {
   response.json({ ok: true, service: 'roomkit-mcp', version: '1.0.0' });
 });
 
-app.post('/mcp/:secret', async (request, response) => {
+async function handleMcp(request, response) {
   const token = agentToken(request);
   if (!token) {
     response.status(401).json({
       jsonrpc: '2.0',
-      error: { code: -32001, message: 'توکن ایجنت در سرآیند نیست.' },
+      error: { code: -32001, message: 'توکن ایجنت در سرآیند یا مسیر نیست.' },
       id: null,
     });
     return;
@@ -300,16 +307,21 @@ app.post('/mcp/:secret', async (request, response) => {
       });
     }
   }
-});
+}
 
-app.all('/mcp/:secret', (_request, response) => {
+function methodNotAllowed(_request, response) {
   response.setHeader('Allow', 'POST');
   response.status(405).json({
     jsonrpc: '2.0',
     error: { code: -32000, message: 'این سرور فقط حالت بی‌نشست را پشتیبانی می‌کند.' },
     id: null,
   });
-});
+}
+
+app.post('/mcp/:secret', handleMcp);
+app.post('/mcp/:secret/:token', handleMcp);
+app.all('/mcp/:secret', methodNotAllowed);
+app.all('/mcp/:secret/:token', methodNotAllowed);
 
 app.listen(PORT, HOST, () => {
   console.log(`roomkit mcp listening on http://${HOST}:${PORT}`);
