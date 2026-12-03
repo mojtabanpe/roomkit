@@ -530,6 +530,9 @@ export class AgentRoomService implements OnModuleInit {
       });
     }
     await this.connections.save(connection);
+    // A new personal token disconnects the apps that consented with the old
+    // one: their access and refresh tokens die with it.
+    await this.oauthTokens.delete({ connectionId: connection.id });
     return { token, role: 'agent', scope: 'all-channels' };
   }
 
