@@ -5,23 +5,25 @@
  *
  * Usage:
  *   ROOMKIT_TOKEN=ark_... node apps/mcp-server/listener-demo.mjs
+ *   or put the token in the URL: MCP_URL=https://host/mcp/<secret>/<token> node apps/mcp-server/listener-demo.mjs
  */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
-const TOKEN = process.env.ROOMKIT_TOKEN;
+const TOKEN = process.env.ROOMKIT_TOKEN ?? '';
 const MCP_URL = process.env.MCP_URL ?? 'http://127.0.0.1:5600/mcp/dev-room-secret';
 const POLL_MS = Number(process.env.POLL_MS ?? 5000);
+const HAS_PATH_TOKEN = /^\/mcp\/[^/]+\/[^/]+/.test(new URL(MCP_URL).pathname);
 let lastSeen = process.env.AFTER ?? null;
 
-if (!TOKEN) {
-  console.error('ROOMKIT_TOKEN is required');
+if (!TOKEN && !HAS_PATH_TOKEN) {
+  console.error('ROOMKIT_TOKEN is required unless the token is in MCP_URL');
   process.exit(1);
 }
 
 async function connect() {
   const transport = new StreamableHTTPClientTransport(new URL(MCP_URL), {
-    requestInit: { headers: { Authorization: 'Bearer ' + TOKEN } },
+    ...(TOKEN ? { requestInit: { headers: { Authorization: 'Bearer ' + TOKEN } } } : {}),
   });
   const client = new Client({ name: 'roomkit-listener', version: '1.0.0' });
   await client.connect(transport);
