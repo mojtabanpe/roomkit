@@ -4,6 +4,7 @@ import { AddIndependentTenantAccounts1786700000000 } from './1786700000000-AddIn
 import { AddTenantWebhooksAndSessionCap1787200000000 } from './1787200000000-AddTenantWebhooksAndSessionCap';
 import { AddBillingAndPaidUntil1787900000000 } from './1787900000000-AddBillingAndPaidUntil';
 import { AddUserFirstRoomAt1788500000000 } from './1788500000000-AddUserFirstRoomAt';
+import { AddAgentRooms1789000000000 } from './1789000000000-AddAgentRooms';
 
 /**
  * Migrations are listed explicitly rather than found with a glob.
@@ -22,4 +23,5 @@ export const MIGRATIONS = [
   AddTenantWebhooksAndSessionCap1787200000000,
   AddBillingAndPaidUntil1787900000000,
   AddUserFirstRoomAt1788500000000,
+  AddAgentRooms1789000000000,
 ];

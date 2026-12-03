@@ -29,9 +29,17 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       # The web image is the edge and contains all three Angular bundles:
-      # web, dashboard and tenant. The api remains a separate runtime image.
+      # web, dashboard and tenant. The api and the stateless MCP adapter are
+      # separate runtime images; the adapter lives in apps/mcp-server but
+      # publishes as roomkit-mcp.
       matrix:
-        app: [api, web]
+        include:
+          - app: api
+            dockerfile: apps/api/Dockerfile
+          - app: web
+            dockerfile: apps/web/Dockerfile
+          - app: mcp
+            dockerfile: apps/mcp-server/Dockerfile
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,7 +64,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          file: apps/${{ matrix.app }}/Dockerfile
+          file: ${{ matrix.dockerfile }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -134,16 +142,17 @@ jobs:
             # Pin this deploy to the exact commit; .env keeps every other
             # setting. The image lines are rewritten in place so a rollback is
             # just editing SHA here and re-running.
-            sed -i -e "/^API_IMAGE=/d" -e "/^WEB_IMAGE=/d" .env
+            sed -i -e "/^API_IMAGE=/d" -e "/^WEB_IMAGE=/d" -e "/^MCP_IMAGE=/d" .env
             {
               echo "API_IMAGE=$REGISTRY/$REPO-api:$SHA"
               echo "WEB_IMAGE=$REGISTRY/$REPO-web:$SHA"
+              echo "MCP_IMAGE=$REGISTRY/$REPO-mcp:$SHA"
             } >> .env
 
             # Pull only our GHCR-hosted app images; Docker Hub images (postgres,
             # livekit, certbot) are already present on the VPS and Docker Hub
             # returns 403 from this host.
-            docker compose -f compose.prod.yaml pull api web
+            docker compose -f compose.prod.yaml pull api web mcp
             docker compose -f compose.prod.yaml up -d --remove-orphans
 
             # Monitoring stack (Prometheus + Grafana + exporters). Runs on its
@@ -197,21 +206,24 @@ jobs:
           ssh -i ~/.ssh/id_deploy -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
             'for i in $(seq 1 20); do
                healthy=true
+               # GET /mcp/probe reaches the adapter without a token and must
+               # answer 405; a 404/502 means nginx is not proxying it yet.
                for target in \
-                 "roomkit.ir /api/ api" \
-                 "roomkit.ir / public-web" \
-                 "dashboard.roomkit.ir / dashboard" \
-                 "tenant.roomkit.ir / tenant"; do
+                 "roomkit.ir /api/ 200 api" \
+                 "roomkit.ir / 200 public-web" \
+                 "roomkit.ir /mcp/probe 405 mcp" \
+                 "dashboard.roomkit.ir / 200 dashboard" \
+                 "tenant.roomkit.ir / 200 tenant"; do
                  set -- $target
                  code=$(curl -sk -o /dev/null -w "%{http_code}" -H "Host: $1" "https://localhost$2" || true)
-                 if [ "$code" != "200" ]; then
+                 if [ "$code" != "$3" ]; then
                    healthy=false
-                   echo "$3 is not ready yet (HTTP $code)"
+                   echo "$4 is not ready yet (HTTP $code, expected $3)"
                  fi
                done
-               [ "$healthy" = true ] && echo "api and all frontends are up" && exit 0
+               [ "$healthy" = true ] && echo "api, mcp and all frontends are up" && exit 0
                sleep 3
              done
              echo "production health check failed" >&2
-             docker compose -f /opt/roomkit/compose.prod.yaml logs --tail=50 api web >&2
+             docker compose -f /opt/roomkit/compose.prod.yaml logs --tail=50 api web mcp >&2
              exit 1'

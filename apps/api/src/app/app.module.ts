@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { AgentRoomModule } from './agent-room/agent-room.module';
 import { AuthModule } from './auth/auth.module';
 import { BillingModule } from './billing/billing.module';
 import { DatabaseModule } from './database/database.module';
@@ -21,6 +22,7 @@ import { UsageModule } from './usage/usage.module';
       envFilePath: ['.env', '.env.local'],
     }),
     DatabaseModule,
+    AgentRoomModule,
     AuthModule,
     BillingModule,
     LivekitModule,

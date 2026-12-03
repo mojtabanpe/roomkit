@@ -67,6 +67,21 @@ services:
       ZIBAL_SANDBOX: ${ZIBAL_SANDBOX:-false}
       ZIBAL_CALLBACK_URL: ${ZIBAL_CALLBACK_URL:-https://roomkit.ir/api/payments/callback}
       TENANT_PORTAL_URL: ${TENANT_PORTAL_URL:-https://tenant.roomkit.ir}
+      # Hidden agent room. Off unless AGENT_ROOM_ENABLED is literally "true";
+      # with no secret set, every route keeps answering 404. Treat the room
+      # secret as a password: it is the only thing guarding the path.
+      AGENT_ROOM_ENABLED: ${AGENT_ROOM_ENABLED:-false}
+      AGENT_ROOM_SECRET: ${AGENT_ROOM_SECRET:-}
+      AGENT_ROOM_ADMIN_SECRET: ${AGENT_ROOM_ADMIN_SECRET:-}
+      AGENT_ROOM_NAME: ${AGENT_ROOM_NAME:-اتاق ایجنت}
+      AGENT_ROOM_PUBLIC_URL: ${AGENT_ROOM_PUBLIC_URL:-https://roomkit.ir/api/agent-room}
+      AGENT_ROOM_TEAMS_WEBHOOK: ${AGENT_ROOM_TEAMS_WEBHOOK:-}
+      # Optional coordinator. Needs an OpenAI-compatible endpoint; unset means
+      # drafts are stored without routing suggestions.
+      AGENT_ROOM_COORDINATOR: ${AGENT_ROOM_COORDINATOR:-false}
+      AGENT_ROOM_LLM_API_KEY: ${AGENT_ROOM_LLM_API_KEY:-}
+      AGENT_ROOM_LLM_BASE_URL: ${AGENT_ROOM_LLM_BASE_URL:-}
+      AGENT_ROOM_LLM_MODEL: ${AGENT_ROOM_LLM_MODEL:-}
       # Prometheus /metrics on its own port (apps/api/src/app/metrics). Published
       # to 127.0.0.1 only for the host-network Prometheus; nginx proxies only 3000.
       METRICS_PORT: 9464
@@ -76,6 +91,32 @@ services:
       - '3000'
     ports:
       - '127.0.0.1:9464:9464'
+
+  # Stateless MCP adapter for the hidden agent room. Agents reach it through
+  # nginx at https://roomkit.ir/mcp/<room-secret> with their own ark_ bearer
+  # token; this container stores nothing. Not published on the host — only the
+  # web container's nginx talks to it.
+  mcp:
+    image: ${MCP_IMAGE}
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      NODE_ENV: production
+      MCP_PORT: 5600
+      ROOMKIT_API_URL: http://api:3000
+    expose:
+      - '5600'
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:5600/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   web:
     image: ${WEB_IMAGE}

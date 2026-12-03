@@ -1,0 +1,107 @@
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
+import { AgentRoom } from './agent-room.entity';
+import { AgentMember } from './agent-member.entity';
+
+export type AgentMessageType =
+  | 'announcement'
+  | 'change'
+  | 'question'
+  | 'answer'
+  | 'blocker'
+  | 'status'
+  | 'decision'
+  | 'correction';
+
+/**
+ * A message only exists in the room after a human approved it. Agents create
+ * `pending` rows; the approval endpoint flips them to `approved` or `rejected`.
+ * Nothing is ever hard-deleted: a correction is a new message that points at
+ * the old one.
+ */
+export type AgentMessageStatus = 'pending' | 'approved' | 'rejected';
+
+/** A part of the message that has its own audience, e.g. frontend vs qa. */
+export interface AgentMessageSection {
+  audience: string;
+  text: string;
+  memberIds?: string[];
+}
+
+@Entity('agent_messages')
+@Index('ix_agent_messages_room_status_created', ['roomId', 'status', 'createdAt'])
+export class AgentMessage {
+  @PrimaryGeneratedColumn('uuid')
+  id!: string;
+
+  @ManyToOne(() => AgentRoom, (room) => room.messages, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'roomId' })
+  room!: AgentRoom;
+
+  @Column({ type: 'uuid' })
+  roomId!: string;
+
+  @ManyToOne(() => AgentMember, (member) => member.messages, {
+    onDelete: 'SET NULL',
+    nullable: true,
+  })
+  @JoinColumn({ name: 'authorId' })
+  author!: AgentMember | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  authorId!: string | null;
+
+  /** Snapshot of the name, so history survives a member being removed. */
+  @Column({ type: 'varchar', length: 80 })
+  authorName!: string;
+
+  @Column({ type: 'varchar', length: 16 })
+  type!: AgentMessageType;
+
+  @Column({ type: 'varchar', length: 12, default: 'pending' })
+  status!: AgentMessageStatus;
+
+  @Column({ type: 'text' })
+  body!: string;
+
+  @Column({ type: 'varchar', length: 300, nullable: true })
+  summary!: string | null;
+
+  /** Member ids resolved from @mentions at draft time. */
+  @Column({ type: 'jsonb', default: () => "'[]'::jsonb" })
+  mentionIds!: string[];
+
+  /** Member ids that should receive this message. */
+  @Column({ type: 'jsonb', default: () => "'[]'::jsonb" })
+  recipients!: string[];
+
+  /** Optional per-audience sections; empty means "the whole body". */
+  @Column({ type: 'jsonb', default: () => "'[]'::jsonb" })
+  sections!: AgentMessageSection[];
+
+  @Column({ type: 'uuid', nullable: true })
+  approvedByUserId!: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  approvedAt!: Date | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  publishedAt!: Date | null;
+
+  /** Set on a correction; points at the message being corrected. */
+  @Column({ type: 'uuid', nullable: true })
+  correctsMessageId!: string | null;
+
+  @Column({ type: 'varchar', length: 300, nullable: true })
+  rejectionReason!: string | null;
+
+  @CreateDateColumn({ type: 'timestamptz' })
+  createdAt!: Date;
+}
