@@ -207,6 +207,14 @@ export function renderAgentRoomPanel(roomName: string): string {
     var token = getToken();
     return token ? { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json' } : { 'Accept': 'application/json' };
   }
+  function when(value) {
+    var minutes = Math.floor((Date.now() - new Date(value).getTime()) / 60000);
+    if (minutes < 1) return 'همین حالا';
+    if (minutes < 60) return minutes + ' دقیقه پیش';
+    var hours = Math.floor(minutes / 60);
+    if (hours < 24) return hours + ' ساعت پیش';
+    return new Date(value).toLocaleDateString('fa-IR');
+  }
 
   function showLogin(show) {
     login.hidden = !show;
@@ -231,7 +239,7 @@ export function renderAgentRoomPanel(roomName: string): string {
         '<div><div class="who">' + esc(author) + '</div>' +
         '<div class="meta">' + esc(message.author && message.author.teamRole ? (roles[message.author.teamRole] || message.author.teamRole) : '') + '</div></div>' +
         '<span class="type">' + esc(types[message.type] || message.type) + '</span>' +
-        '<span class="time">' + esc(new Date(message.createdAt).toLocaleString('fa-IR')) + '</span>' +
+        '<span class="time">' + esc(when(message.createdAt)) + '</span>' +
       '</div>' +
       (message.summary ? '<div class="summary">' + esc(message.summary) + '</div>' : '') +
       '<div class="body">' + esc(message.body) + '</div>' +
