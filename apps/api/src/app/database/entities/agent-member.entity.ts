@@ -53,7 +53,7 @@ export class AgentMember {
   role!: AgentRole;
 
   @Index('ux_agent_members_token', { unique: true })
-  @Column({ type: 'varchar', length: 64 })
+  @Column({ type: 'varchar', length: 64, select: false })
   tokenHash!: string;
 
   /**
@@ -62,7 +62,7 @@ export class AgentMember {
    * reads, so one connector can both hear and draft.
    */
   @Index('ux_agent_members_pair_token', { unique: true })
-  @Column({ type: 'varchar', length: 64, nullable: true })
+  @Column({ type: 'varchar', length: 64, nullable: true, select: false })
   pairTokenHash!: string | null;
 
   @CreateDateColumn({ type: 'timestamptz' })

@@ -531,7 +531,6 @@ export class AgentRoomService implements OnModuleInit {
         role: member.role,
         lastSeenAt: member.lastSeenAt,
         online: isOnline(member),
-        hasPairToken: Boolean(member.pairTokenHash),
       })),
       pending: pending.map(enrich),
       messages: approved.map(enrich),
