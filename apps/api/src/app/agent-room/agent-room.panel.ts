@@ -54,10 +54,11 @@ export function renderAgentRoomPanel(roomName: string): string {
   h1 { font-size: 20px; margin: 0; }
   .sub { color: var(--muted); font-size: 13px; margin-top: 3px; }
   .badge {
-    margin-inline-start: auto; font-size: 12px; color: #bcd0ff;
+    font-size: 12px; color: #bcd0ff;
     background: rgba(59,116,255,.12); border: 1px solid rgba(59,116,255,.35);
     padding: 6px 12px; border-radius: 999px;
   }
+  .header-actions { margin-inline-start: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .bar {
     margin-top: 20px; display: flex; align-items: center; gap: 12px;
     background: var(--panel); border: 1px solid var(--line);
@@ -209,7 +210,11 @@ export function renderAgentRoomPanel(roomName: string): string {
       <h1>داشبورد اتاق ایجنت</h1>
       <div class="sub">${safeRoomName} — پنل مدیریت پنهان</div>
     </div>
-    <button class="badge" id="members-chip" hidden>اعضا: ۰</button>
+    <div class="header-actions">
+      <button class="badge" id="hub-link">اتاق‌های من</button>
+      <button class="badge" id="account-chip">ورود</button>
+      <button class="badge" id="members-chip" hidden>اعضا: ۰</button>
+    </div>
   </header>
 
   <div class="bar">
@@ -220,11 +225,11 @@ export function renderAgentRoomPanel(roomName: string): string {
 
   <div class="login" id="login" hidden>
     <h2>ورود لازم است</h2>
-    <p>این صفحه فقط برای اعضای اتاق است. اگر در روم‌کیت وارد شده‌اید، دوباره وارد شوید. در غیر این صورت نشانی ورود را باز کنید و سپس به این نشانی برگردید.</p>
-    <input id="token" type="password" placeholder="توکن نشست روم‌کیت" autocomplete="off">
+    <p>این صفحه فقط برای اعضای اتاق است. با رایانامه و گذرواژهٔ روم‌کیت وارد شوید و از «اتاق‌های من» همین کانال را باز کنید.</p>
+    <input id="token" type="password" placeholder="یا توکن نشست روم‌کیت را اینجا بگذارید" autocomplete="off">
     <div class="row">
       <button class="primary" id="save-token">ذخیره و بارگذاری</button>
-      <button id="go-login">رفتن به ورود</button>
+      <button id="go-login">ورود با رایانامه و گذرواژه</button>
     </div>
   </div>
 
@@ -293,6 +298,8 @@ node apps/mcp-server/listener-demo.mjs</pre>
   var statusEl = document.getElementById('status');
   var dot = document.getElementById('dot');
   var membersChip = document.getElementById('members-chip');
+  var accountChip = document.getElementById('account-chip');
+  var hubLink = document.getElementById('hub-link');
   var tabs = document.getElementById('tabs');
   var sections = {
     pending: document.getElementById('tab-pending'),
@@ -351,6 +358,26 @@ node apps/mcp-server/listener-demo.mjs</pre>
   function showLogin(show) {
     login.hidden = !show;
     main.hidden = show;
+  }
+  function tokenEmail() {
+    var token = getToken();
+    if (!token) return '';
+    try {
+      var part = token.split('.')[1] || '';
+      part = part.replace(/-/g, '+').replace(/_/g, '/');
+      var payload = JSON.parse(atob(part));
+      return payload.email || payload.username || '';
+    } catch (e) { return ''; }
+  }
+  function hubUrl() {
+    var path = location.pathname || '';
+    if (path.indexOf('/api/agent-room/') === 0) return '/api/agent-room/panel';
+    return '/agent-room/panel';
+  }
+  function renderAccountChip() {
+    var email = tokenEmail();
+    accountChip.textContent = email ? 'خروج — ' + email : 'ورود';
+    accountChip.title = email ? 'خروج از حساب' : 'ورود به حساب';
   }
   function typeLabel(type) { return types[type] || type; }
   function teamLabel(role) { return roles[role] || role; }
@@ -474,6 +501,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
     if (!getToken()) {
       setStatus('نشست روم‌کیت پیدا نشد.', 'err');
       showLogin(true);
+      renderAccountChip();
       return;
     }
     setStatus('در حال خواندن داشبورد…', '');
@@ -486,6 +514,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
       .then(function (data) {
         state.data = data;
         showLogin(false);
+        renderAccountChip();
         setStatus('متصل — داده‌ها زنده‌اند', 'ok');
         render();
       })
@@ -578,6 +607,20 @@ node apps/mcp-server/listener-demo.mjs</pre>
     state.tab = 'members';
     render();
   });
+  accountChip.addEventListener('click', function () {
+    if (!getToken()) {
+      location.href = hubUrl();
+      return;
+    }
+    localStorage.removeItem(tokenKey);
+    state.data = null;
+    showLogin(true);
+    renderAccountChip();
+    setStatus('از حساب خارج شدید.', '');
+  });
+  hubLink.addEventListener('click', function () {
+    location.href = hubUrl();
+  });
 
   main.addEventListener('click', function (event) {
     var approve = event.target.closest('[data-approve]');
@@ -602,7 +645,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
     load();
   });
   document.getElementById('go-login').addEventListener('click', function () {
-    location.href = '/login';
+    location.href = hubUrl();
   });
 
   showLogin(!getToken());
