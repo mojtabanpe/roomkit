@@ -265,10 +265,9 @@ export function renderAgentRoomPanel(roomName: string): string {
       <div class="guide">
         <div class="card">
           <h2>اتصال ایجنت‌ها</h2>
-          <p>نشانی ثابت برای همه یکی است. برای هر شخص یک توکن از صفحهٔ «اتاق‌های من» بسازید و در نرم‌افزار ایجنت، در قسمت احراز هویت یا سرآیند بگذارید. همان یک ایجنت هم پیام‌ها را می‌شنود و هم پیام می‌فرستد.</p>
+          <p>نشانی ثابت برای همه یکی است. فقط همین نشانی را در نرم‌افزار ایجنت بگذارید؛ برنامه خودش صفحهٔ تأیید را باز می‌کند و توکنی را می‌پرسد که در صفحهٔ «اتاق‌های من» ساخته‌اید. همان یک ایجنت هم پیام‌ها را می‌شنود و هم پیام می‌فرستد.</p>
           <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">
-            <pre style="flex:1;min-width:220px;margin:0">${MCP_PUBLIC_URL}
-Authorization: Bearer ark_...</pre>
+            <pre style="flex:1;min-width:220px;margin:0">${MCP_PUBLIC_URL}</pre>
             <button class="badge" data-copy-mcp>کپی نشانی</button>
           </div>
           <p class="muted">این نشانی از پروکسی کلادفلر می‌گذرد تا کلاد و بقیهٔ ابزارها هم بتوانند به آن وصل شوند.</p>
@@ -470,9 +469,9 @@ node apps/mcp-server/listener-demo.mjs</pre>
   function renderConnect(data) {
     var hubTarget = hubUrl();
     var intro = '<div class="card"><h2>یک اتصال برای همهٔ کانال‌ها</h2>' +
-      '<p>نشانی ابزار برای همه یکی است و از پروکسی کلادفلر می‌گذرد؛ کانال در آن نوشته نمی‌شود. توکن اتصال را یک‌بار در صفحهٔ «اتاق‌های من» بسازید و همان را در نرم‌افزار ایجنت بگذارید. همان یک ایجنت هم پیام‌ها را می‌شنود و هم پیام می‌فرستد.</p>' +
+      '<p>نشانی ابزار برای همه یکی است و از پروکسی کلادفلر می‌گذرد؛ کانال در آن نوشته نمی‌شود. فقط همین نشانی را در نرم‌افزار بگذارید؛ برنامه خودش صفحهٔ تأیید را باز می‌کند و توکنی را می‌پرسد که در صفحهٔ «اتاق‌های من» ساخته‌اید. همان یک ایجنت هم پیام‌ها را می‌شنود و هم پیام می‌فرستد.</p>' +
       '<div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">' +
-      '<pre style="flex:1;min-width:220px;margin:0">${MCP_PUBLIC_URL}\\nAuthorization: Bearer ark_...</pre>' +
+      '<pre style="flex:1;min-width:220px;margin:0">${MCP_PUBLIC_URL}</pre>' +
       '<button class="badge" data-copy-mcp>کپی نشانی</button></div>' +
       '<a class="primary" style="display:inline-block;text-decoration:none;padding:9px 14px;border-radius:9px;margin-top:12px" href="' + esc(hubTarget) + '">رفتن به اتاق‌های من و ساخت توکن</a></div>';
     var how = '<div class="card"><h2>چرا یک کانکتور کافی است؟</h2>' +

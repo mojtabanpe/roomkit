@@ -69,7 +69,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
   <div id="app" class="hidden">
     <div class="card">
       <div class="row spread">
-        <div><h2>اتصال ایجنت</h2><div class="muted">یک توکن برای همهٔ کانال‌ها. نشانی ابزار همیشه یکی است و هیچ کانالی در آن نوشته نمی‌شود.</div></div>
+        <div><h2>اتصال ایجنت</h2><div class="muted">یک توکن برای همهٔ کانال‌ها. نشانی ابزار همیشه یکی است و هیچ کانالی در آن نوشته نمی‌شود؛ برنامه هنگام وصل‌شدن خودش توکن را می‌پرسد.</div></div>
         <span class="pill" id="connection-state">اتصال بررسی می‌شود</span>
       </div>
       <div class="token"><pre id="mcp-url" style="flex:1;margin:0">${MCP_PUBLIC_URL}</pre><button class="btn" id="copy-mcp">کپی نشانی</button></div>
@@ -178,7 +178,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
     var badge = el('connection-state');
     if (state.token) {
       badge.textContent = 'توکن تازه ساخته شد'; badge.className = 'pill ok';
-      area.innerHTML = '<div class="token"><input id="new-token" readonly value="' + esc(state.token) + '"><button class="btn primary" id="copy-token">کپی توکن</button></div><div class="muted" style="margin-top:6px">این توکن فقط یک بار نشان داده می‌شود. در نرم‌افزار ایجنت، در قسمت احراز هویت سرآیند Bearer را با این مقدار بگذارید.</div>';
+      area.innerHTML = '<div class="token"><input id="new-token" readonly value="' + esc(state.token) + '"><button class="btn primary" id="copy-token">کپی توکن</button></div><div class="muted" style="margin-top:6px">این توکن فقط یک بار نشان داده می‌شود. آن را در صفحهٔ تأیید برنامه (کلاد، جی‌پی‌تی یا هر ابزار دیگر) بگذارید؛ نیازی نیست جایی در نشانی نوشته شود.</div>';
       el('copy-token').onclick = function(){ navigator.clipboard.writeText(state.token).then(function(){ setStatus('token-status','توکن کپی شد.'); }); };
       return;
     }
