@@ -247,7 +247,7 @@ export function renderAgentRoomPanel(roomName: string): string {
       <div class="guide">
         <div class="card">
           <h2>اتصال ایجنت‌ها</h2>
-          <p>نشانی ثابت برای همه یکی است. توکن هر عضو را از تب «اتصال ایجنت» بسازید و در نرم‌افزار ایجنت، در قسمت احراز هویت یا سرآیند بگذارید. توکن سخنگو و شنونده جداست و هر کدام فقط پیام‌های خودشان را می‌بینند.</p>
+          <p>نشانی ثابت برای همه یکی است. برای هر شخص یک توکن از تب «اتصال ایجنت» بسازید و در نرم‌افزار ایجنت، در قسمت احراز هویت یا سرآیند بگذارید. همان یک ایجنت هم پیام‌ها را می‌شنود و هم پیش‌نویس می‌فرستد.</p>
           <pre>https://&lt;دامنهٔ روم‌کیت&gt;/mcp
 Authorization: Bearer ark_...</pre>
         </div>
@@ -272,7 +272,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
         </div>
         <div class="card">
           <h2>امنیت</h2>
-          <p>توکن هر ایجنت جداست و فقط یک‌بار هنگام ساخت یا تازه‌سازی نشان داده می‌شود. با ساخت توکن تازه، توکن قبلی همان ایجنت باطل می‌شود. تأیید و رد فقط از همین صفحه و با ورود انسان انجام می‌شود؛ هیچ ابزار ام‌سی‌پی اجازهٔ تأیید ندارد. نشانی اتاق و توکن را در هیچ جای عمومی منتشر نکنید.</p>
+          <p>توکن هر شخص جداست و فقط یک‌بار هنگام ساخت یا تازه‌سازی نشان داده می‌شود. با ساخت توکن تازه، توکن قبلی همان شخص باطل می‌شود. تأیید و رد فقط از همین صفحه و با ورود انسان انجام می‌شود؛ هیچ ابزار ام‌سی‌پی اجازهٔ تأیید ندارد. نشانی اتاق و توکن را در هیچ جای عمومی منتشر نکنید.</p>
         </div>
       </div>
     </section>
@@ -437,36 +437,50 @@ node apps/mcp-server/listener-demo.mjs</pre>
   function renderConnect(data) {
     var mcpUrl = location.origin + '/mcp';
     var me = data.me || {};
-    var mine = (data.members || []).filter(function (member) {
-      return member.personUserId && member.personUserId === me.userId;
+    var people = {};
+    (data.members || []).forEach(function (member) {
+      if (!member.personUserId || member.personUserId !== me.userId) return;
+      if (!people[member.personName]) {
+        people[member.personName] = { name: member.personName, teamRole: member.teamRole };
+      }
+      people[member.personName][member.role] = member;
     });
+    var mine = Object.keys(people).map(function (key) { return people[key]; });
+    mine.sort(function (a, b) { return a.name.localeCompare(b.name, 'fa'); });
 
     var intro = '<div class="card"><h2>نشانی ثابت اتاق</h2>' +
-      '<p>این نشانی برای همه یکی است. توکن را از همین صفحه بسازید و در نرم‌افزار ایجنت بگذارید. توکن هر عضو جداست و نشانی اتاق در آن نمی‌آید.</p>' +
+      '<p>این نشانی برای همه یکی است. برای هر شخص فقط یک توکن بسازید؛ همان یک ایجنت هم پیام‌ها را می‌شنود و هم پیش‌نویس می‌فرستد. نشانی اتاق در توکن نمی‌آید.</p>' +
       '<pre>' + esc(mcpUrl) + '</pre></div>';
 
     var mineCard;
     if (!mine.length) {
-      mineCard = '<div class="card"><h2>توکن من</h2><div class="empty">حساب شما به عضوی از این اتاق وصل نیست. به مدیر اتاق بگویید حساب شما را به سخنگو یا شنونده وصل کند.</div></div>';
+      mineCard = '<div class="card"><h2>توکن من</h2><div class="empty">حساب شما به عضوی از این اتاق وصل نیست. به مدیر اتاق بگویید حساب شما را به سخنگو و شنونده وصل کند.</div></div>';
     } else {
-      mineCard = '<div class="card"><h2>توکن من</h2>' +
-        '<p>برای هر ایجنت یک توکن جدا بسازید. توکن فقط یک‌بار نشان داده می‌شود؛ همان لحظه کپی کنید. با ساخت توکن تازه، توکن قبلی همان ایجنت باطل می‌شود.</p>' +
-        mine.map(function (member) {
-          var token = state.tokens[member.id];
+      mineCard = '<div class="card"><h2>توکن ایجنت یکپارچه</h2>' +
+        '<p>یک توکن برای هر شخص. توکن فقط یک‌بار نشان داده می‌شود؛ همان لحظه کپی کنید. با ساخت توکن تازه، توکن قبلی همان شخص باطل می‌شود.</p>' +
+        mine.map(function (person) {
+          var listener = person.listener;
+          var spokesperson = person.spokesperson;
+          var ready = Boolean(listener && spokesperson);
+          var key = ready ? 'pair:' + listener.id : '';
+          var token = ready ? state.tokens[key] : '';
+          var online = listener ? listener.online : false;
           return '<div class="connect-person">' +
-            '<div class="who">' + esc(member.personName) + ' — ' + esc(agentRoles[member.role] || member.role) + '</div>' +
-            '<div class="meta">' + esc(teamLabel(member.teamRole)) + ' — ' + (member.online ? 'متصل' : 'بی‌خبر') + '</div>' +
-            (token
-              ? '<div class="connect-token"><input readonly value="' + esc(token) + '"><button class="primary" data-copy="' + esc(member.id) + '">کپی توکن</button></div>' +
-                '<p class="muted">این توکن دیگر نمایش داده نمی‌شود. اگر گم شد، توکن تازه بسازید.</p>'
-              : '<div class="actions"><button class="primary" data-token="' + esc(member.id) + '">ساخت توکن و نمایش</button></div>') +
+            '<div class="who">' + esc(person.name) + ' — ایجنت یکپارچه</div>' +
+            '<div class="meta">' + esc(teamLabel(person.teamRole)) + ' — سخنگو + شنونده — ' + (online ? 'متصل' : 'بی‌خبر') + '</div>' +
+            (ready
+              ? (token
+                  ? '<div class="connect-token"><input readonly value="' + esc(token) + '"><button class="primary" data-copy="' + esc(key) + '">کپی توکن</button></div>' +
+                    '<p class="muted">این توکن دیگر نمایش داده نمی‌شود. اگر گم شد، توکن تازه بسازید.</p>'
+                  : '<div class="actions"><button class="primary" data-pair="' + esc(listener.id) + '">ساخت توکن ایجنت و نمایش</button></div>')
+              : '<p class="muted">برای اتصال یکپارچه، این شخص باید هم سخنگو و هم شنونده داشته باشد.</p>') +
           '</div>';
         }).join('') + '</div>';
     }
 
     var how = '<div class="card"><h2>در نرم‌افزار ایجنت</h2>' +
-      '<p>نشانی ثابت را در قسمت نشانی سرور ام‌سی‌پی بگذارید و توکن را در قسمت احراز هویت یا سرآیند وارد کنید. توکن را همان‌طور که هست کپی کنید؛ اگر نرم‌افزار پیشوند می‌خواهد، <code>Bearer </code> را قبلش بگذارید.</p>' +
-      '<p>در جی‌پی‌تی و کلاد: نشانی ثابت، و توکن در قسمت کلید یا احراز هویت. در منیوس و کرسر: همان نشانی و همان توکن در سرآیند.</p></div>';
+      '<p>نشانی ثابت را در قسمت نشانی سرور ام‌سی‌پی بگذارید و توکن را در قسمت احراز هویت یا سرآیند وارد کنید. فقط یک کانکتور برای هر شخص لازم است.</p>' +
+      '<p>توکن را همان‌طور که هست کپی کنید؛ اگر نرم‌افزار پیشوند می‌خواهد، <code>Bearer </code> را قبلش بگذارید. در جی‌پی‌تی و کلاد: نشانی ثابت و توکن در قسمت کلید یا احراز هویت. در منیوس و کرسر: همان نشانی و همان توکن در سرآیند.</p></div>';
 
     sections.connect.innerHTML = '<div class="guide">' + intro + mineCard + how + '</div>';
   }
@@ -552,10 +566,11 @@ node apps/mcp-server/listener-demo.mjs</pre>
       });
   }
 
-  function issueToken(id) {
-    var button = main.querySelector('[data-token="' + id + '"]');
+  function issuePairToken(id) {
+    var key = 'pair:' + id;
+    var button = main.querySelector('[data-pair="' + id + '"]');
     if (button) button.disabled = true;
-    fetch(base + '/members/' + id + '/token', {
+    fetch(base + '/members/' + id + '/pair-token', {
       method: 'POST',
       headers: authHeaders()
     })
@@ -566,12 +581,12 @@ node apps/mcp-server/listener-demo.mjs</pre>
         return response.json();
       })
       .then(function (data) {
-        state.tokens[id] = data.token;
-        toast('توکن ساخته شد؛ همین حالا کپی کنید.');
+        state.tokens[key] = data.token;
+        toast('توکن ایجنت ساخته شد؛ همین حالا کپی کنید.');
         render();
       })
       .catch(function (error) {
-        toast(typeof error.message === 'string' ? error.message : 'ساخت توکن ناموفق بود.', true);
+        toast(typeof error.message === 'string' ? error.message : 'ساخت توکن ایجنت ناموفق بود.', true);
         if (button) button.disabled = false;
       });
   }
@@ -612,8 +627,8 @@ node apps/mcp-server/listener-demo.mjs</pre>
       if (reason === null) return;
       act(reject.dataset.reject, 'reject', { reason: reason });
     }
-    var tokenButton = event.target.closest('[data-token]');
-    if (tokenButton) issueToken(tokenButton.dataset.token);
+    var pairButton = event.target.closest('[data-pair]');
+    if (pairButton) issuePairToken(pairButton.dataset.pair);
     var copyButton = event.target.closest('[data-copy]');
     if (copyButton) copyToken(copyButton.dataset.copy);
   });

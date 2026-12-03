@@ -30,6 +30,17 @@ export interface AgentStreamEvent {
   data: AgentMessage;
 }
 
+/**
+ * What a bearer token resolves to. A normal member token resolves to that
+ * member only. A unified pair token resolves to the person's spokesperson for
+ * writes and their listener for reads.
+ */
+export interface AgentTokenView {
+  member: AgentMember;
+  listener: AgentMember | null;
+  pair: boolean;
+}
+
 export interface CreateMemberInput {
   personName: string;
   teamRole: string;
@@ -131,19 +142,25 @@ export class AgentRoomService implements OnModuleInit {
     return room;
   }
 
-  async roomInfo(room: AgentRoom, member: AgentMember) {
+  async roomInfo(
+    room: AgentRoom,
+    member: AgentMember,
+    listener: AgentMember | null = null,
+  ) {
     const members = await this.members.find({
       where: { roomId: room.id },
       order: { personName: 'ASC', role: 'ASC' },
     });
 
+    const pair = Boolean(listener);
     return {
       room: { id: room.id, name: room.name },
       me: {
         id: member.id,
         personName: member.personName,
         teamRole: member.teamRole,
-        role: member.role,
+        role: pair ? 'agent' : member.role,
+        ...(pair ? { roles: ['spokesperson', 'listener'] } : {}),
       },
       members: members.map((m) => ({
         id: m.id,
@@ -176,21 +193,41 @@ export class AgentRoomService implements OnModuleInit {
     };
   }
 
-  async findMemberByToken(
+  async findAgentByToken(
     roomId: string,
     token: string,
-  ): Promise<AgentMember | null> {
-    const member = await this.members.findOne({
-      where: { roomId, tokenHash: this.hashToken(token) },
+  ): Promise<AgentTokenView | null> {
+    const hash = this.hashToken(token);
+
+    const direct = await this.members.findOne({
+      where: { roomId, tokenHash: hash },
     });
-    if (!member) return null;
+    if (direct) {
+      this.touch(direct);
+      return {
+        member: direct,
+        listener: direct.role === 'listener' ? direct : null,
+        pair: false,
+      };
+    }
 
-    // Best-effort presence; a failed update must not reject a valid token.
-    void this.members
-      .update({ id: member.id }, { lastSeenAt: new Date() })
-      .catch(() => undefined);
+    const listener = await this.members.findOne({
+      where: { roomId, pairTokenHash: hash },
+    });
+    if (!listener || listener.role !== 'listener') return null;
 
-    return member;
+    const spokesperson = await this.members.findOne({
+      where: {
+        roomId,
+        personName: listener.personName,
+        role: 'spokesperson',
+      },
+    });
+    if (!spokesperson) return null;
+
+    this.touch(listener);
+    this.touch(spokesperson);
+    return { member: spokesperson, listener, pair: true };
   }
 
   /**
@@ -222,6 +259,52 @@ export class AgentRoomService implements OnModuleInit {
     };
   }
 
+  /**
+   * Issues one unified token for a whole person: it writes as the spokesperson
+   * and reads as the listener, so the person needs a single agent connector.
+   */
+  async rotatePairToken(room: AgentRoom, listenerId: string, userId: string) {
+    const listener = await this.members.findOne({
+      where: { id: listenerId, roomId: room.id },
+    });
+    if (!listener) {
+      throw new NotFoundException('عضو پیدا نشد.');
+    }
+    if (listener.role !== 'listener') {
+      throw new BadRequestException('توکن یکپارچه فقط برای شنونده ساخته می‌شود.');
+    }
+    if (listener.personUserId !== userId) {
+      throw new ForbiddenException('این عضو به حساب شما وصل نیست.');
+    }
+
+    const spokesperson = await this.members.findOne({
+      where: {
+        roomId: room.id,
+        personName: listener.personName,
+        role: 'spokesperson',
+      },
+    });
+    if (!spokesperson || spokesperson.personUserId !== userId) {
+      throw new BadRequestException(
+        'برای این شخص سخنگوی وصل‌شده ساخته نشده است.',
+      );
+    }
+
+    const token = `ark_${randomBytes(24).toString('base64url')}`;
+    listener.pairTokenHash = this.hashToken(token);
+    listener.lastSeenAt = null;
+    await this.members.save(listener);
+
+    return {
+      id: listener.id,
+      personName: listener.personName,
+      teamRole: listener.teamRole,
+      role: 'agent',
+      roles: ['spokesperson', 'listener'],
+      token,
+    };
+  }
+
   async listMembers(room: AgentRoom) {
     const members = await this.members.find({
       where: { roomId: room.id },
@@ -241,6 +324,11 @@ export class AgentRoomService implements OnModuleInit {
     author: AgentMember,
     input: CreateDraftInput,
   ): Promise<{ message: AgentMessage; coordinator: CoordinatorSuggestion | null }> {
+    if (author.role !== 'spokesperson') {
+      throw new ForbiddenException(
+        'توکن شنونده فقط برای خواندن است؛ برای ارسال از توکن یکپارچهٔ همان شخص استفاده کنید.',
+      );
+    }
     const members = await this.members.find({ where: { roomId: room.id } });
     const mentionIds = this.resolveMentions(input.body, members, author);
     // An explicit mention that resolves to nobody (for example a self-mention)
@@ -291,17 +379,29 @@ export class AgentRoomService implements OnModuleInit {
   async listApproved(
     room: AgentRoom,
     member: AgentMember,
+    listener: AgentMember | null = null,
     after?: string,
     limit = 50,
   ): Promise<AgentMessage[]> {
     const take = Math.min(Math.max(limit, 1), 200);
+    const viewerIds = listener ? [member.id, listener.id] : [member.id];
+    const params: Record<string, unknown> = {
+      roomId: room.id,
+      status: 'approved',
+      ids: viewerIds,
+    };
+    const recipientChecks = viewerIds.map((id, index) => {
+      params[`viewer${index}`] = id;
+      return `message.recipients @> jsonb_build_array(CAST(:viewer${index} AS text))`;
+    });
+
     const query = this.messages
       .createQueryBuilder('message')
       .where('message.roomId = :roomId', { roomId: room.id })
       .andWhere('message.status = :status', { status: 'approved' })
       .andWhere(
-        '(message."authorId" = :memberId OR message.recipients @> jsonb_build_array(:memberId))',
-        { memberId: member.id },
+        `(message."authorId" IN (:...ids) OR ${recipientChecks.join(' OR ')})`,
+        params,
       )
       .orderBy('message.createdAt', 'ASC')
       .take(take);
@@ -323,16 +423,18 @@ export class AgentRoomService implements OnModuleInit {
   async getMessage(
     room: AgentRoom,
     member: AgentMember,
+    listener: AgentMember | null,
     id: string,
   ): Promise<AgentMessage> {
     const message = await this.loadMessage(room, id);
+    const viewerIds = listener ? [member.id, listener.id] : [member.id];
 
     // A pending draft belongs to its author. An approved message is visible
     // only to its recipients and its author.
     const visible =
       message.status === 'approved'
-        ? this.canSee(message, member)
-        : message.authorId === member.id;
+        ? this.canSeeAny(message, viewerIds)
+        : Boolean(message.authorId && viewerIds.includes(message.authorId));
     if (!visible) {
       throw new NotFoundException();
     }
@@ -429,6 +531,7 @@ export class AgentRoomService implements OnModuleInit {
         role: member.role,
         lastSeenAt: member.lastSeenAt,
         online: isOnline(member),
+        hasPairToken: Boolean(member.pairTokenHash),
       })),
       pending: pending.map(enrich),
       messages: approved.map(enrich),
@@ -496,22 +599,28 @@ export class AgentRoomService implements OnModuleInit {
     return message;
   }
 
-  stream(roomId: string, member: AgentMember): Observable<AgentStreamEvent> {
+  stream(
+    roomId: string,
+    member: AgentMember,
+    listener: AgentMember | null = null,
+  ): Observable<AgentStreamEvent> {
     let subject = this.streams.get(roomId);
     if (!subject) {
       subject = new Subject<AgentMessage>();
       this.streams.set(roomId, subject);
     }
+    const viewerIds = listener ? [member.id, listener.id] : [member.id];
     return subject.asObservable().pipe(
-      filter((message) => this.canSee(message, member)),
+      filter((message) => this.canSeeAny(message, viewerIds)),
       map((data) => ({ data })),
     );
   }
 
   /** An approved message is for its author and its resolved recipients only. */
-  private canSee(message: AgentMessage, member: AgentMember): boolean {
-    return (
-      message.authorId === member.id || message.recipients.includes(member.id)
+  private canSeeAny(message: AgentMessage, memberIds: string[]): boolean {
+    return memberIds.some(
+      (id) =>
+        message.authorId === id || message.recipients.includes(id),
     );
   }
 
@@ -587,6 +696,13 @@ export class AgentRoomService implements OnModuleInit {
 
   private hashToken(token: string): string {
     return createHash('sha256').update(token).digest('hex');
+  }
+
+  /** Best-effort presence; a failed update must not reject a valid token. */
+  private touch(member: AgentMember): void {
+    void this.members
+      .update({ id: member.id }, { lastSeenAt: new Date() })
+      .catch(() => undefined);
   }
 
   private async notifyApproval(
