@@ -125,8 +125,22 @@ export class AgentRoomController {
   /** Full hidden dashboard: queue, history, members, and live counters. */
   @Get('dashboard')
   @UseGuards(RoomSecretGuard, JwtAuthGuard)
-  dashboard(@Req() request: AgentRoomRequest) {
-    return this.service.dashboard(request.agentRoom!);
+  dashboard(@Req() request: AgentRoomRequest & RequestWithUser) {
+    return this.service.dashboard(request.agentRoom!, request.user!.id);
+  }
+
+  /** Self-service connection token for one of the logged-in user's agents. */
+  @Post('members/:id/token')
+  @UseGuards(RoomSecretGuard, JwtAuthGuard)
+  rotateToken(
+    @Req() request: AgentRoomRequest & RequestWithUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.service.rotateToken(
+      request.agentRoom!,
+      id,
+      request.user!.id,
+    );
   }
 
   @Post('drafts/:id/approve')
