@@ -87,6 +87,29 @@
 .menu nav a:hover {
   background: var(--surface-container-low);
 }
+.menu nav .menu-user {
+  font-weight: 700;
+  color: var(--primary);
+}
+.menu nav .menu-logout {
+  padding: 12px 14px;
+  border: none;
+  border-radius: var(--rk-radius-sm);
+  background: none;
+  font-family: var(--font);
+  font-size: 15px;
+  text-align: start;
+  color: var(--error, #c0392b);
+  cursor: pointer;
+}
+.menu nav .menu-logout:hover {
+  background: var(--surface-container-low);
+}
+.menu nav .menu-sep {
+  height: 1px;
+  margin: 6px 8px;
+  background: var(--outline-variant);
+}
 
 .brand {
   display: inline-flex;

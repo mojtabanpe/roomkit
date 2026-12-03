@@ -50,6 +50,19 @@
   <details class="menu">
     <summary aria-label="منو"><span></span></summary>
     <nav aria-label="منوی موبایل">
+      @if (auth.user(); as user) {
+      <a routerLink="/profile" class="menu-user" title="{{ user.email }}"
+        >{{ user.displayName }}</a
+      >
+      <a routerLink="/profile">حساب من</a>
+      <button type="button" class="menu-logout" (click)="auth.logout()">
+        خروج از حساب
+      </button>
+      } @else {
+      <a routerLink="/login">ورود</a>
+      <a routerLink="/register">ساخت حساب رایگان</a>
+      }
+      <div class="menu-sep"></div>
       <a routerLink="/online-class">کلاس آنلاین</a>
       <a routerLink="/webinar">وبینار</a>
       <a routerLink="/alternatives">مقایسه</a>
