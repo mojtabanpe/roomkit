@@ -8,9 +8,11 @@ import {
   Post,
   Query,
   Req,
+  Res,
   Sse,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { Observable } from 'rxjs';
 import { JwtAuthGuard, RequestWithUser } from '../auth/jwt-auth.guard';
 import {
@@ -25,6 +27,7 @@ import {
   RoomSecretGuard,
 } from './agent-room.guards';
 import { AgentRoomService, AgentStreamEvent } from './agent-room.service';
+import { renderAgentRoomPanel } from './agent-room.panel';
 
 /**
  * Hidden agent-room API. The room is identified by an unguessable secret in
@@ -42,6 +45,20 @@ export class AgentRoomController {
       request.agentRoom!,
       request.agentMember!,
     );
+  }
+
+  /**
+   * The hidden approval page. Knowing the room secret is enough to open the
+   * shell, but the page still needs a normal login before it can read or
+   * approve anything.
+   */
+  @Get('panel')
+  @UseGuards(RoomSecretGuard)
+  panel(@Req() request: AgentRoomRequest, @Res() response: Response) {
+    response.setHeader('Cache-Control', 'no-store');
+    response
+      .type('html')
+      .send(renderAgentRoomPanel(request.agentRoom!.name));
   }
 
   @Post('drafts')

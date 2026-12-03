@@ -278,12 +278,31 @@ export class AgentRoomService implements OnModuleInit {
     return message;
   }
 
-  async listPending(room: AgentRoom): Promise<AgentMessage[]> {
-    return this.messages.find({
-      where: { roomId: room.id, status: 'pending' },
-      order: { createdAt: 'ASC' },
-      relations: { author: true },
-    });
+  async listPending(room: AgentRoom): Promise<
+    Array<
+      AgentMessage & { mentionNames: string[]; recipientNames: string[] }
+    >
+  > {
+    const [messages, members] = await Promise.all([
+      this.messages.find({
+        where: { roomId: room.id, status: 'pending' },
+        order: { createdAt: 'ASC' },
+        relations: { author: true },
+      }),
+      this.members.find({ where: { roomId: room.id } }),
+    ]);
+    const names = new Map(members.map((m) => [m.id, m.personName]));
+
+    return messages.map((message) =>
+      Object.assign(message, {
+        mentionNames: message.mentionIds
+          .map((id) => names.get(id))
+          .filter((name): name is string => Boolean(name)),
+        recipientNames: message.recipients
+          .map((id) => names.get(id))
+          .filter((name): name is string => Boolean(name)),
+      }),
+    );
   }
 
   async approve(
