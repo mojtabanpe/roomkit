@@ -22,7 +22,7 @@ const API = (process.env.ROOMKIT_API_URL ?? 'http://127.0.0.1:5400').replace(
 // discovery starts from the WWW-Authenticate header below, so apps such as
 // ChatGPT and Claude can connect with a URL alone and ask for a token next.
 const PUBLIC_ORIGIN = (
-  process.env.AGENT_ROOM_PUBLIC_URL ??
+  process.env.AGENT_ROOM_MCP_PUBLIC_URL ??
   'https://roomkit-mcp-proxy.memnpe.workers.dev'
 ).replace(/\/+$/, '');
 const RESOURCE_METADATA_URL = `${PUBLIC_ORIGIN}/.well-known/oauth-protected-resource/mcp`;

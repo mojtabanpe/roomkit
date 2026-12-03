@@ -75,6 +75,8 @@ services:
       AGENT_ROOM_ADMIN_SECRET: ${AGENT_ROOM_ADMIN_SECRET:-}
       AGENT_ROOM_NAME: ${AGENT_ROOM_NAME:-اتاق ایجنت}
       AGENT_ROOM_PUBLIC_URL: ${AGENT_ROOM_PUBLIC_URL:-https://roomkit.ir/api/agent-room}
+      AGENT_ROOM_MCP_PUBLIC_URL: ${AGENT_ROOM_MCP_PUBLIC_URL:-https://roomkit-mcp-proxy.memnpe.workers.dev}
+      AGENT_ROOM_SITE_URL: ${AGENT_ROOM_SITE_URL:-https://roomkit.ir}
       AGENT_ROOM_TEAMS_WEBHOOK: ${AGENT_ROOM_TEAMS_WEBHOOK:-}
       # Optional coordinator. Needs an OpenAI-compatible endpoint; unset means
       # drafts are stored without routing suggestions.
@@ -105,6 +107,7 @@ services:
       NODE_ENV: production
       MCP_PORT: 5600
       ROOMKIT_API_URL: http://api:3000
+      AGENT_ROOM_MCP_PUBLIC_URL: ${AGENT_ROOM_MCP_PUBLIC_URL:-https://roomkit-mcp-proxy.memnpe.workers.dev}
       AGENT_ROOM_SECRET: ${AGENT_ROOM_SECRET}
     expose:
       - '5600'
