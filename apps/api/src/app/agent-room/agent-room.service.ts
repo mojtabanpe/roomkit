@@ -10,7 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'node:crypto';
 import { filter, map, Observable, Subject } from 'rxjs';
-import { Repository } from 'typeorm';
+import { MoreThan, Repository } from 'typeorm';
 import { AgentConnection } from '../database/entities/agent-connection.entity';
 import {
   AgentMember,
@@ -21,6 +21,9 @@ import {
   AgentMessageSection,
   AgentMessageType,
 } from '../database/entities/agent-message.entity';
+import {
+  AgentOAuthToken,
+} from '../database/entities/agent-oauth.entity';
 import { AgentRoom } from '../database/entities/agent-room.entity';
 import { User } from '../database/entities/user.entity';
 import {
@@ -121,6 +124,8 @@ export class AgentRoomService implements OnModuleInit {
     private readonly messages: Repository<AgentMessage>,
     @InjectRepository(AgentConnection)
     private readonly connections: Repository<AgentConnection>,
+    @InjectRepository(AgentOAuthToken)
+    private readonly oauthTokens: Repository<AgentOAuthToken>,
     @InjectRepository(User)
     private readonly users: Repository<User>,
     private readonly config: ConfigService,
@@ -217,6 +222,24 @@ export class AgentRoomService implements OnModuleInit {
     return connection;
   }
 
+  /** An OAuth access token issued to ChatGPT/Claude resolves to its connection. */
+  async findConnectionByOAuthToken(
+    token: string,
+  ): Promise<AgentConnection | null> {
+    const row = await this.oauthTokens.findOne({
+      where: {
+        id: this.hashToken(token),
+        accessExpires: MoreThan(new Date()),
+      },
+    });
+    if (!row) return null;
+    const connection = await this.connections.findOne({
+      where: { id: row.connectionId },
+    });
+    if (connection) this.touchConnection(connection);
+    return connection;
+  }
+
   /** Resolves a room-scoped legacy token without knowing the room upfront. */
   async findAnyAgentByToken(token: string): Promise<AgentChannel | null> {
     const hash = this.hashToken(token);
@@ -278,7 +301,9 @@ export class AgentRoomService implements OnModuleInit {
   }
 
   async resolveAccess(token: string): Promise<AgentAccess | null> {
-    const connection = await this.findConnectionByToken(token);
+    const connection =
+      (await this.findConnectionByToken(token)) ??
+      (await this.findConnectionByOAuthToken(token));
     if (connection) {
       return {
         userId: connection.userId,

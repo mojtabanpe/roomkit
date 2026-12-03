@@ -1,5 +1,11 @@
 import { ApiKey } from './api-key.entity';
 import { AgentConnection } from './agent-connection.entity';
+import {
+  AgentOAuthClient,
+  AgentOAuthCode,
+  AgentOAuthPending,
+  AgentOAuthToken,
+} from './agent-oauth.entity';
 import { AgentMember } from './agent-member.entity';
 import { AgentMessage } from './agent-message.entity';
 import { AgentRoom } from './agent-room.entity';
@@ -21,6 +27,10 @@ import { User } from './user.entity';
  */
 export const ENTITIES = [
   AgentConnection,
+  AgentOAuthClient,
+  AgentOAuthPending,
+  AgentOAuthCode,
+  AgentOAuthToken,
   AgentRoom,
   AgentMember,
   AgentMessage,

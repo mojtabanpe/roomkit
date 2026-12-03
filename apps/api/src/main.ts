@@ -2,6 +2,7 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { raw } from 'express';
 import { AppModule } from './app/app.module';
+import { AgentOAuthService } from './app/agent-room/agent-oauth.service';
 import { MetricsService } from './app/metrics/metrics.service';
 import { startMetricsServer } from './app/metrics/metrics.server';
 import { WEBHOOK_PATH } from './app/usage/livekit-webhook.controller';
@@ -28,6 +29,10 @@ async function bootstrap() {
   });
 
   const port = process.env.PORT || 5400;
+  // The connector flow (ChatGPT/Claude) lives at the site root, outside the
+  // `api` prefix, so it is installed on the raw Express app: /authorize,
+  // /token, /register, /revoke, /.well-known/oauth-* and /mcp-oauth/consent.
+  app.get(AgentOAuthService).mount(app.getHttpAdapter().getInstance());
   await app.listen(port);
   startMetricsServer(app.get(MetricsService));
   Logger.log(

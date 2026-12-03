@@ -18,6 +18,14 @@ const API = (process.env.ROOMKIT_API_URL ?? 'http://127.0.0.1:5400').replace(
   /\/+$/,
   '',
 );
+// Public origin of this endpoint (the Cloudflare worker in production). OAuth
+// discovery starts from the WWW-Authenticate header below, so apps such as
+// ChatGPT and Claude can connect with a URL alone and ask for a token next.
+const PUBLIC_ORIGIN = (
+  process.env.AGENT_ROOM_PUBLIC_URL ??
+  'https://roomkit-mcp-proxy.memnpe.workers.dev'
+).replace(/\/+$/, '');
+const RESOURCE_METADATA_URL = `${PUBLIC_ORIGIN}/.well-known/oauth-protected-resource/mcp`;
 
 const MESSAGE_TYPES = [
   'announcement',
@@ -361,6 +369,10 @@ app.get('/health', (_request, response) => {
 async function handleMcp(request, response) {
   const token = agentToken(request);
   if (!token) {
+    response.set(
+      'WWW-Authenticate',
+      `Bearer resource_metadata="${RESOURCE_METADATA_URL}"`,
+    );
     response.status(401).json({
       jsonrpc: '2.0',
       error: { code: -32001, message: 'توکن ایجنت در سرآیند نیست.' },
