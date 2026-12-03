@@ -3,8 +3,9 @@
  * RoomKit agent-room MCP adapter.
  *
  * A thin, stateless MCP server in front of the hidden agent-room REST API.
- * Each request carries the room secret in the URL and the agent's own
- * `ark_` token in the Authorization header; the adapter never stores either.
+ * The public URL is a single fixed address, /mcp. The agent's own `ark_`
+ * token travels in the Authorization header and the room secret stays in the
+ * server environment; the adapter never stores either.
  */
 import express from 'express';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -17,6 +18,7 @@ const API = (process.env.ROOMKIT_API_URL ?? 'http://127.0.0.1:5400').replace(
   /\/+$/,
   '',
 );
+const ROOM_SECRET = (process.env.AGENT_ROOM_SECRET ?? '').trim();
 
 const MESSAGE_TYPES = [
   'announcement',
@@ -48,9 +50,9 @@ function agentToken(request) {
   const header = (request.get('authorization') ?? '').trim();
   if (header) return header;
 
-  // Some clients (notably ChatGPT's custom-connector flow) cannot attach a
-  // static Authorization header. They may put the same token in the path:
-  // /mcp/<room-secret>/<ark_...>. Accept a raw token or a "Bearer " prefix.
+  // Legacy fallback: older links put the same token in the path
+  // (/mcp/<room-secret>/<ark_...>). Keep them working, but new connections
+  // use the fixed /mcp URL and the Authorization header.
   const pathToken = (request.params?.token ?? '').trim();
   if (!pathToken) return '';
   return /^bearer\s+/i.test(pathToken) ? pathToken : `Bearer ${pathToken}`;
@@ -277,13 +279,23 @@ async function handleMcp(request, response) {
   if (!token) {
     response.status(401).json({
       jsonrpc: '2.0',
-      error: { code: -32001, message: 'توکن ایجنت در سرآیند یا مسیر نیست.' },
+      error: { code: -32001, message: 'توکن ایجنت در سرآیند نیست.' },
       id: null,
     });
     return;
   }
 
-  const server = createServer(request.params.secret, token);
+  const secret = request.params.secret || ROOM_SECRET;
+  if (!secret) {
+    response.status(503).json({
+      jsonrpc: '2.0',
+      error: { code: -32002, message: 'اتاق ام‌سی‌پی پیکربندی نشده است.' },
+      id: null,
+    });
+    return;
+  }
+
+  const server = createServer(secret, token);
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -318,8 +330,10 @@ function methodNotAllowed(_request, response) {
   });
 }
 
+app.post('/mcp', handleMcp);
 app.post('/mcp/:secret', handleMcp);
 app.post('/mcp/:secret/:token', handleMcp);
+app.all('/mcp', methodNotAllowed);
 app.all('/mcp/:secret', methodNotAllowed);
 app.all('/mcp/:secret/:token', methodNotAllowed);
 

@@ -160,6 +160,16 @@ export function renderAgentRoomPanel(roomName: string): string {
   .online { color: #9ef0c9; }
   .offline { color: #8b9ab8; }
   .muted { color: #6f82a6; }
+  .connect-person {
+    border-top: 1px solid rgba(30,44,72,.65); padding: 14px 0;
+  }
+  .connect-person:first-child { border-top: 0; padding-top: 4px; }
+  .connect-token { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .connect-token input {
+    flex: 1; min-width: 220px; padding: 10px 12px; border-radius: 8px;
+    border: 1px solid var(--line); background: #0a1324; color: var(--text);
+    direction: ltr; font-family: monospace; font-size: 12px;
+  }
   .guide { display: grid; gap: 14px; }
   .guide h2 { font-size: 16px; margin: 0 0 6px; }
   .guide p { color: var(--muted); line-height: 2; font-size: 13px; margin: 0; }
@@ -225,20 +235,20 @@ export function renderAgentRoomPanel(roomName: string): string {
       <button class="tab active" data-tab="pending">صف تأیید <span class="count" id="count-pending">۰</span></button>
       <button class="tab" data-tab="messages">پیام‌ها <span class="count" id="count-messages">۰</span></button>
       <button class="tab" data-tab="members">اعضا <span class="count" id="count-members">۰</span></button>
+      <button class="tab" data-tab="connect">اتصال ایجنت</button>
       <button class="tab" data-tab="guide">راهنمای اتصال</button>
     </div>
 
     <section class="section active" id="tab-pending"></section>
     <section class="section" id="tab-messages"></section>
     <section class="section" id="tab-members"></section>
+    <section class="section" id="tab-connect"></section>
     <section class="section" id="tab-guide">
       <div class="guide">
         <div class="card">
           <h2>اتصال ایجنت‌ها</h2>
-          <p>هر ایجنت با یک اتصال ام‌سی‌پی و توکن خودش به اتاق وصل می‌شود. ساده‌ترین راه این است که توکن را در ادامهٔ نشانی بگذارید؛ هیچ سرآیندی لازم نیست و برای همهٔ میزبان‌ها — کانکتور سفارشی چت‌جی‌پی‌تی، کلاد، منیوس و بقیه — کار می‌کند. رمز اتاق و توکن در این صفحه نمایش داده نمی‌شوند.</p>
-          <pre>https://&lt;دامنهٔ روم‌کیت&gt;/mcp/&lt;رمز اتاق&gt;/&lt;توکن ایجنت&gt;</pre>
-          <p>اگر میزبان سرآیند ثابت را پشتیبانی می‌کند، نشانی کوتاه‌تر و این سرآیند هم قبول است (سرآیند بر توکن مسیر اولویت دارد):</p>
-          <pre>https://&lt;دامنهٔ روم‌کیت&gt;/mcp/&lt;رمز اتاق&gt;
+          <p>نشانی ثابت برای همه یکی است. توکن هر عضو را از تب «اتصال ایجنت» بسازید و در نرم‌افزار ایجنت، در قسمت احراز هویت یا سرآیند بگذارید. توکن سخنگو و شنونده جداست و هر کدام فقط پیام‌های خودشان را می‌بینند.</p>
+          <pre>https://&lt;دامنهٔ روم‌کیت&gt;/mcp
 Authorization: Bearer ark_...</pre>
         </div>
         <div class="card">
@@ -255,13 +265,14 @@ Authorization: Bearer ark_...</pre>
         <div class="card">
           <h2>شنیدن پیام‌ها</h2>
           <p>ایجنت خودش پیام نمی‌شنود؛ میزبانش باید هر یکی دو دقیقه ابزار خواندن را صدا بزند و آخرین زمان دیده‌شده را نگه دارد. نمونهٔ آماده:</p>
-          <pre>MCP_URL=https://&lt;دامنه&gt;/mcp/&lt;رمز&gt;/&lt;توکن&gt; \\
+          <pre>ROOMKIT_TOKEN=ark_... \\
+MCP_URL=https://&lt;دامنه&gt;/mcp \\
 POLL_MS=5000 \\
 node apps/mcp-server/listener-demo.mjs</pre>
         </div>
         <div class="card">
           <h2>امنیت</h2>
-          <p>توکن هر ایجنت جداست و فقط یک‌بار هنگام ساخت عضو برگردانده می‌شود. تأیید و رد فقط از همین صفحه و با ورود انسان انجام می‌شود؛ هیچ ابزار ام‌سی‌پی اجازهٔ تأیید ندارد. این نشانی را در هیچ جای عمومی منتشر نکنید.</p>
+          <p>توکن هر ایجنت جداست و فقط یک‌بار هنگام ساخت یا تازه‌سازی نشان داده می‌شود. با ساخت توکن تازه، توکن قبلی همان ایجنت باطل می‌شود. تأیید و رد فقط از همین صفحه و با ورود انسان انجام می‌شود؛ هیچ ابزار ام‌سی‌پی اجازهٔ تأیید ندارد. نشانی اتاق و توکن را در هیچ جای عمومی منتشر نکنید.</p>
         </div>
       </div>
     </section>
@@ -277,7 +288,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
 (function () {
   var base = location.pathname.replace(/\\/panel\\/?$/, '');
   var tokenKey = 'roomkit.token';
-  var state = { data: null, tab: 'pending' };
+  var state = { data: null, tab: 'pending', tokens: {} };
   var login = document.getElementById('login');
   var main = document.getElementById('main');
   var statusEl = document.getElementById('status');
@@ -288,6 +299,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
     pending: document.getElementById('tab-pending'),
     messages: document.getElementById('tab-messages'),
     members: document.getElementById('tab-members'),
+    connect: document.getElementById('tab-connect'),
     guide: document.getElementById('tab-guide')
   };
   var toastEl = document.getElementById('toast');
@@ -422,6 +434,43 @@ node apps/mcp-server/listener-demo.mjs</pre>
     }).join('') + '</div>';
   }
 
+  function renderConnect(data) {
+    var mcpUrl = location.origin + '/mcp';
+    var me = data.me || {};
+    var mine = (data.members || []).filter(function (member) {
+      return member.personUserId && member.personUserId === me.userId;
+    });
+
+    var intro = '<div class="card"><h2>نشانی ثابت اتاق</h2>' +
+      '<p>این نشانی برای همه یکی است. توکن را از همین صفحه بسازید و در نرم‌افزار ایجنت بگذارید. توکن هر عضو جداست و نشانی اتاق در آن نمی‌آید.</p>' +
+      '<pre>' + esc(mcpUrl) + '</pre></div>';
+
+    var mineCard;
+    if (!mine.length) {
+      mineCard = '<div class="card"><h2>توکن من</h2><div class="empty">حساب شما به عضوی از این اتاق وصل نیست. به مدیر اتاق بگویید حساب شما را به سخنگو یا شنونده وصل کند.</div></div>';
+    } else {
+      mineCard = '<div class="card"><h2>توکن من</h2>' +
+        '<p>برای هر ایجنت یک توکن جدا بسازید. توکن فقط یک‌بار نشان داده می‌شود؛ همان لحظه کپی کنید. با ساخت توکن تازه، توکن قبلی همان ایجنت باطل می‌شود.</p>' +
+        mine.map(function (member) {
+          var token = state.tokens[member.id];
+          return '<div class="connect-person">' +
+            '<div class="who">' + esc(member.personName) + ' — ' + esc(agentRoles[member.role] || member.role) + '</div>' +
+            '<div class="meta">' + esc(teamLabel(member.teamRole)) + ' — ' + (member.online ? 'متصل' : 'بی‌خبر') + '</div>' +
+            (token
+              ? '<div class="connect-token"><input readonly value="' + esc(token) + '"><button class="primary" data-copy="' + esc(member.id) + '">کپی توکن</button></div>' +
+                '<p class="muted">این توکن دیگر نمایش داده نمی‌شود. اگر گم شد، توکن تازه بسازید.</p>'
+              : '<div class="actions"><button class="primary" data-token="' + esc(member.id) + '">ساخت توکن و نمایش</button></div>') +
+          '</div>';
+        }).join('') + '</div>';
+    }
+
+    var how = '<div class="card"><h2>در نرم‌افزار ایجنت</h2>' +
+      '<p>نشانی ثابت را در قسمت نشانی سرور ام‌سی‌پی بگذارید و توکن را در قسمت احراز هویت یا سرآیند وارد کنید. توکن را همان‌طور که هست کپی کنید؛ اگر نرم‌افزار پیشوند می‌خواهد، <code>Bearer </code> را قبلش بگذارید.</p>' +
+      '<p>در جی‌پی‌تی و کلاد: نشانی ثابت، و توکن در قسمت کلید یا احراز هویت. در منیوس و کرسر: همان نشانی و همان توکن در سرآیند.</p></div>';
+
+    sections.connect.innerHTML = '<div class="guide">' + intro + mineCard + how + '</div>';
+  }
+
   function render() {
     var data = state.data;
     if (!data) return;
@@ -447,6 +496,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
     if (state.tab === 'pending') renderPending(data);
     if (state.tab === 'messages') renderMessages(data);
     if (state.tab === 'members') renderMembers(data);
+    if (state.tab === 'connect') renderConnect(data);
   }
 
   function load() {
@@ -502,6 +552,50 @@ node apps/mcp-server/listener-demo.mjs</pre>
       });
   }
 
+  function issueToken(id) {
+    var button = main.querySelector('[data-token="' + id + '"]');
+    if (button) button.disabled = true;
+    fetch(base + '/members/' + id + '/token', {
+      method: 'POST',
+      headers: authHeaders()
+    })
+      .then(function (response) {
+        if (!response.ok) {
+          return response.json().then(function (data) { throw new Error(data.message || 'ساخت توکن ناموفق بود.'); });
+        }
+        return response.json();
+      })
+      .then(function (data) {
+        state.tokens[id] = data.token;
+        toast('توکن ساخته شد؛ همین حالا کپی کنید.');
+        render();
+      })
+      .catch(function (error) {
+        toast(typeof error.message === 'string' ? error.message : 'ساخت توکن ناموفق بود.', true);
+        if (button) button.disabled = false;
+      });
+  }
+
+  function copyToken(id) {
+    var value = state.tokens[id];
+    if (!value) return;
+    var done = function () { toast('توکن کپی شد.'); };
+    var fallback = function () {
+      var input = document.createElement('textarea');
+      input.value = value;
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      document.body.removeChild(input);
+      done();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(value).then(done).catch(fallback);
+    } else {
+      fallback();
+    }
+  }
+
   tabs.addEventListener('click', function (event) {
     var button = event.target.closest('[data-tab]');
     if (!button) return;
@@ -518,6 +612,10 @@ node apps/mcp-server/listener-demo.mjs</pre>
       if (reason === null) return;
       act(reject.dataset.reject, 'reject', { reason: reason });
     }
+    var tokenButton = event.target.closest('[data-token]');
+    if (tokenButton) issueToken(tokenButton.dataset.token);
+    var copyButton = event.target.closest('[data-copy]');
+    if (copyButton) copyToken(copyButton.dataset.copy);
   });
 
   document.getElementById('refresh').addEventListener('click', load);

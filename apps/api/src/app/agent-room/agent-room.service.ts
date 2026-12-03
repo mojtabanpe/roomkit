@@ -193,6 +193,35 @@ export class AgentRoomService implements OnModuleInit {
     return member;
   }
 
+  /**
+   * Issues a fresh token for a member owned by the logged-in RoomKit user.
+   * The plain token is returned once; the old token stops working immediately.
+   */
+  async rotateToken(room: AgentRoom, memberId: string, userId: string) {
+    const member = await this.members.findOne({
+      where: { id: memberId, roomId: room.id },
+    });
+    if (!member) {
+      throw new NotFoundException('عضو پیدا نشد.');
+    }
+    if (member.personUserId !== userId) {
+      throw new ForbiddenException('این عضو به حساب شما وصل نیست.');
+    }
+
+    const token = `ark_${randomBytes(24).toString('base64url')}`;
+    member.tokenHash = this.hashToken(token);
+    member.lastSeenAt = null;
+    await this.members.save(member);
+
+    return {
+      id: member.id,
+      personName: member.personName,
+      teamRole: member.teamRole,
+      role: member.role,
+      token,
+    };
+  }
+
   async listMembers(room: AgentRoom) {
     const members = await this.members.find({
       where: { roomId: room.id },
@@ -351,7 +380,7 @@ export class AgentRoomService implements OnModuleInit {
   }
 
   /** Everything the hidden human dashboard needs in one round trip. */
-  async dashboard(room: AgentRoom) {
+  async dashboard(room: AgentRoom, userId: string) {
     const [members, pending, approved, approvedCount] = await Promise.all([
       this.members.find({
         where: { roomId: room.id },
@@ -391,9 +420,11 @@ export class AgentRoomService implements OnModuleInit {
 
     return {
       room: { id: room.id, name: room.name },
+      me: { userId },
       members: members.map((member) => ({
         id: member.id,
         personName: member.personName,
+        personUserId: member.personUserId,
         teamRole: member.teamRole,
         role: member.role,
         lastSeenAt: member.lastSeenAt,

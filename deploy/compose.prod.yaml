@@ -93,9 +93,9 @@ services:
       - '127.0.0.1:9464:9464'
 
   # Stateless MCP adapter for the hidden agent room. Agents reach it through
-  # nginx at https://roomkit.ir/mcp/<room-secret> with their own ark_ bearer
-  # token; this container stores nothing. Not published on the host — only the
-  # web container's nginx talks to it.
+  # nginx at the fixed https://roomkit.ir/mcp URL with their own ark_ bearer
+  # token; the room secret stays in this container's environment and is never
+  # sent to clients. Not published on the host — only nginx talks to it.
   mcp:
     image: ${MCP_IMAGE}
     restart: unless-stopped
@@ -105,6 +105,7 @@ services:
       NODE_ENV: production
       MCP_PORT: 5600
       ROOMKIT_API_URL: http://api:3000
+      AGENT_ROOM_SECRET: ${AGENT_ROOM_SECRET}
     expose:
       - '5600'
     healthcheck:

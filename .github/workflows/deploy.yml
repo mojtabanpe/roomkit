@@ -212,6 +212,7 @@ jobs:
                  "roomkit.ir /api/ 200 api" \
                  "roomkit.ir / 200 public-web" \
                  "roomkit.ir /mcp/probe 405 mcp" \
+                 "roomkit.ir /mcp 405 mcp-fixed" \
                  "dashboard.roomkit.ir / 200 dashboard" \
                  "tenant.roomkit.ir / 200 tenant"; do
                  set -- $target
