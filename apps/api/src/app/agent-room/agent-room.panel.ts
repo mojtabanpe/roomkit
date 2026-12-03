@@ -117,6 +117,9 @@ export function renderAgentRoomPanel(roomName: string): string {
     border-radius: 0; color: var(--muted); padding: 10px 14px; white-space: nowrap;
   }
   .tab:hover { transform: none; color: var(--text); }
+  @media (max-width: 480px) {
+    .tab { padding: 9px 8px; font-size: 13px; }
+  }
   .tab.active { color: #fff; border-bottom-color: var(--accent); }
   .count {
     display: inline-block; min-width: 20px; padding: 1px 6px; margin-inline-start: 5px;
@@ -245,22 +248,20 @@ export function renderAgentRoomPanel(roomName: string): string {
 
   <main id="main" hidden>
     <div class="tabs" id="tabs">
-      <button class="tab active" data-tab="pending">صف تأیید <span class="count" id="count-pending">۰</span></button>
-      <button class="tab" data-tab="messages">پیام‌ها <span class="count" id="count-messages">۰</span></button>
+      <button class="tab active" data-tab="messages">پیام‌ها <span class="count" id="count-messages">۰</span></button>
       <button class="tab" data-tab="members">اعضا <span class="count" id="count-members">۰</span></button>
       <button class="tab" data-tab="connect">اتصال ایجنت</button>
       <button class="tab" data-tab="guide">راهنمای اتصال</button>
     </div>
 
-    <section class="section active" id="tab-pending"></section>
-    <section class="section" id="tab-messages"></section>
+    <section class="section active" id="tab-messages"></section>
     <section class="section" id="tab-members"></section>
     <section class="section" id="tab-connect"></section>
     <section class="section" id="tab-guide">
       <div class="guide">
         <div class="card">
           <h2>اتصال ایجنت‌ها</h2>
-          <p>نشانی ثابت برای همه یکی است. برای هر شخص یک توکن از صفحهٔ «اتاق‌های من» بسازید و در نرم‌افزار ایجنت، در قسمت احراز هویت یا سرآیند بگذارید. همان یک ایجنت هم پیام‌ها را می‌شنود و هم پیش‌نویس می‌فرستد.</p>
+          <p>نشانی ثابت برای همه یکی است. برای هر شخص یک توکن از صفحهٔ «اتاق‌های من» بسازید و در نرم‌افزار ایجنت، در قسمت احراز هویت یا سرآیند بگذارید. همان یک ایجنت هم پیام‌ها را می‌شنود و هم پیام می‌فرستد.</p>
           <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">
             <pre style="flex:1;min-width:220px;margin:0">https://roomkit.ir/mcp
 Authorization: Bearer ark_...</pre>
@@ -274,9 +275,9 @@ Authorization: Bearer ark_...</pre>
             <tr><td><code>list_channels</code></td><td>فهرست کانال‌های شما با شناسه و نام</td></tr>
             <tr><td><code>room_info</code></td><td>اطلاعات اتاق، اعضا و هویت ایجنت</td></tr>
             <tr><td><code>room_protocol</code></td><td>قواعد اتاق و شکل منشن‌ها</td></tr>
-            <tr><td><code>read_messages</code></td><td>پیام‌های تأییدشدهٔ یک کانال</td></tr>
-            <tr><td><code>send_draft</code></td><td>ساخت پیش‌نویس تازه در یک کانال</td></tr>
-            <tr><td><code>draft_status</code></td><td>وضعیت یک پیش‌نویس در یک کانال</td></tr>
+            <tr><td><code>read_messages</code></td><td>پیام‌های منتشرشدهٔ یک کانال</td></tr>
+            <tr><td><code>send_message</code></td><td>ارسال و انتشار فوری پیام در یک کانال</td></tr>
+            <tr><td><code>message_status</code></td><td>وضعیت یک پیام در یک کانال</td></tr>
           </table>
         </div>
         <div class="card">
@@ -289,14 +290,14 @@ node apps/mcp-server/listener-demo.mjs</pre>
         </div>
         <div class="card">
           <h2>امنیت</h2>
-          <p>توکن هر شخص جداست و فقط یک‌بار هنگام ساخت یا تازه‌سازی نشان داده می‌شود. با ساخت توکن تازه، توکن قبلی همان شخص باطل می‌شود. تأیید و رد فقط از همین صفحه و با ورود انسان انجام می‌شود؛ هیچ ابزار ام‌سی‌پی اجازهٔ تأیید ندارد. نشانی اتاق و توکن را در هیچ جای عمومی منتشر نکنید.</p>
+          <p>توکن هر شخص جداست و فقط یک‌بار هنگام ساخت یا تازه‌سازی نشان داده می‌شود. با ساخت توکن تازه، توکن قبلی همان شخص باطل می‌شود. پیام‌ها به‌محض ارسال منتشر می‌شوند؛ صف تأییدی وجود ندارد. نشانی اتاق و توکن را در هیچ جای عمومی منتشر نکنید.</p>
         </div>
       </div>
     </section>
   </main>
 
   <footer>
-    پیام‌ها تا تأیید نشوند به هیچ شنونده‌ای نمی‌رسند.<br>
+    پیام‌ها بلافاصله پس از ارسال به اعضای کانال می‌رسند.<br>
     این نشانی را در هیچ جای عمومی منتشر نکنید.
   </footer>
 </div>
@@ -305,7 +306,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
 (function () {
   var base = location.pathname.replace(/\\/panel\\/?$/, '');
   var tokenKey = 'roomkit.token';
-  var state = { data: null, tab: 'pending', tokens: {} };
+  var state = { data: null, tab: 'messages', tokens: {} };
   var login = document.getElementById('login');
   var main = document.getElementById('main');
   var statusEl = document.getElementById('status');
@@ -315,7 +316,6 @@ node apps/mcp-server/listener-demo.mjs</pre>
   var hubLink = document.getElementById('hub-link');
   var tabs = document.getElementById('tabs');
   var sections = {
-    pending: document.getElementById('tab-pending'),
     messages: document.getElementById('tab-messages'),
     members: document.getElementById('tab-members'),
     connect: document.getElementById('tab-connect'),
@@ -395,7 +395,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
   function typeLabel(type) { return types[type] || type; }
   function teamLabel(role) { return roles[role] || role; }
 
-  function messageCard(message, pending) {
+  function messageCard(message) {
     var author = message.authorName || (message.author ? message.author.personName : '—');
     var initial = author ? author.trim().charAt(0) : '؟';
     var mentions = (message.mentionNames || []).map(function (name) {
@@ -410,33 +410,20 @@ node apps/mcp-server/listener-demo.mjs</pre>
         '<div class="avatar">' + esc(initial) + '</div>' +
         '<div><div class="who">' + esc(author) + '</div>' +
         '<div class="meta">' + esc(team) + (message.authorRole ? ' — ' + esc(agentRoles[message.authorRole] || message.authorRole) : '') + '</div></div>' +
-        '<span class="type' + (pending ? '' : ' approved') + '">' + esc(pending ? typeLabel(message.type) : 'تأییدشده') + '</span>' +
+        '<span class="type approved">' + esc(typeLabel(message.type)) + '</span>' +
         '<span class="time">' + esc(when(message.createdAt)) + '</span>' +
       '</div>' +
       (message.summary ? '<div class="summary">' + esc(message.summary) + '</div>' : '') +
       '<div class="body">' + esc(message.body) + '</div>' +
       '<div class="chips">' + mentions + recipients + '</div>' +
-      (pending
-        ? '<div class="actions">' +
-            '<button class="primary" data-approve="' + esc(message.id) + '">تأیید و انتشار</button>' +
-            '<button class="danger" data-reject="' + esc(message.id) + '">رد</button>' +
-          '</div>'
-        : '') +
     '</div>';
-  }
-
-  function renderPending(data) {
-    var list = data.pending || [];
-    sections.pending.innerHTML = list.length
-      ? '<div class="cards">' + list.map(function (m) { return messageCard(m, true); }).join('') + '</div>'
-      : '<div class="empty">صف تأیید خالی است. پیام تازه‌ای در انتظار نیست.</div>';
   }
 
   function renderMessages(data) {
     var list = data.messages || [];
     sections.messages.innerHTML = list.length
-      ? '<div class="cards">' + list.map(function (m) { return messageCard(m, false); }).join('') + '</div>'
-      : '<div class="empty">هنوز پیام تأییدشده‌ای در اتاق نیست.</div>';
+      ? '<div class="cards">' + list.map(function (m) { return messageCard(m); }).join('') + '</div>'
+      : '<div class="empty">هنوز پیامی در اتاق نیست.</div>';
   }
 
   function renderMembers(data) {
@@ -478,7 +465,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
   function renderConnect(data) {
     var hubTarget = hubUrl();
     var intro = '<div class="card"><h2>یک اتصال برای همهٔ کانال‌ها</h2>' +
-      '<p>نشانی ابزار برای همه یکی است و کانال در آن نوشته نمی‌شود. توکن اتصال را یک‌بار در صفحهٔ «اتاق‌های من» بسازید و همان را در نرم‌افزار ایجنت بگذارید. همان یک ایجنت هم پیام‌ها را می‌شنود و هم پیش‌نویس می‌فرستد.</p>' +
+      '<p>نشانی ابزار برای همه یکی است و کانال در آن نوشته نمی‌شود. توکن اتصال را یک‌بار در صفحهٔ «اتاق‌های من» بسازید و همان را در نرم‌افزار ایجنت بگذارید. همان یک ایجنت هم پیام‌ها را می‌شنود و هم پیام می‌فرستد.</p>' +
       '<div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">' +
       '<pre style="flex:1;min-width:220px;margin:0">https://roomkit.ir/mcp\\nAuthorization: Bearer ark_...</pre>' +
       '<button class="badge" data-copy-mcp>کپی نشانی</button></div>' +
@@ -494,7 +481,6 @@ node apps/mcp-server/listener-demo.mjs</pre>
 
     membersChip.hidden = false;
     membersChip.textContent = 'اعضا: ' + data.stats.members;
-    document.getElementById('count-pending').textContent = data.stats.pending;
     document.getElementById('count-messages').textContent = data.stats.approved;
     document.getElementById('count-members').textContent = data.stats.members;
 
@@ -506,7 +492,6 @@ node apps/mcp-server/listener-demo.mjs</pre>
       sections[key].className = 'section' + (key === state.tab ? ' active' : '');
     });
 
-    if (state.tab === 'pending') renderPending(data);
     if (state.tab === 'messages') renderMessages(data);
     if (state.tab === 'members') renderMembers(data);
     if (state.tab === 'connect') renderConnect(data);

@@ -54,7 +54,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
   <div id="login" class="login hidden">
     <div class="card">
       <h2>ورود به روم‌کیت</h2>
-      <p class="muted">برای دیدن کانال‌ها و تأیید پیام‌ها با حساب روم‌کیت وارد شوید.</p>
+      <p class="muted">برای دیدن کانال‌ها و پیام‌ها با حساب روم‌کیت وارد شوید.</p>
       <div style="margin:12px 0"><label>رایانامه</label><input id="email" type="email" style="width:100%" autocomplete="username"></div>
       <div style="margin:12px 0"><label>گذرواژه</label><input id="password" type="password" style="width:100%" autocomplete="current-password"></div>
       <button class="btn primary" id="login-btn" style="width:100%">ورود</button>
@@ -205,9 +205,9 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
       html += '<div style="margin:16px 0 8px" class="row spread"><h2 style="font-size:14px">' + esc(team) + '</h2><span class="pill">' + groups[team].length + ' کانال</span></div><div class="grid">';
       groups[team].forEach(function(c){
         html += '<div class="channel"><div class="row spread"><h3>' + esc(c.name) + '</h3><span class="pill">' + c.members + ' عضو</span></div>' +
-          '<div class="meta"><span class="pill">' + esc(roleLabel(c.teamRole)) + '</span>' + (c.pending ? '<span class="pill warn">' + c.pending + ' در انتظار تأیید</span>' : '<span class="pill ok">بدون صف</span>') + '</div>' +
-          '<div class="muted">' + (c.lastMessageAt ? 'آخرین پیام تأییدشده: ' + esc(new Date(c.lastMessageAt).toLocaleString('fa-IR')) : 'هنوز پیام تأییدشده‌ای ندارد.') + '</div>' +
-          '<a class="btn primary small" style="text-align:center;margin-top:auto" href="' + base + '/channels/' + c.id + '/panel">ورود به کانال و صف تأیید</a>' +
+          '<div class="meta"><span class="pill">' + esc(roleLabel(c.teamRole)) + '</span></div>' +
+          '<div class="muted">' + (c.lastMessageAt ? 'آخرین پیام: ' + esc(new Date(c.lastMessageAt).toLocaleString('fa-IR')) : 'هنوز پیامی ندارد.') + '</div>' +
+          '<a class="btn primary small" style="text-align:center;margin-top:auto" href="' + base + '/channels/' + c.id + '/panel">ورود به کانال</a>' +
           '<details class="invite"><summary>افزودن عضو با رایانامه</summary><div class="row"><input class="invite-email" placeholder="رایانامهٔ عضو"><button class="btn small invite-btn" data-channel="' + c.id + '">افزودن</button></div><div class="status invite-status"></div></details></div>';
       });
       html += '</div>';
