@@ -278,8 +278,14 @@ export class AgentRoomService implements OnModuleInit {
       .take(take);
 
     if (after) {
+      const cursor = new Date(after);
+      if (Number.isNaN(cursor.getTime())) {
+        throw new BadRequestException('after must be an ISO date.');
+      }
+      // The database keeps microseconds while JSON keeps milliseconds, so the
+      // last seen message would otherwise be returned again on every poll.
       query.andWhere('message.createdAt > :after', {
-        after: new Date(after),
+        after: new Date(cursor.getTime() + 1),
       });
     }
     return query.getMany();
