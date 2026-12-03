@@ -14,6 +14,9 @@ import { AgentRoomService } from './agent-room.service';
 export interface AgentRoomRequest extends Request {
   agentRoom?: AgentRoom;
   agentMember?: AgentMember;
+  /** Present when the bearer token is the person's unified pair token. */
+  agentListener?: AgentMember;
+  agentPair?: boolean;
 }
 
 /**
@@ -46,15 +49,17 @@ export class AgentTokenGuard implements CanActivate {
     }
 
     const token = header.slice('Bearer '.length).trim();
-    const member = await this.service.findMemberByToken(
+    const view = await this.service.findAgentByToken(
       request.agentRoom.id,
       token,
     );
-    if (!member) {
+    if (!view) {
       throw new UnauthorizedException('توکن ایجنت معتبر نیست.');
     }
 
-    request.agentMember = member;
+    request.agentMember = view.member;
+    request.agentListener = view.pair ? view.listener ?? undefined : undefined;
+    request.agentPair = view.pair;
     return true;
   }
 }

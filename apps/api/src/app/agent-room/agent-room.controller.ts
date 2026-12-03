@@ -44,6 +44,7 @@ export class AgentRoomController {
     return this.service.roomInfo(
       request.agentRoom!,
       request.agentMember!,
+      request.agentListener ?? null,
     );
   }
 
@@ -88,6 +89,7 @@ export class AgentRoomController {
     return this.service.listApproved(
       request.agentRoom!,
       request.agentMember!,
+      request.agentListener ?? null,
       after,
       parsed,
     );
@@ -102,6 +104,7 @@ export class AgentRoomController {
     return this.service.getMessage(
       request.agentRoom!,
       request.agentMember!,
+      request.agentListener ?? null,
       id,
     );
   }
@@ -112,6 +115,7 @@ export class AgentRoomController {
     return this.service.stream(
       request.agentRoom!.id,
       request.agentMember!,
+      request.agentListener ?? null,
     );
   }
 
@@ -137,6 +141,20 @@ export class AgentRoomController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.service.rotateToken(
+      request.agentRoom!,
+      id,
+      request.user!.id,
+    );
+  }
+
+  /** One unified token per person: writes as spokesperson, reads as listener. */
+  @Post('members/:id/pair-token')
+  @UseGuards(RoomSecretGuard, JwtAuthGuard)
+  rotatePairToken(
+    @Req() request: AgentRoomRequest & RequestWithUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.service.rotatePairToken(
       request.agentRoom!,
       id,
       request.user!.id,

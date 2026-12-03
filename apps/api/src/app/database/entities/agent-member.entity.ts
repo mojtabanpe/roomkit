@@ -56,6 +56,15 @@ export class AgentMember {
   @Column({ type: 'varchar', length: 64 })
   tokenHash!: string;
 
+  /**
+   * Optional unified token for the whole person. It lives on the listener row
+   * and authenticates as the spokesperson for writes and the listener for
+   * reads, so one connector can both hear and draft.
+   */
+  @Index('ux_agent_members_pair_token', { unique: true })
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  pairTokenHash!: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt!: Date;
 
