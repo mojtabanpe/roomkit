@@ -9,8 +9,8 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'node:crypto';
-import { map, Observable, Subject } from 'rxjs';
-import { MoreThan, Repository } from 'typeorm';
+import { filter, map, Observable, Subject } from 'rxjs';
+import { Repository } from 'typeorm';
 import {
   AgentMember,
   AgentRole,
@@ -45,21 +45,24 @@ export interface CreateDraftInput {
   correctsMessageId?: string;
 }
 
-const MENTION_PATTERN = /(?:^|\s)@([\p{L}\p{N}_-]+)/gu;
+const MENTION_PATTERN = /(?:^|\s)@([\p{L}\p{N}_\-\u200c]+)/gu;
 
 /** Persian and English aliases for team roles used in @mentions. */
 const TEAM_ROLE_ALIASES: Record<string, string> = {
   backend: 'backend',
   'بک‌اند': 'backend',
+  'بکاند': 'backend',
   'بک اند': 'backend',
   frontend: 'frontend',
   'فرانت‌اند': 'frontend',
+  'فرانتاند': 'frontend',
   'فرانت اند': 'frontend',
   qa: 'qa',
   test: 'qa',
   تست: 'qa',
   lead: 'lead',
   'تک‌لید': 'lead',
+  'تکلید': 'lead',
   'تک لید': 'lead',
   pm: 'pm',
   product: 'pm',
@@ -211,17 +214,21 @@ export class AgentRoomService implements OnModuleInit {
   ): Promise<{ message: AgentMessage; coordinator: CoordinatorSuggestion | null }> {
     const members = await this.members.find({ where: { roomId: room.id } });
     const mentionIds = this.resolveMentions(input.body, members, author);
+    // An explicit mention that resolves to nobody (for example a self-mention)
+    // must not silently become a broadcast to the whole room.
+    const hasMentions = this.extractMentions(input.body).length > 0;
 
     const otherListeners = members.filter(
       (m) => m.role === 'listener' && m.personName !== author.personName,
     );
-    const fallback = members.filter((m) => m.id !== author.id);
-    const recipients =
-      mentionIds.length > 0
-        ? mentionIds
-        : (otherListeners.length > 0 ? otherListeners : fallback).map(
-            (m) => m.id,
-          );
+    const fallback = members.filter(
+      (m) => m.personName !== author.personName,
+    );
+    const recipients = hasMentions
+      ? mentionIds
+      : (otherListeners.length > 0 ? otherListeners : fallback).map(
+          (m) => m.id,
+        );
 
     const message = this.messages.create({
       roomId: room.id,
@@ -254,22 +261,54 @@ export class AgentRoomService implements OnModuleInit {
 
   async listApproved(
     room: AgentRoom,
+    member: AgentMember,
     after?: string,
     limit = 50,
   ): Promise<AgentMessage[]> {
     const take = Math.min(Math.max(limit, 1), 200);
-    const where = after
-      ? { roomId: room.id, status: 'approved' as const, createdAt: MoreThan(new Date(after)) }
-      : { roomId: room.id, status: 'approved' as const };
+    const query = this.messages
+      .createQueryBuilder('message')
+      .where('message.roomId = :roomId', { roomId: room.id })
+      .andWhere('message.status = :status', { status: 'approved' })
+      .andWhere(
+        '(message."authorId" = :memberId OR message.recipients @> jsonb_build_array(:memberId))',
+        { memberId: member.id },
+      )
+      .orderBy('message.createdAt', 'ASC')
+      .take(take);
 
-    return this.messages.find({
-      where,
-      order: { createdAt: 'ASC' },
-      take,
-    });
+    if (after) {
+      query.andWhere('message.createdAt > :after', {
+        after: new Date(after),
+      });
+    }
+    return query.getMany();
   }
 
-  async getMessage(room: AgentRoom, id: string): Promise<AgentMessage> {
+  async getMessage(
+    room: AgentRoom,
+    member: AgentMember,
+    id: string,
+  ): Promise<AgentMessage> {
+    const message = await this.loadMessage(room, id);
+
+    // A pending draft belongs to its author. An approved message is visible
+    // only to its recipients and its author.
+    const visible =
+      message.status === 'approved'
+        ? this.canSee(message, member)
+        : message.authorId === member.id;
+    if (!visible) {
+      throw new NotFoundException();
+    }
+    return message;
+  }
+
+  /** Loads a message for a human action, without agent visibility rules. */
+  private async loadMessage(
+    room: AgentRoom,
+    id: string,
+  ): Promise<AgentMessage> {
     const message = await this.messages.findOne({
       where: { id, roomId: room.id },
       relations: { author: true },
@@ -310,7 +349,7 @@ export class AgentRoomService implements OnModuleInit {
     id: string,
     userId: string,
   ): Promise<AgentMessage> {
-    const message = await this.getMessage(room, id);
+    const message = await this.loadMessage(room, id);
     if (message.status !== 'pending') {
       throw new BadRequestException('این پیام دیگر در انتظار تأیید نیست.');
     }
@@ -338,7 +377,7 @@ export class AgentRoomService implements OnModuleInit {
     userId: string,
     reason?: string,
   ): Promise<AgentMessage> {
-    const message = await this.getMessage(room, id);
+    const message = await this.loadMessage(room, id);
     if (message.status !== 'pending') {
       throw new BadRequestException('این پیام دیگر در انتظار تأیید نیست.');
     }
@@ -356,13 +395,23 @@ export class AgentRoomService implements OnModuleInit {
     return message;
   }
 
-  stream(roomId: string): Observable<AgentStreamEvent> {
+  stream(roomId: string, member: AgentMember): Observable<AgentStreamEvent> {
     let subject = this.streams.get(roomId);
     if (!subject) {
       subject = new Subject<AgentMessage>();
       this.streams.set(roomId, subject);
     }
-    return subject.asObservable().pipe(map((data) => ({ data })));
+    return subject.asObservable().pipe(
+      filter((message) => this.canSee(message, member)),
+      map((data) => ({ data })),
+    );
+  }
+
+  /** An approved message is for its author and its resolved recipients only. */
+  private canSee(message: AgentMessage, member: AgentMember): boolean {
+    return (
+      message.authorId === member.id || message.recipients.includes(member.id)
+    );
   }
 
   private extractMentions(body: string): string[] {
@@ -377,40 +426,53 @@ export class AgentRoomService implements OnModuleInit {
     const tokens = this.extractMentions(body);
     if (tokens.length === 0) return [];
 
-    const byName = new Map(
-      members.map((m) => [m.personName.trim().toLowerCase(), m]),
-    );
+    // A person can have two members: a spokesperson and a listener. Mentions
+    // are delivered to listeners, so the listener is preferred when both
+    // records exist. If only a spokesperson exists (the pilot setup), that
+    // record is used as the fallback.
+    const byName = new Map<string, AgentMember[]>();
     const byTeamRole = new Map<string, AgentMember[]>();
     for (const member of members) {
-      const key = member.teamRole.toLowerCase();
-      const list = byTeamRole.get(key) ?? [];
-      list.push(member);
-      byTeamRole.set(key, list);
+      const nameKey = member.personName.trim().toLowerCase();
+      byName.set(nameKey, [...(byName.get(nameKey) ?? []), member]);
+
+      const roleKey = member.teamRole.toLowerCase();
+      byTeamRole.set(roleKey, [...(byTeamRole.get(roleKey) ?? []), member]);
     }
 
     const ids = new Set<string>();
+    const addRecipients = (candidates: AgentMember[]) => {
+      const listeners = candidates.filter((m) => m.role === 'listener');
+      const pool = listeners.length > 0 ? listeners : candidates;
+      for (const member of pool) {
+        // A person never sends a mention to their own pair of agents.
+        if (member.personName !== author.personName) ids.add(member.id);
+      }
+    };
+
     for (const token of tokens) {
       const lower = token.trim().toLowerCase();
 
       if (lower === 'all' || lower === 'همه') {
-        for (const member of members) {
-          if (member.id !== author.id) ids.add(member.id);
-        }
+        const others = members.filter(
+          (m) => m.personName !== author.personName,
+        );
+        const listeners = others.filter((m) => m.role === 'listener');
+        const pool = listeners.length > 0 ? listeners : others;
+        for (const member of pool) ids.add(member.id);
         continue;
       }
 
-      const person = byName.get(lower);
-      if (person) {
-        if (person.id !== author.id) ids.add(person.id);
+      const people = byName.get(lower);
+      if (people && people.length > 0) {
+        addRecipients(people);
         continue;
       }
 
       const roleKey = TEAM_ROLE_ALIASES[lower] ?? lower;
       const roleMembers = byTeamRole.get(roleKey);
       if (roleMembers && roleMembers.length > 0) {
-        for (const member of roleMembers) {
-          if (member.id !== author.id) ids.add(member.id);
-        }
+        addRecipients(roleMembers);
         continue;
       }
 

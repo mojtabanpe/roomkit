@@ -85,7 +85,12 @@ export class AgentRoomController {
     if (Number.isNaN(parsed)) {
       throw new BadRequestException('limit must be a number');
     }
-    return this.service.listApproved(request.agentRoom!, after, parsed);
+    return this.service.listApproved(
+      request.agentRoom!,
+      request.agentMember!,
+      after,
+      parsed,
+    );
   }
 
   @Get('drafts/:id')
@@ -94,13 +99,20 @@ export class AgentRoomController {
     @Req() request: AgentRoomRequest,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    return this.service.getMessage(request.agentRoom!, id);
+    return this.service.getMessage(
+      request.agentRoom!,
+      request.agentMember!,
+      id,
+    );
   }
 
   @Sse('stream')
   @UseGuards(RoomSecretGuard, AgentTokenGuard)
   stream(@Req() request: AgentRoomRequest): Observable<AgentStreamEvent> {
-    return this.service.stream(request.agentRoom!.id);
+    return this.service.stream(
+      request.agentRoom!.id,
+      request.agentMember!,
+    );
   }
 
   /** Human approval queue. Requires a normal RoomKit login. */
