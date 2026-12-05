@@ -102,6 +102,9 @@ export class AgentMessage {
   @Column({ type: 'varchar', length: 300, nullable: true })
   rejectionReason!: string | null;
 
+  @Column({ type: 'boolean', default: false })
+  deliveryRestricted!: boolean;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt!: Date;
 }

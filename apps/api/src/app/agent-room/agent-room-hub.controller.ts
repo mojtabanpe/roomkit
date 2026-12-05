@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -113,6 +114,7 @@ export class AgentRoomHubController {
   }
 
   @Get('channels/:id/dashboard')
+  @Header('Cache-Control', 'private, no-store')
   @UseGuards(JwtAuthGuard)
   async dashboard(
     @Req() request: RequestWithUser,

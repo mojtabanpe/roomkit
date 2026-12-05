@@ -33,6 +33,8 @@ import {
 
 import type { TeamRole } from './agent-team-role';
 
+import { restrictDeliveryVisibility } from './agent-delivery-visibility';
+
 export interface AgentStreamEvent {
   data: AgentMessage;
 }
@@ -712,10 +714,12 @@ export class AgentRoomService implements OnModuleInit {
             where: { roomId: channel.room.id, status: 'pending' },
           }),
           this.members.count({ where: { roomId: channel.room.id } }),
-          this.messages.findOne({
-            where: { roomId: channel.room.id, status: 'approved' },
-            order: { createdAt: 'DESC' },
-          }),
+          restrictDeliveryVisibility(
+            this.messages.createQueryBuilder('message')
+              .where('message."roomId" = :roomId', { roomId: channel.room.id })
+              .andWhere('message.status = :status', { status: 'approved' }),
+            channel.listener ? [channel.member.id, channel.listener.id] : [channel.member.id],
+          ).orderBy('message.createdAt', 'DESC').getOne(),
         ]);
         return {
           id: channel.room.id,
@@ -984,22 +988,22 @@ export class AgentRoomService implements OnModuleInit {
 
   /** Everything the hidden human dashboard needs in one round trip. */
   async dashboard(room: AgentRoom, userId: string) {
-    const [members, pending, approved, approvedCount] = await Promise.all([
+    const [members, pending] = await Promise.all([
       this.members.find({
         where: { roomId: room.id },
         order: { personName: 'ASC', role: 'ASC' },
       }),
       this.listPending(room),
-      this.messages.find({
-        where: { roomId: room.id, status: 'approved' },
-        order: { createdAt: 'DESC' },
-        take: 50,
-        relations: { author: true },
-      }),
-      this.messages.count({
-        where: { roomId: room.id, status: 'approved' },
-      }),
     ]);
+    const viewerIds = members.filter(({ personUserId }) => personUserId === userId)
+      .map(({ id }) => id);
+    const [approved, approvedCount] = await restrictDeliveryVisibility(
+      this.messages.createQueryBuilder('message')
+        .leftJoinAndSelect('message.author', 'author')
+        .where('message."roomId" = :roomId', { roomId: room.id })
+        .andWhere('message.status = :status', { status: 'approved' }),
+      viewerIds,
+    ).orderBy('message.createdAt', 'DESC').take(50).getManyAndCount();
 
     const names = new Map(members.map((m) => [m.id, m.personName]));
     const enrich = (message: AgentMessage) => ({
@@ -1213,6 +1217,7 @@ export class AgentRoomService implements OnModuleInit {
     room: AgentRoom,
     message: AgentMessage,
   ): Promise<void> {
+    if (message.deliveryRestricted) return;
     const webhook =
       room.teamsWebhookUrl ??
       this.config.get<string>('AGENT_ROOM_TEAMS_WEBHOOK');
