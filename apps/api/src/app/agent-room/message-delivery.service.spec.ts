@@ -1,5 +1,5 @@
 import { MessageDeliveryService } from './message-delivery.service';
-import { cueVeto, combine, detectScope, hasBroadCue, qwenMessages, qwenMode, qwenSchema, readQwenVerdicts } from './delivery-vote';
+import { cueVeto, combine, combineForRole, detectScope, hasBroadCue, qwenMessages, qwenMode, qwenSchema, readQwenVerdicts } from './delivery-vote';
 
 const candidates = [
   { id: 'fe', role: 'frontend' },
@@ -241,6 +241,32 @@ describe('two-model delivery vote', () => {
     expect(bodies.qwen).toContain('فرانت‌اند نباید این را دریافت کند');
   });
 
+  // QA f0e33a9f #2: an explicitly excluded role is never verified, even when
+  // both models say "deliver" (the explicit text and the models disagree).
+  it.each([
+    ['fa «نباید»', 'فقط بک‌اند، فرانت‌اند نباید این را دریافت کند: کلید کش را بچرخانید.'],
+    ['en must not', 'Backend only: rotate the cache keys; frontend must not receive this.'],
+    ['fa «به جز»', 'فقط بک‌اند، به جز فرانت‌اند: کلید کش را بچرخانید.'],
+    ['en except', 'Backend only, except frontend: rotate the cache keys.'],
+    ['fa no heading', 'فرانت‌اند نباید این را ببیند: کلید کش چرخانده شد.'],
+    ['en no heading', 'Not for frontend: the cache keys were rotated.'],
+  ])('%s: both models "deliver" for the excluded role -> unverified, never verified', async (_name, body) => {
+    mockModels({ minilm: { decision: 'keep' }, qwen: { decision: 'shared' } });
+    const result = await makeService().decide(body, false, candidates);
+    expect(result.recipients).toContain('fe');
+    expect(result.unverified).toContain('fe');
+  });
+
+  it('a role that is named but not excluded is still delivered normally when both say "deliver"', async () => {
+    mockModels({ minilm: { decision: 'keep' }, qwen: { perRole: { frontend: 'deliver', qa: 'deliver' } } });
+    const result = await makeService().decide(
+      'فقط بک‌اند: تراکنش پرداخت را کوتاه کنید و فرانت‌اند وضعیت بارگذاری را هماهنگ کند.',
+      false,
+      candidates,
+    );
+    expect(result).toEqual({ recipients: ['fe', 'be', 'qa'], unverified: [] });
+  });
+
   // QA 4ac40e36 #4: one structured call, a separate verdict per role.
   it('Qwen votes per role in one call; roles get different outcomes', async () => {
     const roles4 = [...candidates, { id: 'pm', role: 'pm' }];
@@ -307,6 +333,14 @@ describe('delivery-vote rules', () => {
     ['not only the frontend, everyone', true],
   ])('hasBroadCue(%s) = %s', (text, expected) => {
     expect(hasBroadCue(text)).toBe(expected);
+  });
+
+  it('combineForRole: explicit exclusion turns a double deliver into unverified only', () => {
+    expect(combineForRole('deliver', 'deliver', null, true)).toBe('unverified');
+    expect(combineForRole('deliver', 'deliver', null, false)).toBe('deliver');
+    expect(combineForRole('withhold', 'withhold', null, true)).toBe('withhold');
+    expect(combineForRole('withhold', 'withhold', 'broad', true)).toBe('unverified');
+    expect(combineForRole('unsure', 'deliver', null, true)).toBe('unverified');
   });
 
   it('combine follows the agreed table', () => {

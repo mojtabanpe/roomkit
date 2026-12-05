@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
-  combine,
+  combineForRole,
   cueVeto,
   detectScope,
   miniLmForRole,
@@ -129,7 +129,12 @@ export class MessageDeliveryService implements OnModuleInit {
     for (const candidate of outside) {
       outcomes.set(
         candidate.id,
-        combine(miniLmForRole(minilm, scope, candidate.role), qwen[candidate.role] ?? 'unsure', veto),
+        combineForRole(
+          miniLmForRole(minilm, scope, candidate.role),
+          qwen[candidate.role] ?? 'unsure',
+          veto,
+          scope.excluded.includes(candidate.role),
+        ),
       );
     }
     const recipients = candidates

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -158,7 +158,7 @@ const mockServer = createServer(async (req, res) => {
       return;
     }
     let output = {
-      decision: /CSS|PostgreSQL/.test(input.text) ? 'exclusive' : 'unsure',
+      decision: /CSS|PostgreSQL/.test(input.text) ? 'exclusive' : /هر دو تحویل|both deliver/.test(input.text) ? 'keep' : 'unsure',
     };
     if (input.text.includes('مقصد ساختگی')) {
       output = { decision: 'exclusive', destination: 'unknown' };
@@ -448,6 +448,12 @@ try {
     assert(!(await panel(recipient)).messages.some(({ id }) => id === irrelevant.id));
     assert.equal(webhookNotices.length, 0);
   }
+  // Later sections need a message that is withheld from the recipient on
+  // every run; with real models the example above may be unverified instead.
+  const withheldFromB = irrelevantForB
+    ? await send('فقط فرانت‌اند: CSS حاشیهٔ کارت را دو پیکسل کم کنید.')
+    : irrelevant;
+  assert(!(await read(b)).some(({ id }) => id === withheldFromB.id), 'fixture-decided scoped message is withheld');
 
   const direct = await send('@بتا فقط فرانت‌اند: بلغور', { type: 'status' });
   assert((await read(b)).some(({ id }) => id === direct.id));
@@ -467,7 +473,7 @@ try {
   assert(initialInbox.items.length >= 4);
   for (const item of initialInbox.items) {
     assertStrictlyRawEvent(item);
-    assert.notEqual(item.message.id, irrelevant.id);
+    assert.notEqual(item.message.id, withheldFromB.id);
   }
   assert(initialInbox.nextCursor);
   // Acking only the LAST item must not acknowledge the earlier ones.
@@ -891,9 +897,31 @@ try {
     excludedSse.items.find((e) => e.message.id === excludedDisputed.id).delivery.verification,
     'unverified',
   );
+  // QA f0e33a9f #2: both models say "deliver" for the explicitly excluded
+  // role -> unverified (never verified), on SSE, Pull, MCP; no Teams text.
+  const bothDeliverTeams = webhookNotices.length;
+  const bothDeliver = [];
+  for (const body of [
+    'Backend only: rotate the cache keys; frontend must not receive this. both deliver',
+    'فقط بک‌اند، فرانت‌اند نباید این را دریافت کند: کلید کش را بچرخانید. هر دو تحویل',
+    'Backend only, except frontend: rotate the cache keys. both deliver',
+  ]) {
+    bothDeliver.push(await send(body, { type: 'status' }));
+  }
+  for (const m of bothDeliver) {
+    await waitFor(() => excludedSse.items.some((e) => e.message.id === m.id));
+    assert.equal(excludedSse.items.find((e) => e.message.id === m.id).delivery.verification, 'unverified', m.body);
+    const pulled = (await gatewayInboxFor(thirdKey)).find((e) => e.message.id === m.id);
+    assert.equal(pulled?.delivery.verification, 'unverified', m.body);
+    assert.equal((await read(outsider)).find(({ id }) => id === m.id).unverifiedRecipients.length, 1);
+  }
+  await sleep(150);
+  for (const m of bothDeliver) {
+    assert(!webhookNotices.slice(bothDeliverTeams).some((n) => JSON.stringify(n).includes(m.body)), 'no Teams text');
+  }
   excludedSse.abort.abort();
   await excludedSse.consume;
-  console.log('PASS excluded named role is voted on: withheld on MCP, panel, Pull, SSE, Teams; disagreement -> unverified');
+  console.log('PASS excluded named role is voted on: withheld on MCP, panel, Pull, SSE, Teams; disagreement or double deliver -> unverified');
 
   // 8. Local Client Bridges against simulated endpoints (Antigravity, Claude Code Channel, Generic HTTP)
   const sidecarConfig = JSON.parse(
@@ -1165,15 +1193,15 @@ try {
     const has = (messages, message) => messages.some(({ id }) => id === message.id);
     const reply = replies[0];
     for (const { acc, client, selected } of [
-      { acc: sender, client: a, selected: [irrelevant, reply] },
+      { acc: sender, client: a, selected: [withheldFromB, reply] },
       { acc: recipient, client: b, selected: [reply] },
-      { acc: third, client: outsider, selected: [irrelevant] },
+      { acc: third, client: outsider, selected: [withheldFromB] },
     ]) {
       const timeline = await panel(acc);
       const inbox = await read(client);
       assert(has(timeline.messages, preUpgrade));
       assert(has(inbox, preUpgrade));
-      for (const restricted of [irrelevant, reply]) {
+      for (const restricted of [withheldFromB, reply]) {
         const allowed = selected.includes(restricted);
         assert.equal(has(timeline.messages, restricted), allowed);
         assert.equal(has(inbox, restricted), allowed);
@@ -1310,7 +1338,7 @@ try {
   const recipientSuffix = laterEvent.eventId.split('_').pop();
   const foreignAck = await b.callTool({
     name: 'inbox_ack',
-    arguments: { channel, eventIds: [`evt_${irrelevant.id}_${recipientSuffix}`] },
+    arguments: { channel, eventIds: [`evt_${withheldFromB.id}_${recipientSuffix}`] },
   });
   assert.equal(foreignAck.isError, true);
 
@@ -1381,6 +1409,50 @@ try {
   await call(b, 'inbox_ack', { channel, eventIds: [lateEvent.eventId] });
   assert.deepEqual((await gatewayInbox(recipientKey)).items, []);
   console.log('PASS late-committed older publish stays in default Pull and SSE until acknowledged');
+
+  // 10c. QA f0e33a9f #1: the send_message guard has no recency window. 400
+  // newer unverified deliveries to the same person in the same channel; the
+  // oldest one is still found by explicit reference and by text overlap.
+  const loadDb = new Pg({ connectionString: database.href });
+  await loadDb.connect();
+  let crowded;
+  try {
+    crowded = await loadDb.query(
+      `INSERT INTO agent_messages ("roomId","authorId","authorName",type,status,body,recipients,"unverifiedRecipients","createdAt","publishedAt")
+       SELECT p."roomId",p."authorId",p."authorName",'status','approved','synthetic crowd item '||n||' token'||md5(n::text),
+              p.recipients,p."unverifiedRecipients",now()+n*interval '1 millisecond',now()+n*interval '1 millisecond'
+       FROM agent_messages p CROSS JOIN generate_series(1,400) n WHERE p.id=$1 RETURNING id`,
+      [disputed.id],
+    );
+    const plan = await loadDb.query(
+      `EXPLAIN SELECT id FROM agent_messages message WHERE message."roomId"=$1 AND message.status='approved'
+         AND message."unverifiedRecipients" <> '[]'::jsonb AND message."unverifiedRecipients" ?| ARRAY[$2]::text[]`,
+      [disputed.roomId ?? (await loadDb.query('SELECT "roomId" FROM agent_messages WHERE id=$1', [disputed.id])).rows[0].roomId, recipientMemberId],
+    );
+    console.log('NOTE guard query plan:', plan.rows.map((r) => r['QUERY PLAN'].trim()).join(' | ').slice(0, 300));
+  } finally {
+    await loadDb.end();
+  }
+  assert.equal(crowded.rowCount, 400);
+  const guardTimes = [];
+  for (const [label, args] of [
+    ['quotedMessageIds (QA case)', { body: '@آلفا پاسخ آزمایشی به ارجاع قدیمی', quotedMessageIds: [disputed.id] }],
+    ['replyToMessageId', { body: 'بررسی مستقل', replyToMessageId: disputed.id }],
+    ['id in text', { body: 'دربارهٔ پیام ' + disputed.id }],
+    ['verbatim quote of the oldest', { body: 'نقل: ' + disputed.body }],
+    ['quote of a crowd item', { body: 'نقل: synthetic crowd item 17 token' + createHash('md5').update('17').digest('hex') }],
+  ]) {
+    const started = Date.now();
+    const attempt = await b.callTool({ name: 'send_message', arguments: { channel, type: 'answer', ...args } });
+    guardTimes.push(Date.now() - started);
+    assert.equal(attempt.isError, true, label);
+    assert.match(attempt.content[0].text, /تأییدنشده|escalate_to_owner/, label);
+  }
+  const unrelatedStart = Date.now();
+  const stillAllowed = await call(b, 'send_message', { channel, type: 'status', body: 'گزارش وضعیت مستقل پس از بار: همه‌چیز آماده است.' });
+  guardTimes.push(Date.now() - unrelatedStart);
+  assert(stillAllowed.message.id);
+  console.log('PASS send_message guard with 401 unverified deliveries: oldest still refused (fields, id, quote); ms', JSON.stringify(guardTimes));
 
   if (realDelivery) assert.equal(deliveryEvaluations, 1);
   if (realQwen) assert.equal(qwenEvaluations, 1);

@@ -416,3 +416,18 @@ export function combine(minilm: Verdict, qwen: Verdict, veto: string | null): Ou
   if (minilm === 'deliver' && qwen === 'deliver') return 'deliver';
   return 'unverified';
 }
+
+/**
+ * Outcome for one role. A role the text explicitly excludes ("Y must not",
+ * «نه Y», "except Y") is never delivered verified: when both models still say
+ * "deliver", the rule and the models disagree, so it is `unverified`.
+ */
+export function combineForRole(
+  minilm: Verdict,
+  qwen: Verdict,
+  veto: string | null,
+  explicitlyExcluded: boolean,
+): Outcome {
+  const outcome = combine(minilm, qwen, veto);
+  return explicitlyExcluded && outcome === 'deliver' ? 'unverified' : outcome;
+}

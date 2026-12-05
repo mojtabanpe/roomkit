@@ -32,7 +32,7 @@ import {
   isUnverifiedFor,
   parseDeliveryEventId,
 } from './agent-delivery-event';
-import { referencesMessage, repeatsText } from './unverified-echo';
+import { repeatsText } from './unverified-echo';
 import { AgentConnection } from '../database/entities/agent-connection.entity';
 import {
   AgentMember,
@@ -117,6 +117,7 @@ export interface InviteMemberInput {
   teamRole?: string;
 }
 
+const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const MENTION_PATTERN = /(?:^|\s)@([\p{L}\p{N}_\-\u200c]+)/gu;
 
 /** Persian and English aliases for team roles used in @mentions. */
@@ -926,40 +927,71 @@ export class AgentRoomService implements OnModuleInit {
       ? members.filter((m) => m.personUserId === author.personUserId).map(({ id }) => id)
       : [author.id];
     if (!own.includes(author.id)) own.push(author.id);
-    const tagged = await this.messages
-      .createQueryBuilder('message')
-      .select(['message.id', 'message.body', 'message.summary'])
-      .where('message."roomId" = :roomId', { roomId: room.id })
-      .andWhere('message.status = :status', { status: 'approved' })
-      .andWhere('message."unverifiedRecipients" ?| ARRAY[:...own]::text[]', { own })
-      .orderBy('message.createdAt', 'DESC')
-      .take(200)
-      .getMany();
-    if (tagged.length === 0) return;
+    const refuse = (): never => {
+      throw new ForbiddenException(
+        'این پیام به یک تحویل تأییدنشده ارجاع می‌دهد یا متن آن را تکرار می‌کند؛ ارسال آن مجاز نیست. آن پیام را فقط با escalate_to_owner به مالک بسپار.',
+      );
+    };
+    // Every unverified delivery of this person in this channel, with no
+    // recency window. Uses the partial GIN index on unverifiedRecipients.
+    const unverifiedOf = () =>
+      this.messages
+        .createQueryBuilder('message')
+        .where('message."roomId" = :roomId', { roomId: room.id })
+        .andWhere('message.status = :status', { status: 'approved' })
+        .andWhere(`message."unverifiedRecipients" <> '[]'::jsonb`)
+        .andWhere('message."unverifiedRecipients" ?| ARRAY[:...own]::text[]', { own });
 
     const texts = [
       input.body,
       input.summary,
       ...(input.sections ?? []).map(({ text }) => text),
     ];
+
+    // 1. Explicit references (fields, or a message id written in the text):
+    //    one indexed lookup by id, whatever the age of the message.
     const references = new Set(
       [input.replyToMessageId, input.correctsMessageId, ...(input.quotedMessageIds ?? [])]
         .filter((id): id is string => Boolean(id))
         .map((id) => id.toLowerCase()),
     );
-    for (const message of tagged) {
-      const referenced =
-        references.has(message.id.toLowerCase()) || referencesMessage(message.id, texts);
-      const repeated = texts.some(
-        (text) =>
-          typeof text === 'string' &&
-          (repeatsText(message.body, text) || (message.summary ? repeatsText(message.summary, text) : false)),
-      );
-      if (referenced || repeated) {
-        throw new ForbiddenException(
-          'این پیام به یک تحویل تأییدنشده ارجاع می‌دهد یا متن آن را تکرار می‌کند؛ ارسال آن مجاز نیست. آن پیام را فقط با escalate_to_owner به مالک بسپار.',
+    for (const text of texts) {
+      for (const match of String(text ?? '').matchAll(UUID_IN_TEXT)) references.add(match[0].toLowerCase());
+    }
+    if (references.size > 0) {
+      const referenced = await unverifiedOf()
+        .andWhere('message.id IN (:...references)', { references: [...references] })
+        .getCount();
+      if (referenced > 0) refuse();
+    }
+
+    // 2. Text overlap: every unverified delivery of this person in this
+    //    channel, read in keyset pages (no cap).
+    let after: { createdAt: Date; id: string } | null = null;
+    for (;;) {
+      const page = unverifiedOf()
+        .select(['message.id', 'message.body', 'message.summary', 'message.createdAt'])
+        .orderBy('message.createdAt', 'ASC')
+        .addOrderBy('message.id', 'ASC')
+        .take(500);
+      if (after) {
+        page.andWhere(
+          '(message."createdAt" > :afterAt OR (message."createdAt" = :afterAt AND message.id > :afterId))',
+          { afterAt: after.createdAt, afterId: after.id },
         );
       }
+      const rows = await page.getMany();
+      for (const message of rows) {
+        const repeated = texts.some(
+          (text) =>
+            typeof text === 'string' &&
+            (repeatsText(message.body, text) || (message.summary ? repeatsText(message.summary, text) : false)),
+        );
+        if (repeated) refuse();
+      }
+      if (rows.length < 500) return;
+      const last = rows[rows.length - 1];
+      after = { createdAt: last.createdAt, id: last.id };
     }
   }
 

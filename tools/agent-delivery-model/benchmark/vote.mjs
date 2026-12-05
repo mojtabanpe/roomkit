@@ -129,7 +129,7 @@ for (const file of files) {
       const veto = vote.cueVeto(scope.content);
       const [m, q] = await Promise.all([scope.role ? minilm(scope) : 'unsure', qwen(scope, otherRoles)]);
       outcomes = Object.fromEntries(
-        otherRoles.map((role) => [role, vote.combine(vote.miniLmForRole(m, scope, role), q.verdicts[role], veto)]),
+        otherRoles.map((role) => [role, vote.combineForRole(vote.miniLmForRole(m, scope, role), q.verdicts[role], veto, scope.excluded.includes(role))]),
       );
       detail = { invoked: true, mode: vote.qwenMode(scope), scope: scope.role, voteRoles: otherRoles, veto, minilm: m, qwen: q.verdicts, qwenMs: q.ms, qwenError: q.error };
     }
