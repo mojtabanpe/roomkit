@@ -97,6 +97,20 @@ export class CreateDraftDto {
   @IsOptional()
   @IsUUID()
   correctsMessageId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  idempotencyKey?: string;
+}
+
+export class HandleAgentMessageDto {
+  @IsIn(['reply', 'escalate'])
+  action!: 'reply' | 'escalate';
+
+  @IsOptional()
+  @IsString()
+  @Length(1, 2000)
+  body?: string;
 }
 
 export class RejectDraftDto {

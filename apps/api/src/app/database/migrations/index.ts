@@ -8,6 +8,7 @@ import { AddAgentRooms1789000000000 } from './1789000000000-AddAgentRooms';
 import { AddAgentPairToken1789100000000 } from './1789100000000-AddAgentPairToken';
 import { AddAgentHub1789200000000 } from './1789200000000-AddAgentHub';
 import { PublishPendingMessages1789300000000 } from './1789300000000-PublishPendingMessages';
+import { AgentMessageHandling1789600000000 } from './1789600000000-AgentMessageHandling';
 import { AgentOAuth1789400000000 } from './1789400000000-AgentOAuth';
 
 /**
@@ -32,4 +33,5 @@ export const MIGRATIONS = [
   AddAgentHub1789200000000,
   PublishPendingMessages1789300000000,
   AgentOAuth1789400000000,
+  AgentMessageHandling1789600000000,
 ];

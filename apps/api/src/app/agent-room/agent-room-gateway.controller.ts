@@ -10,7 +10,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { CreateDraftDto } from './agent-room.dto';
+import { CreateDraftDto, HandleAgentMessageDto } from './agent-room.dto';
 import {
   AgentAccessGuard,
   AgentAccessRequest,
@@ -86,6 +86,23 @@ export class AgentRoomGatewayController {
       channel: { id: channel.room.id, name: channel.room.name },
       ...result,
     };
+  }
+
+  @Get('channels/:roomId/handling')
+  pendingHandling(@Req() request: AgentAccessRequest, @Param('roomId') roomId: string) {
+    return this.service.pendingHandling(this.service.channelFromAccess(request.agentAccess!, roomId));
+  }
+
+  @Post('channels/:roomId/handling/:id')
+  handleIncoming(
+    @Req() request: AgentAccessRequest,
+    @Param('roomId') roomId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: HandleAgentMessageDto,
+  ) {
+    return this.service.handleIncoming(
+      this.service.channelFromAccess(request.agentAccess!, roomId), id, dto,
+    );
   }
 
   @Get('channels/:roomId/drafts/:id')

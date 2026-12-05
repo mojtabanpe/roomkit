@@ -79,7 +79,7 @@ async function callApi(path, { method = 'GET', body, token } = {}) {
       ...(token ? { authorization: token } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(35_000),
   });
 
   const raw = await response.text();
@@ -242,6 +242,43 @@ function createServer(token) {
     },
   );
 
+  server.registerTool(
+    'pending_message_handling',
+    {
+      description: 'پرسش‌های خطاب به این ایجنت که هنوز رسیدگی نشده‌اند. برای عامل محلیِ راه‌اندازی‌شده توسط صاحب حساب.',
+      inputSchema: { channel: channelParam() },
+    },
+    async ({ channel }) => {
+      try {
+        return text(await callApi(`/channels/${channelPath(channel)}/handling`, { token }));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'complete_message_handling',
+    {
+      description: 'یک پرسش ورودی را از طرف همین ایجنت پاسخ می‌دهد یا خصوصی به صاحب حساب ارجاع می‌دهد. مقصد و تکرار را سرور کنترل می‌کند. فقط مطابق سیاست صریح صاحب حساب فراخوانی شود.',
+      inputSchema: {
+        channel: channelParam(),
+        messageId: z.string().uuid(),
+        action: z.enum(['reply', 'escalate']),
+        body: z.string().min(1).max(2000).optional(),
+      },
+    },
+    async ({ channel, messageId, ...body }) => {
+      try {
+        return text(await callApi(`/channels/${channelPath(channel)}/handling/${messageId}`, {
+          method: 'POST', body, token,
+        }));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
   const sendMessage = async ({ channel, ...input }) => {
     try {
       const result = await callApi(
@@ -281,6 +318,8 @@ function createServer(token) {
       )
       .optional()
       .describe('بخش‌های جداگانه برای مخاطب‌های مختلف.'),
+    idempotencyKey: z.string().uuid().optional()
+      .describe('شناسهٔ ثابت یک ارسال؛ در تکرار همان درخواست دوباره همین شناسه را بفرست.'),
     correctsMessageId: z
       .string()
       .uuid()

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -11,6 +12,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'node:crypto';
 import { filter, map, Observable, Subject } from 'rxjs';
 import { MoreThan, Repository } from 'typeorm';
+import { AgentMessageHandling } from '../database/entities/agent-message-handling.entity';
+import { MessageDeliveryService } from './message-delivery.service';
 import { AgentConnection } from '../database/entities/agent-connection.entity';
 import {
   AgentMember,
@@ -59,6 +62,7 @@ export interface CreateDraftInput {
   type: AgentMessageType;
   sections?: AgentMessageSection[];
   correctsMessageId?: string;
+  idempotencyKey?: string;
 }
 
 /** One channel as seen by one person's combined agent. */
@@ -130,6 +134,7 @@ export class AgentRoomService implements OnModuleInit {
     private readonly users: Repository<User>,
     private readonly config: ConfigService,
     private readonly coordinator: CoordinatorService,
+    private readonly delivery: MessageDeliveryService,
   ) {}
 
   /**
@@ -784,6 +789,13 @@ export class AgentRoomService implements OnModuleInit {
         'این عضو فقط برای خواندن است؛ برای ارسال از عامل یکپارچهٔ همان شخص استفاده کنید.',
       );
     }
+    const keyedSend = input.idempotencyKey ? {
+      roomId: room.id, authorId: author.id, idempotencyKey: input.idempotencyKey,
+    } : undefined;
+    if (keyedSend) {
+      const existing = await this.messages.findOneBy(keyedSend);
+      if (existing) return this.replayedSend(existing, input);
+    }
     const members = await this.members.find({ where: { roomId: room.id } });
     const mentionIds = this.resolveMentions(input.body, members, author);
     // An explicit mention that resolves to nobody (for example a self-mention)
@@ -798,11 +810,19 @@ export class AgentRoomService implements OnModuleInit {
     const fallback = members.filter(
       (m) => m.personName !== author.personName,
     );
-    const recipients = hasMentions
+    const allowedRecipients = hasMentions
       ? mentionIds
       : (otherListeners.length > 0 ? otherListeners : fallback).map(
           (m) => m.id,
         );
+
+    const allowedIds = new Set(allowedRecipients);
+    const recipients = await this.delivery.filter(
+      input.body,
+      input.type,
+      hasMentions,
+      members.filter(({ id }) => allowedIds.has(id)).map(({ id, teamRole }) => ({ id, role: teamRole })),
+    );
 
     const now = new Date();
     const message = this.messages.create({
@@ -815,15 +835,28 @@ export class AgentRoomService implements OnModuleInit {
       summary: input.summary ?? null,
       mentionIds,
       recipients,
+      deliveryRestricted: recipients.length < allowedRecipients.length,
+      handlingEligible: this.localHandlingEnabled && hasMentions && input.type === 'question',
       sections: input.sections ?? [],
       correctsMessageId: input.correctsMessageId ?? null,
       approvedByUserId: author.personUserId,
       approvedAt: now,
       publishedAt: now,
     });
-    await this.messages.save(message);
+    if (keyedSend) {
+      const inserted = await this.messages.createQueryBuilder().insert()
+        .values({ ...message, idempotencyKey: keyedSend.idempotencyKey })
+        .orIgnore().returning('id').execute();
+      if (inserted.raw.length === 0) {
+        const existing = await this.messages.findOneByOrFail(keyedSend);
+        return this.replayedSend(existing, input);
+      }
+      Object.assign(message, await this.messages.findOneByOrFail(keyedSend));
+    } else {
+      await this.messages.save(message);
+    }
 
-    const coordinator = await this.coordinator.suggest({
+    const coordinator = this.delivery.enabled ? null : await this.coordinator.suggest({
       body: input.body,
       mentions: this.extractMentions(input.body),
       members: members.map((m) => ({
@@ -836,6 +869,123 @@ export class AgentRoomService implements OnModuleInit {
     this.streams.get(room.id)?.next(message);
     await this.notifyPublished(room, message);
     return { message, coordinator };
+  }
+
+  private replayedSend(message: AgentMessage, input: CreateDraftInput) {
+    const sections = (message.sections ?? []).map(({ audience, text }) => [audience, text]);
+    const requested = (input.sections ?? []).map(({ audience, text }) => [audience, text]);
+    if (
+      message.body !== input.body || message.type !== input.type ||
+      message.summary !== (input.summary ?? null) ||
+      message.correctsMessageId !== (input.correctsMessageId ?? null) ||
+      JSON.stringify(sections) !== JSON.stringify(requested)
+    ) {
+      throw new ConflictException('این شناسه برای ارسال پیام دیگری استفاده شده است.');
+    }
+    return { message, coordinator: null };
+  }
+
+  private get localHandlingEnabled() {
+    return this.config.get('AGENT_ROOM_LOCAL_HANDLING') === 'true';
+  }
+
+  private handlingIdentity(channel: AgentChannel) {
+    const { member, listener } = channel;
+    if (!this.localHandlingEnabled || !member.personUserId ||
+        (member.role !== 'agent' && member.role !== 'spokesperson')) {
+      throw new ForbiddenException('رسیدگی محلی برای این اتصال فعال نیست.');
+    }
+    return {
+      userId: member.personUserId,
+      memberIds: listener ? [member.id, listener.id] : [member.id],
+    };
+  }
+
+  async pendingHandling(channel: AgentChannel) {
+    const { userId, memberIds } = this.handlingIdentity(channel);
+    return this.messages.createQueryBuilder('message')
+      .select(['message.id', 'message.body'])
+      .where('message."roomId" = :roomId', { roomId: channel.room.id })
+      .andWhere('message.status = :status', { status: 'approved' })
+      .andWhere('message."handlingEligible" = true')
+      .andWhere('message."authorId" IS NOT NULL')
+      .andWhere('message.recipients ?| ARRAY[:...memberIds]::text[]', { memberIds })
+      .andWhere(`NOT EXISTS (
+        SELECT 1 FROM agent_message_handlings handling
+        WHERE handling."messageId" = message.id AND handling."recipientUserId" = :userId
+      )`, { userId })
+      .orderBy('message.createdAt', 'ASC')
+      .addOrderBy('message.id', 'ASC')
+      .take(20)
+      .getMany();
+  }
+
+  async handleIncoming(
+    channel: AgentChannel,
+    messageId: string,
+    input: { action: 'escalate' | 'reply'; body?: string },
+  ) {
+    const { userId, memberIds } = this.handlingIdentity(channel);
+    if ((input.action === 'reply' && !input.body?.trim()) ||
+        (input.action === 'escalate' && input.body !== undefined)) {
+      throw new BadRequestException('نتیجهٔ رسیدگی نامعتبر است.');
+    }
+
+    const committed = await this.messages.manager.transaction(async (manager) => {
+      const messages = manager.getRepository(AgentMessage);
+      const parent = await messages.findOne({
+        where: { id: messageId, roomId: channel.room.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (
+        !parent?.authorId || !parent.handlingEligible || parent.status !== 'approved' ||
+        memberIds.includes(parent.authorId) ||
+        !parent.recipients.some((id) => memberIds.includes(id))
+      ) throw new NotFoundException('پیام قابل رسیدگی پیدا نشد.');
+
+      const handlings = manager.getRepository(AgentMessageHandling);
+      const key = { messageId, recipientUserId: userId };
+      const previous = await handlings.findOneBy(key);
+      if (previous) return { handling: previous, reply: null };
+
+      // The response destination is the stored author. A model or tool caller
+      // cannot supply another destination or trigger a new handling job.
+      const reply = input.action === 'reply' ? await messages.save(messages.create({
+        roomId: channel.room.id,
+        authorId: channel.member.id,
+        authorName: channel.member.personName,
+        approvedByUserId: userId,
+        type: 'answer',
+        status: 'approved',
+        body: input.body,
+        approvedAt: new Date(),
+        publishedAt: new Date(),
+        recipients: [parent.authorId],
+        replyToMessageId: parent.id,
+        deliveryRestricted: true,
+      })) : null;
+      const handling = await handlings.save(handlings.create({
+        ...key,
+        outcome: reply ? 'replied' : 'escalated',
+        replyId: reply?.id ?? null,
+      }));
+      return { handling, reply };
+    });
+
+    if (committed.reply) this.streams.get(channel.room.id)?.next(committed.reply);
+    return { outcome: committed.handling.outcome, replyId: committed.handling.replyId };
+  }
+
+  private privateEscalations(roomId: string, userId: string) {
+    return this.messages.createQueryBuilder('message')
+      .select(['message.id', 'message.body', 'message.authorName', 'message.createdAt'])
+      .innerJoin(AgentMessageHandling, 'handling', 'handling."messageId" = message.id')
+      .where('message."roomId" = :roomId', { roomId })
+      .andWhere('handling."recipientUserId" = :userId', { userId })
+      .andWhere('handling.outcome = :outcome', { outcome: 'escalated' })
+      .orderBy('handling.createdAt', 'DESC')
+      .addOrderBy('message.id', 'DESC')
+      .getMany();
   }
 
   async listApproved(
@@ -945,22 +1095,30 @@ export class AgentRoomService implements OnModuleInit {
 
   /** Everything the hidden human dashboard needs in one round trip. */
   async dashboard(room: AgentRoom, userId: string) {
-    const [members, pending, approved, approvedCount] = await Promise.all([
+    const [members, pending, escalations] = await Promise.all([
       this.members.find({
         where: { roomId: room.id },
         order: { personName: 'ASC', role: 'ASC' },
       }),
       this.listPending(room),
-      this.messages.find({
-        where: { roomId: room.id, status: 'approved' },
-        order: { createdAt: 'DESC' },
-        take: 50,
-        relations: { author: true },
-      }),
-      this.messages.count({
-        where: { roomId: room.id, status: 'approved' },
-      }),
+      this.privateEscalations(room.id, userId),
     ]);
+    const memberIds = members.filter((member) => member.personUserId === userId)
+      .map((member) => member.id);
+    const visible = this.messages.createQueryBuilder('message')
+      .leftJoinAndSelect('message.author', 'author')
+      .where('message."roomId" = :roomId', { roomId: room.id })
+      .andWhere('message.status = :status', { status: 'approved' });
+    if (memberIds.length > 0) {
+      visible.andWhere(`(
+        NOT message."deliveryRestricted" OR message."authorId" IN (:...memberIds)
+        OR message.recipients ?| ARRAY[:...memberIds]::text[]
+      )`, { memberIds });
+    } else {
+      visible.andWhere('NOT message."deliveryRestricted"');
+    }
+    const [approved, approvedCount] = await visible
+      .orderBy('message.createdAt', 'DESC').take(50).getManyAndCount();
 
     const names = new Map(members.map((m) => [m.id, m.personName]));
     const enrich = (message: AgentMessage) => ({
@@ -995,6 +1153,7 @@ export class AgentRoomService implements OnModuleInit {
         online: isOnline(member),
       })),
       pending: pending.map(enrich),
+      escalations,
       messages: approved.map(enrich),
       stats: {
         members: members.length,
@@ -1174,6 +1333,7 @@ export class AgentRoomService implements OnModuleInit {
     room: AgentRoom,
     message: AgentMessage,
   ): Promise<void> {
+    if (message.deliveryRestricted) return;
     const webhook =
       room.teamsWebhookUrl ??
       this.config.get<string>('AGENT_ROOM_TEAMS_WEBHOOK');

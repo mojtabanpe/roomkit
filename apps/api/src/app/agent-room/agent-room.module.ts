@@ -23,6 +23,7 @@ import {
   RoomSecretGuard,
 } from './agent-room.guards';
 import { AgentRoomService } from './agent-room.service';
+import { MessageDeliveryService } from './message-delivery.service';
 import { CoordinatorService } from './coordinator.service';
 
 @Module({
@@ -49,6 +50,7 @@ import { CoordinatorService } from './coordinator.service';
   providers: [
     AgentRoomService,
     CoordinatorService,
+    MessageDeliveryService,
     AgentOAuthService,
     RoomSecretGuard,
     AgentTokenGuard,

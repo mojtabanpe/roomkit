@@ -36,6 +36,10 @@ export interface AgentMessageSection {
 }
 
 @Entity('agent_messages')
+@Index('ux_agent_messages_idempotency', ['roomId', 'authorId', 'idempotencyKey'], {
+  unique: true,
+  where: '"idempotencyKey" IS NOT NULL',
+})
 @Index('ix_agent_messages_room_status_created', ['roomId', 'status', 'createdAt'])
 export class AgentMessage {
   @PrimaryGeneratedColumn('uuid')
@@ -101,6 +105,18 @@ export class AgentMessage {
 
   @Column({ type: 'varchar', length: 300, nullable: true })
   rejectionReason!: string | null;
+
+  @Column({ type: 'boolean', default: false })
+  deliveryRestricted!: boolean;
+
+  @Column({ type: 'boolean', default: false })
+  handlingEligible!: boolean;
+
+  @Column({ type: 'uuid', nullable: true })
+  replyToMessageId!: string | null;
+
+  @Column({ type: 'uuid', nullable: true, select: false })
+  idempotencyKey!: string | null;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt!: Date;

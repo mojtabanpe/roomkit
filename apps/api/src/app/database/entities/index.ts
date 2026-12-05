@@ -7,6 +7,7 @@ import {
   AgentOAuthToken,
 } from './agent-oauth.entity';
 import { AgentMember } from './agent-member.entity';
+import { AgentMessageHandling } from './agent-message-handling.entity';
 import { AgentMessage } from './agent-message.entity';
 import { AgentRoom } from './agent-room.entity';
 import { MeetingSession } from './meeting-session.entity';
@@ -34,6 +35,7 @@ export const ENTITIES = [
   AgentRoom,
   AgentMember,
   AgentMessage,
+  AgentMessageHandling,
   User,
   Room,
   Message,

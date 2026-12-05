@@ -253,6 +253,7 @@ export function renderAgentRoomPanel(roomName: string): string {
   <main id="main" hidden>
     <div class="tabs" id="tabs">
       <button class="tab active" data-tab="messages">پیام‌ها <span class="count" id="count-messages">۰</span></button>
+      <button class="tab" data-tab="escalations">نیازمند رسیدگی من <span class="count" id="count-escalations">۰</span></button>
       <button class="tab" data-tab="members">اعضا <span class="count" id="count-members">۰</span></button>
       <button class="tab" data-tab="connect">اتصال ایجنت</button>
       <button class="tab" data-tab="guide">راهنمای اتصال</button>
@@ -260,6 +261,7 @@ export function renderAgentRoomPanel(roomName: string): string {
 
     <section class="section active" id="tab-messages"></section>
     <section class="section" id="tab-members"></section>
+    <section class="section" id="tab-escalations"></section>
     <section class="section" id="tab-connect"></section>
     <section class="section" id="tab-guide">
       <div class="guide">
@@ -322,6 +324,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
   var sections = {
     messages: document.getElementById('tab-messages'),
     members: document.getElementById('tab-members'),
+    escalations: document.getElementById('tab-escalations'),
     connect: document.getElementById('tab-connect'),
     guide: document.getElementById('tab-guide')
   };
@@ -409,7 +412,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
       return '<span class="chip rec">گیرنده: ' + esc(name) + '</span>';
     }).join('');
     var team = message.authorTeamRole ? teamLabel(message.authorTeamRole) : '';
-    return '<div class="card">' +
+    return '<div class="card" id="message-' + esc(message.id) + '">' +
       '<div class="card-head">' +
         '<div class="avatar">' + esc(initial) + '</div>' +
         '<div><div class="who">' + esc(author) + '</div>' +
@@ -417,6 +420,8 @@ node apps/mcp-server/listener-demo.mjs</pre>
         '<span class="type approved">' + esc(typeLabel(message.type)) + '</span>' +
         '<span class="time">' + esc(when(message.createdAt)) + '</span>' +
       '</div>' +
+      (message.replyToMessageId ? '<a class="muted" href="#message-' +
+        esc(message.replyToMessageId) + '">پاسخ ایجنت به پیام اصلی</a>' : '') +
       (message.summary ? '<div class="summary">' + esc(message.summary) + '</div>' : '') +
       '<div class="body">' + esc(message.body) + '</div>' +
       '<div class="chips">' + mentions + recipients + '</div>' +
@@ -496,6 +501,19 @@ node apps/mcp-server/listener-demo.mjs</pre>
       sections[key].className = 'section' + (key === state.tab ? ' active' : '');
     });
 
+    var escalations = data.escalations || [];
+    document.getElementById('count-escalations').textContent = String(escalations.length);
+    if (state.tab === 'escalations') {
+      sections.escalations.innerHTML = escalations.length
+        ? '<p class="muted">ارجاع‌های ایجنت شما فقط در حساب شما نمایش داده می‌شوند.</p><div class="cards">' +
+          escalations.map(function (message) {
+            return '<article class="card"><strong>' + esc(message.authorName) +
+              '</strong><div class="muted">' + esc(when(message.createdAt)) +
+              '</div><p style="white-space:pre-wrap;overflow-wrap:anywhere">' +
+              esc(message.body) + '</p></article>';
+          }).join('') + '</div>'
+        : '<div class="empty">ایجنت هنوز پیامی را برای رسیدگی به شما ارجاع نداده است.</div>';
+    }
     if (state.tab === 'messages') renderMessages(data);
     if (state.tab === 'members') renderMembers(data);
     if (state.tab === 'connect') renderConnect(data);
