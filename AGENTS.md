@@ -265,22 +265,20 @@ Two workflows, both on `master` (not `main` — the repo has no `main`):
   `LIVEKIT_*`) — those are throwaway CI literals, not secrets. There is no
   `typecheck` target in this workspace; don't add it back to the task list
   without generating one first.
-- `.github/workflows/deploy.yml` — triggered by `workflow_run` on a _green_ CI,
-  plus `workflow_dispatch`. Builds `apps/{api,web}/Dockerfile` (the `web` image
-  contains the public, dashboard and tenant Angular bundles), pushes to
-  `ghcr.io/<repo>-{api,web}` tagged `latest` + commit SHA, then over SSH rsyncs
-  `deploy/` to `/opt/roomkit`, rewrites `API_IMAGE`/`WEB_IMAGE` in the server's
-  `.env` to that SHA, and `docker compose up -d`. Rolling back = re-run with an
-  older SHA in those two lines.
+- `.github/workflows/deploy.yml` — `publish` and `publish_rollback` build
+  candidates and report immutable digests without touching the server.
+  Green CI on `master` and manual `release` can apply an approved revision
+  through the server-owned release entrypoint. Manual `rollback` restores
+  only the pinned API and MCP pair. See [production release instructions](deploy/RELEASE.md).
 
 Node is pinned to **24** in both Dockerfiles and CI. Node 20 ships npm 10, which
 resolves this lockfile differently (`chokidar`/`readdirp` come out missing) and
 fails `npm ci`; don't downgrade without regenerating the lockfile.
 
-Required repository secrets: `SSH_HOST`, `SSH_USER`, `SSH_PRIVATE_KEY`,
-optionally `SSH_PORT`. GHCR uses the built-in `GITHUB_TOKEN`. The `deploy` job
-targets the `production` environment, so adding required reviewers there gives
-you a manual gate.
+Required production environment secrets are `SSH_HOST`, `SSH_USER`,
+`SSH_PRIVATE_KEY`, and `SSH_KNOWN_HOSTS`, with optional `SSH_PORT`. The
+server deploy key must be restricted to the installed release entrypoint.
+Image publishing uses the built-in `GITHUB_TOKEN`.
 
 ## Deployment
 

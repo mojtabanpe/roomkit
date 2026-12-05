@@ -1,11 +1,8 @@
 # Production stack for roomkit.ir. Lives on the VPS at /opt/roomkit alongside a
-# .env file (never committed — see .env.example for the keys it must contain).
+# .env file (never committed; see .env.production.example).
 #
-#   docker compose -f compose.prod.yaml pull
-#   docker compose -f compose.prod.yaml up -d
-#
-# The deploy workflow (.github/workflows/deploy.yml) runs exactly that after
-# pushing fresh images to GHCR.
+# Start this stack through the installed roomkit-release entrypoint.
+# It supplies the three approved immutable image references.
 
 name: roomkit
 
@@ -27,7 +24,7 @@ services:
     # Not published: only the api container talks to it.
 
   api:
-    image: ${API_IMAGE}
+    image: ${ROOMKIT_RELEASE_API_IMAGE:?Use the managed roomkit-release entrypoint}
     restart: unless-stopped
     depends_on:
       postgres:
@@ -36,8 +33,8 @@ services:
       NODE_ENV: production
       PORT: 3000
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      # Escape hatch only. Migrations run at boot; see AGENTS.md → Migrations.
-      DB_SYNCHRONIZE: ${DB_SYNCHRONIZE:-false}
+      # Production always runs migrations at boot.
+      DB_SYNCHRONIZE: 'false'
       ADMIN_TOKEN: ${ADMIN_TOKEN}
       USAGE_SWEEP_SECONDS: ${USAGE_SWEEP_SECONDS:-60}
       CORS_ORIGIN: ${CORS_ORIGIN}
@@ -103,7 +100,7 @@ services:
   # token; the room secret stays in this container's environment and is never
   # sent to clients. Not published on the host — only nginx talks to it.
   mcp:
-    image: ${MCP_IMAGE}
+    image: ${ROOMKIT_RELEASE_MCP_IMAGE:?Use the managed roomkit-release entrypoint}
     restart: unless-stopped
     depends_on:
       - api
@@ -127,7 +124,7 @@ services:
       start_period: 10s
 
   web:
-    image: ${WEB_IMAGE}
+    image: ${ROOMKIT_RELEASE_WEB_IMAGE:?Use the managed roomkit-release entrypoint}
     restart: unless-stopped
     depends_on:
       - api
