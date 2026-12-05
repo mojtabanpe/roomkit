@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsArray,
   IsIn,
@@ -7,10 +7,19 @@ import {
   IsUUID,
   Length,
   MaxLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { AgentRole } from '../database/entities/agent-member.entity';
 import { AgentMessageType } from '../database/entities/agent-message.entity';
+
+import { TEAM_ROLES, TeamRole } from './agent-team-role';
+
+const TEAM_ROLE_MESSAGE = 'یکی از نقش‌های تیمی فهرست را انتخاب کنید.';
+
+function normalizeTeamRole(value: unknown): unknown {
+  return typeof value === 'string' ? value.trim().toLowerCase() : value;
+}
 
 export class CreateMemberDto {
   @IsString()
@@ -64,6 +73,23 @@ export class InviteMemberDto {
   @IsString()
   @MaxLength(32)
   teamRole?: string;
+}
+
+export class InviteChannelMemberDto {
+  @IsString()
+  @Length(3, 200)
+  email!: string;
+
+  @Transform(({ value }) => normalizeTeamRole(value))
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(TEAM_ROLES, { message: TEAM_ROLE_MESSAGE })
+  teamRole?: TeamRole;
+}
+
+export class UpdateChannelTeamRoleDto {
+  @Transform(({ value }) => normalizeTeamRole(value))
+  @IsIn(TEAM_ROLES, { message: TEAM_ROLE_MESSAGE })
+  teamRole!: TeamRole;
 }
 
 export class CreateDraftDto {

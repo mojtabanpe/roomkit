@@ -1,3 +1,5 @@
+import { teamRoleOptions, TEAM_ROLE_LABELS } from './agent-team-role';
+
 const MCP_PUBLIC_URL =
   process.env.AGENT_ROOM_MCP_URL ??
   'https://roomkit-mcp-proxy.memnpe.workers.dev/mcp';
@@ -92,7 +94,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
       <div class="row" style="margin-top:12px">
         <input id="channel-name" placeholder="نام کانال" style="flex:2;min-width:180px">
         <input id="team-name" placeholder="نام تیم (اختیاری)" style="flex:2;min-width:160px">
-        <select id="team-role"><option value="lead">تک‌لید</option><option value="backend">بک‌اند</option><option value="frontend">فرانت‌اند</option><option value="qa">تست</option><option value="pm">مدیر محصول</option></select>
+        <select id="team-role" aria-label="نقش تیمی سازنده">${teamRoleOptions('lead')}</select>
         <button class="btn primary" id="create-channel">ساخت کانال</button>
       </div>
       <div class="status" id="create-status"></div>
@@ -166,7 +168,8 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
     if (!response.ok) throw new Error(body.message || 'خطا در ارتباط با سرور');
     return body;
   }
-  function roleLabel(role){ return {lead:'تک‌لید',backend:'بک‌اند',frontend:'فرانت‌اند',qa:'تست',pm:'مدیر محصول',agent:'ایجنت'}[role] || role || ''; }
+  var teamRoles = ${JSON.stringify(TEAM_ROLE_LABELS)};
+  function roleLabel(role){ return Object.hasOwn(teamRoles, role) ? teamRoles[role] : role || ''; }
   function groupChannels(channels){
     var groups = {};
     (channels || []).forEach(function(c){ var g = c.teamName || 'بدون تیم'; (groups[g] = groups[g] || []).push(c); });
@@ -209,27 +212,42 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
     Object.keys(groups).forEach(function(team){
       html += '<div style="margin:16px 0 8px" class="row spread"><h2 style="font-size:14px">' + esc(team) + '</h2><span class="pill">' + groups[team].length + ' کانال</span></div><div class="grid">';
       groups[team].forEach(function(c){
-        html += '<div class="channel"><div class="row spread"><h3>' + esc(c.name) + '</h3><span class="pill">' + c.members + ' عضو</span></div>' +
+        html += '<div class="channel"><div class="row spread"><h3>' + esc(c.name) + '</h3><span class="pill member-count">' + c.members + ' عضو</span></div>' +
           '<div class="meta"><span class="pill">' + esc(roleLabel(c.teamRole)) + '</span></div>' +
           '<div class="muted">' + (c.lastMessageAt ? 'آخرین پیام: ' + esc(new Date(c.lastMessageAt).toLocaleString('fa-IR')) : 'هنوز پیامی ندارد.') + '</div>' +
           '<a class="btn primary small" style="text-align:center;margin-top:auto" href="' + base + '/channels/' + c.id + '/panel">ورود به کانال</a>' +
-          '<details class="invite"><summary>افزودن عضو با رایانامه</summary><div class="row"><input class="invite-email" placeholder="رایانامهٔ عضو"><button class="btn small invite-btn" data-channel="' + c.id + '">افزودن</button></div><div class="status invite-status"></div></details></div>';
+          (c.canInvite ? '<details class="invite"><summary>افزودن عضو با رایانامه</summary>' +
+            '<form class="row invite-form" data-channel="' + esc(c.id) + '"><input class="invite-email" type="email" placeholder="رایانامهٔ عضو" aria-label="رایانامهٔ عضو" required>' +
+            '<label>نقش تیمی <select class="invite-role">${teamRoleOptions('backend')}</select></label>' +
+            '<button class="btn small invite-btn" type="submit">افزودن</button></form><div class="status invite-status" role="status"></div></details>' : '') + '</div>';
       });
       html += '</div>';
     });
     el('channels').innerHTML = html;
-    Array.prototype.forEach.call(document.querySelectorAll('.invite-btn'), function(button){
-      button.onclick = async function(){
-        var box = button.closest('.invite'), email = box.querySelector('.invite-email').value.trim();
-        var status = box.querySelector('.invite-status');
-        if (!email) { status.textContent = 'رایانامه را بنویسید.'; status.className = 'status error'; return; }
-        status.textContent = 'در حال افزودن…'; status.className = 'status';
+    Array.prototype.forEach.call(document.querySelectorAll('.invite-form'), function(form){
+      form.onsubmit = async function(event){
+        event.preventDefault();
+        var box = form.closest('.invite'), status = box.querySelector('.invite-status');
+        var button = form.querySelector('button'), email = form.querySelector('.invite-email');
+        var role = form.querySelector('.invite-role');
+        var channel = channels.find(function(c){ return c.id === form.dataset.channel; });
+        if (button.disabled || !channel) return;
+        button.disabled = true;
+        status.textContent = 'در حال افزودن…'; status.classList.remove('error');
         try {
-          var result = await call('/channels/' + button.dataset.channel + '/members', { method: 'POST', body: JSON.stringify({ email: email, teamRole: 'backend' }) });
-          status.textContent = result.alreadyMember ? 'این شخص از قبل عضو است.' : 'عضو اضافه شد: ' + result.personName;
-          status.className = 'status';
-          await load();
-        } catch(e){ status.textContent = e.message; status.className = 'status error'; }
+          var result = await call('/channels/' + channel.id + '/members', {
+            method: 'POST', body: JSON.stringify({ email: email.value.trim(), teamRole: role.value }),
+          });
+          status.textContent = result.alreadyMember
+            ? 'این شخص از قبل عضو است. نقش را در تب «اعضا» تغییر دهید.'
+            : 'عضو اضافه شد: ' + result.personName + '، ' + roleLabel(result.teamRole);
+          if (!result.alreadyMember) {
+            channel.members += 1;
+            box.closest('.channel').querySelector('.member-count').textContent = channel.members + ' عضو';
+            email.value = '';
+          }
+        } catch(e){ status.textContent = e.message; status.classList.add('error'); }
+        finally { button.disabled = false; }
       };
     });
   }

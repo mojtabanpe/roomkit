@@ -59,6 +59,7 @@ jobs:
       # throwaway CI values, not secrets.
       JWT_SECRET: ci-only-not-a-real-secret
       JWT_EXPIRES_IN: 7d
+      AGENT_ROOM_ENABLED: "true"
       LIVEKIT_API_KEY: devkey
       LIVEKIT_API_SECRET: secret
       LIVEKIT_URL: ws://localhost:7880

@@ -1,3 +1,5 @@
+import { TEAM_ROLE_LABELS } from './agent-team-role';
+
 /**
  * Hidden human dashboard for the agent room.
  *
@@ -169,6 +171,8 @@ export function renderAgentRoomPanel(roomName: string): string {
     background: linear-gradient(180deg, var(--panel-2), var(--panel));
     border: 1px solid var(--line); border-radius: 16px; padding: 16px;
   }
+  .team-role-editor { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-start: 12px; }
+  .team-role-editor select { font: inherit; max-inline-size: 100%; }
   .person-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
   .agent-row {
     display: flex; align-items: center; gap: 8px; padding: 8px 0;
@@ -310,7 +314,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
 (function () {
   var base = location.pathname.replace(/\\/panel\\/?$/, '');
   var tokenKey = 'roomkit.token';
-  var state = { data: null, tab: 'messages', tokens: {} };
+  var state = { data: null, tab: 'messages', tokens: {}, roleEdits: {}, rolePending: {} };
   var login = document.getElementById('login');
   var main = document.getElementById('main');
   var statusEl = document.getElementById('status');
@@ -330,9 +334,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
     announcement: 'اطلاعیه', change: 'تغییر', question: 'پرسش', answer: 'پاسخ',
     blocker: 'مانع', status: 'وضعیت', decision: 'تصمیم', correction: 'تصحیح'
   };
-  var roles = {
-    backend: 'بک‌اند', frontend: 'فرانت‌اند', qa: 'تست', lead: 'تک‌لید', pm: 'مدیرمحصول'
-  };
+  var roles = ${JSON.stringify(TEAM_ROLE_LABELS)};
   var agentRoles = { agent: 'عامل یکپارچه', spokesperson: 'سخنگو', listener: 'شنونده', coordinator: 'هماهنگ‌کننده' };
 
   function esc(value) {
@@ -397,7 +399,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
     accountChip.title = email ? 'خروج از حساب' : 'ورود به حساب';
   }
   function typeLabel(type) { return types[type] || type; }
-  function teamLabel(role) { return roles[role] || role; }
+  function teamLabel(role) { return Object.hasOwn(roles, role) ? roles[role] : role; }
 
   function messageCard(message) {
     var author = message.authorName || (message.author ? message.author.personName : '—');
@@ -433,10 +435,11 @@ node apps/mcp-server/listener-demo.mjs</pre>
   function renderMembers(data) {
     var people = {};
     (data.members || []).forEach(function (member) {
-      if (!people[member.personName]) {
-        people[member.personName] = { name: member.personName, teamRole: member.teamRole, agents: [] };
+      var key = member.personUserId ? 'user:' + member.personUserId : 'legacy:' + member.personName;
+      if (!people[key]) {
+        people[key] = { name: member.personName, teamRole: member.teamRole, agents: [] };
       }
-      people[member.personName].agents.push(member);
+      people[key].agents.push(member);
     });
     var list = Object.keys(people).map(function (key) { return people[key]; });
     list.sort(function (a, b) { return a.name.localeCompare(b.name, 'fa'); });
@@ -462,8 +465,28 @@ node apps/mcp-server/listener-demo.mjs</pre>
           '<div class="avatar">' + esc(person.name.trim().charAt(0)) + '</div>' +
           '<div><div class="who">' + esc(person.name) + '</div>' +
           '<div class="meta">' + esc(teamLabel(person.teamRole)) + '</div></div>' +
-        '</div>' + rows + '</div>';
+        '</div>' + rows + (data.canManageTeamRoles ? teamRoleForm(person) : '') + '</div>';
     }).join('') + '</div>';
+  }
+
+  function teamRoleForm(person) {
+    var id = person.agents[0].id;
+    var current = person.teamRole;
+    var role = state.roleEdits[id] || current;
+    var options = Object.keys(roles).map(function (value) {
+      return '<option value="' + value + '"' + (role === value ? ' selected' : '') + '>' +
+        esc(roles[value]) + '</option>';
+    }).join('');
+    if (!Object.hasOwn(roles, current)) {
+      options = '<option value="" disabled' + (role === current ? ' selected' : '') +
+        '>نقش فعلی: ' + esc(current) + '</option>' + options;
+    }
+    return '<form class="row team-role-editor" data-member-id="' + esc(id) +
+      '" data-current="' + esc(current) + '">' +
+      '<label>نقش تیمی <select aria-label="نقش تیمی ' + esc(person.name) + '"' +
+      (state.rolePending[id] ? ' disabled' : '') + '>' + options + '</select></label>' +
+      '<button class="badge" type="submit"' +
+      (state.rolePending[id] || role === current ? ' disabled' : '') + '>ذخیرهٔ نقش</button></form>';
   }
 
   function renderConnect(data) {
@@ -624,6 +647,45 @@ node apps/mcp-server/listener-demo.mjs</pre>
     }
   }
 
+  sections.members.addEventListener('change', function (event) {
+    var editor = event.target.closest('.team-role-editor');
+    if (!editor) return;
+    state.roleEdits[editor.dataset.memberId] = event.target.value;
+    editor.querySelector('button').disabled = event.target.value === editor.dataset.current;
+  });
+  sections.members.addEventListener('submit', async function (event) {
+    var editor = event.target.closest('.team-role-editor');
+    if (!editor) return;
+    event.preventDefault();
+    var memberId = editor.dataset.memberId;
+    var role = editor.querySelector('select').value;
+    if (!role || role === editor.dataset.current || state.rolePending[memberId]) return;
+    state.rolePending[memberId] = true;
+    render();
+    var token = getToken();
+    try {
+      var response = await fetch(base + '/members/' + encodeURIComponent(memberId) + '/team-role', {
+        method: 'PATCH',
+        headers: Object.assign(authHeaders(), { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ teamRole: role })
+      });
+      var result = await response.json();
+      if (!response.ok) throw new Error(Array.isArray(result.message) ? result.message.join('، ') : result.message);
+      if (token !== getToken() || !state.data) return;
+      var updated = new Set(result.memberIds);
+      state.data.members.forEach(function (member) {
+        if (updated.has(member.id)) member.teamRole = result.teamRole;
+      });
+      delete state.roleEdits[memberId];
+      toast('نقش تیمی ذخیره شد.');
+    } catch (error) {
+      if (token === getToken()) toast(error.message || 'ذخیرهٔ نقش انجام نشد.', true);
+    } finally {
+      delete state.rolePending[memberId];
+      if (token === getToken()) render();
+    }
+  });
+
   tabs.addEventListener('click', function (event) {
     var button = event.target.closest('[data-tab]');
     if (!button) return;
@@ -641,6 +703,8 @@ node apps/mcp-server/listener-demo.mjs</pre>
     }
     localStorage.removeItem(tokenKey);
     state.data = null;
+    state.roleEdits = {};
+    state.rolePending = {};
     showLogin(true);
     renderAccountChip();
     setStatus('از حساب خارج شدید.', '');

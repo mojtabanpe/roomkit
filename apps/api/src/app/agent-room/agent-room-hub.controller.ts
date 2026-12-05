@@ -4,6 +4,7 @@ import {
   Get,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Req,
   Res,
@@ -13,7 +14,9 @@ import type { Response } from 'express';
 import { JwtAuthGuard, RequestWithUser } from '../auth/jwt-auth.guard';
 import {
   CreateChannelDto,
+  InviteChannelMemberDto,
   InviteMemberDto,
+  UpdateChannelTeamRoleDto,
   RejectDraftDto,
 } from './agent-room.dto';
 import { AdminSecretGuard } from './agent-room.guards';
@@ -93,9 +96,20 @@ export class AgentRoomHubController {
   invite(
     @Req() request: RequestWithUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: InviteMemberDto,
+    @Body() dto: InviteChannelMemberDto,
   ) {
     return this.service.inviteMember(id, request.user!.id, dto);
+  }
+
+  @Patch('channels/:id/members/:memberId/team-role')
+  @UseGuards(JwtAuthGuard)
+  updateTeamRole(
+    @Req() request: RequestWithUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('memberId', ParseUUIDPipe) memberId: string,
+    @Body() dto: UpdateChannelTeamRoleDto,
+  ) {
+    return this.service.updateTeamRole(id, memberId, request.user!.id, dto.teamRole);
   }
 
   @Get('channels/:id/dashboard')

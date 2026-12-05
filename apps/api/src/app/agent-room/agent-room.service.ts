@@ -10,7 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'node:crypto';
 import { filter, map, Observable, Subject } from 'rxjs';
-import { MoreThan, Repository } from 'typeorm';
+import { IsNull, MoreThan, Repository } from 'typeorm';
 import { AgentConnection } from '../database/entities/agent-connection.entity';
 import {
   AgentMember,
@@ -30,6 +30,8 @@ import {
   CoordinatorService,
   CoordinatorSuggestion,
 } from './coordinator.service';
+
+import type { TeamRole } from './agent-team-role';
 
 export interface AgentStreamEvent {
   data: AgentMessage;
@@ -607,6 +609,35 @@ export class AgentRoomService implements OnModuleInit {
     return this.ensureMemberByEmail(room, input);
   }
 
+  async updateTeamRole(
+    roomId: string,
+    memberId: string,
+    actorUserId: string,
+    teamRole: TeamRole,
+  ) {
+    return this.rooms.manager.transaction(async (manager) => {
+      const room = await manager.findOne(AgentRoom, {
+        where: { id: roomId, enabled: true },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!room) throw new NotFoundException('کانال پیدا نشد.');
+      // Team roles do not grant management powers, but control @role delivery.
+      if (room.ownerUserId !== actorUserId) {
+        throw new ForbiddenException('فقط مالک کانال می‌تواند نقش تیمی را تغییر دهد.');
+      }
+
+      const members = manager.getRepository(AgentMember);
+      const member = await members.findOneBy({ id: memberId, roomId });
+      if (!member) throw new NotFoundException('عضو در این کانال پیدا نشد.');
+      const person = member.personUserId
+        ? { roomId, personUserId: member.personUserId }
+        : { roomId, personUserId: IsNull(), personName: member.personName };
+      const updated = await members.createQueryBuilder().update()
+        .set({ teamRole }).where(person).returning('id').execute();
+      return { teamRole, memberIds: updated.raw.map(({ id }: { id: string }) => id) };
+    });
+  }
+
   async ensureMemberByEmail(room: AgentRoom, input: InviteMemberInput) {
     const email = input.email?.trim().toLowerCase();
     if (!email) throw new BadRequestException('رایانامه لازم است.');
@@ -704,9 +735,14 @@ export class AgentRoomService implements OnModuleInit {
   async hub(userId: string) {
     const channels = await this.channelsForUser(userId);
     const summaries = await this.channelSummaries(channels);
+    const owned = new Set(channels.filter(({ room }) => room.ownerUserId === userId)
+      .map(({ room }) => room.id));
     return {
       connection: await this.connectionStatus(userId),
-      channels: summaries,
+      channels: summaries.map((summary) => ({
+        ...summary,
+        canInvite: owned.has(summary.id),
+      })),
     };
   }
 
@@ -741,8 +777,11 @@ export class AgentRoomService implements OnModuleInit {
     );
   }
 
-  channelDashboard(channel: AgentChannel, userId: string) {
-    return this.dashboard(channel.room, userId);
+  async channelDashboard(channel: AgentChannel, userId: string) {
+    return {
+      ...await this.dashboard(channel.room, userId),
+      canManageTeamRoles: channel.room.ownerUserId === userId,
+    };
   }
 
   channelPending(channel: AgentChannel) {
