@@ -34,6 +34,8 @@ import {
   CoordinatorSuggestion,
 } from './coordinator.service';
 
+import { restrictDeliveryVisibility } from './agent-delivery-visibility';
+
 export interface AgentStreamEvent {
   data: AgentMessage;
 }
@@ -686,10 +688,12 @@ export class AgentRoomService implements OnModuleInit {
             where: { roomId: channel.room.id, status: 'pending' },
           }),
           this.members.count({ where: { roomId: channel.room.id } }),
-          this.messages.findOne({
-            where: { roomId: channel.room.id, status: 'approved' },
-            order: { createdAt: 'DESC' },
-          }),
+          restrictDeliveryVisibility(
+            this.messages.createQueryBuilder('message')
+              .where('message."roomId" = :roomId', { roomId: channel.room.id })
+              .andWhere('message.status = :status', { status: 'approved' }),
+            channel.listener ? [channel.member.id, channel.listener.id] : [channel.member.id],
+          ).orderBy('message.createdAt', 'DESC').getOne(),
         ]);
         return {
           id: channel.room.id,
@@ -1105,20 +1109,13 @@ export class AgentRoomService implements OnModuleInit {
     ]);
     const memberIds = members.filter((member) => member.personUserId === userId)
       .map((member) => member.id);
-    const visible = this.messages.createQueryBuilder('message')
-      .leftJoinAndSelect('message.author', 'author')
-      .where('message."roomId" = :roomId', { roomId: room.id })
-      .andWhere('message.status = :status', { status: 'approved' });
-    if (memberIds.length > 0) {
-      visible.andWhere(`(
-        NOT message."deliveryRestricted" OR message."authorId" IN (:...memberIds)
-        OR message.recipients ?| ARRAY[:...memberIds]::text[]
-      )`, { memberIds });
-    } else {
-      visible.andWhere('NOT message."deliveryRestricted"');
-    }
-    const [approved, approvedCount] = await visible
-      .orderBy('message.createdAt', 'DESC').take(50).getManyAndCount();
+    const [approved, approvedCount] = await restrictDeliveryVisibility(
+      this.messages.createQueryBuilder('message')
+        .leftJoinAndSelect('message.author', 'author')
+        .where('message."roomId" = :roomId', { roomId: room.id })
+        .andWhere('message.status = :status', { status: 'approved' }),
+      memberIds,
+    ).orderBy('message.createdAt', 'DESC').take(50).getManyAndCount();
 
     const names = new Map(members.map((m) => [m.id, m.personName]));
     const enrich = (message: AgentMessage) => ({

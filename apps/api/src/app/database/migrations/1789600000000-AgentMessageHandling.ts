@@ -4,7 +4,6 @@ export class AgentMessageHandling1789600000000 implements MigrationInterface {
   async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
       ALTER TABLE "agent_messages"
-      ADD COLUMN "deliveryRestricted" boolean NOT NULL DEFAULT false,
       ADD COLUMN "handlingEligible" boolean NOT NULL DEFAULT false,
       ADD COLUMN "replyToMessageId" uuid,
       ADD COLUMN "idempotencyKey" uuid
@@ -31,14 +30,25 @@ export class AgentMessageHandling1789600000000 implements MigrationInterface {
   }
 
   async down(queryRunner: QueryRunner): Promise<void> {
+    const [state] = await queryRunner.query(`
+      SELECT EXISTS (SELECT 1 FROM "agent_message_handlings")
+        OR EXISTS (
+          SELECT 1 FROM "agent_messages"
+          WHERE "handlingEligible" OR "replyToMessageId" IS NOT NULL OR "idempotencyKey" IS NOT NULL
+        ) AS "hasHandlingData"
+    `);
+    if (state.hasHandlingData) {
+      throw new Error(
+        'Cannot remove agent message handling while handling data exists.',
+      );
+    }
     await queryRunner.query('DROP TABLE "agent_message_handlings"');
     await queryRunner.query('DROP INDEX "ux_agent_messages_idempotency"');
     await queryRunner.query(`
       ALTER TABLE "agent_messages"
       DROP COLUMN "idempotencyKey",
       DROP COLUMN "replyToMessageId",
-      DROP COLUMN "handlingEligible",
-      DROP COLUMN "deliveryRestricted"
+      DROP COLUMN "handlingEligible"
     `);
   }
 }

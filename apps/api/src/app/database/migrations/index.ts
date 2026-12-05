@@ -1,3 +1,4 @@
+import { AgentDeliveryVisibility1789550000000 } from './1789550000000-AgentDeliveryVisibility';
 import { InitialSchema1785658283780 } from './1785658283780-InitialSchema';
 import { AddTenantMembers1786000000000 } from './1786000000000-AddTenantMembers';
 import { AddIndependentTenantAccounts1786700000000 } from './1786700000000-AddIndependentTenantAccounts';
@@ -33,5 +34,6 @@ export const MIGRATIONS = [
   AddAgentHub1789200000000,
   PublishPendingMessages1789300000000,
   AgentOAuth1789400000000,
+  AgentDeliveryVisibility1789550000000,
   AgentMessageHandling1789600000000,
 ];

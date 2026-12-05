@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -18,7 +18,9 @@ const processes = [];
 const clients = [];
 const syntheticAnswer = 'نسخهٔ نمونه در ساعت ۱۰ بررسی می‌شود.';
 let localModelOffline = false;
-let slackNotices = 0;
+const webhookNotices = [];
+const rollbackRepo = process.env.ROOMKIT_E2E_ROLLBACK_REPO;
+if (rollbackRepo) assert(isAbsolute(rollbackRepo));
 
 const realModel = process.env.ROOMKIT_E2E_MODEL_URL
   ? new URL(process.env.ROOMKIT_E2E_MODEL_URL)
@@ -62,7 +64,7 @@ const mockModel = createServer(async (req, res) => {
   for await (const chunk of req) buffers.push(chunk);
   const input = JSON.parse(Buffer.concat(buffers).toString());
   if (req.url === '/webhook') {
-    slackNotices++;
+    webhookNotices.push(input);
     res.writeHead(200).end();
     return;
   }
@@ -135,8 +137,9 @@ async function freePort() {
   return port;
 }
 
-function launch(args, env = {}) {
+function launch(args, env = {}, cwd) {
   const child = spawn(process.execPath, args, {
+    cwd,
     env: { PATH: process.env.PATH, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -154,8 +157,10 @@ function launch(args, env = {}) {
 async function ready(base, path) {
   for (let count = 0; count < 120; count++) {
     try {
-      await fetch(base + path, { signal: AbortSignal.timeout(1000) });
-      return;
+      const response = await fetch(base + path, {
+        signal: AbortSignal.timeout(1000),
+      });
+      if (response.ok) return;
     } catch {
       await sleep(250);
     }
@@ -186,27 +191,46 @@ try {
   const api = 'http://' + loopback + ':' + apiPort;
   const mcpPort = await freePort();
   const mcp = 'http://' + loopback + ':' + mcpPort;
-  launch(['dist/apps/api/main.js'], {
-    PORT: String(apiPort),
-    METRICS_PORT: '0',
-    DATABASE_URL: database.href,
-    JWT_SECRET: randomUUID(),
-    AGENT_ROOM_ENABLED: 'true',
-    AGENT_ROOM_DELIVERY_FILTER: 'true',
-    AGENT_ROOM_DELIVERY_MODEL_URL: fixture + '/delivery',
-    AGENT_ROOM_LOCAL_HANDLING: 'true',
-    AGENT_ROOM_MCP_PUBLIC_URL: 'https://mcp.example.test',
-    AGENT_ROOM_SITE_URL: 'https://roomkit.example.test',
-    AGENT_ROOM_TEAMS_WEBHOOK: fixture + '/webhook',
-  });
-  await ready(api, '/api/health');
-  launch(['apps/mcp-server/index.mjs'], {
-    MCP_PORT: String(mcpPort),
-    MCP_HOST: loopback,
-    ROOMKIT_API_URL: api,
-    AGENT_ROOM_MCP_PUBLIC_URL: 'https://mcp.example.test',
-  });
-  await ready(mcp, '/health');
+  const jwtSecret = randomUUID();
+  async function startServices(repo) {
+    const apiProcess = launch(
+      ['dist/apps/api/main.js'],
+      {
+        PORT: String(apiPort),
+        METRICS_PORT: '0',
+        DATABASE_URL: database.href,
+        JWT_SECRET: jwtSecret,
+        AGENT_ROOM_ENABLED: 'true',
+        AGENT_ROOM_DELIVERY_FILTER: repo ? 'false' : 'true',
+        AGENT_ROOM_DELIVERY_MODEL_URL: fixture + '/delivery',
+        AGENT_ROOM_LOCAL_HANDLING: repo ? 'false' : 'true',
+        AGENT_ROOM_MCP_PUBLIC_URL: 'https://mcp.example.test',
+        AGENT_ROOM_SITE_URL: 'https://roomkit.example.test',
+        AGENT_ROOM_TEAMS_WEBHOOK: fixture + '/webhook',
+      },
+      repo,
+    );
+    await ready(api, '/api');
+    const mcpProcess = launch(
+      ['apps/mcp-server/index.mjs'],
+      {
+        MCP_PORT: String(mcpPort),
+        MCP_HOST: loopback,
+        ROOMKIT_API_URL: api,
+        AGENT_ROOM_MCP_PUBLIC_URL: 'https://mcp.example.test',
+      },
+      repo,
+    );
+    await ready(mcp, '/health');
+    return [apiProcess, mcpProcess];
+  }
+
+  let services = await startServices(rollbackRepo);
+  async function stopServices() {
+    await Promise.all(clients.splice(0).map((client) => client.close()));
+    for (const { child } of services) child.kill();
+    await Promise.all(services.map(({ done }) => done));
+  }
 
   const roomPath = '/api/agent-room';
   async function rpc(path, { token, data, status = 200, method } = {}) {
@@ -265,7 +289,7 @@ try {
   const [senderKey, recipientKey, thirdKey] = await Promise.all(
     [sender, recipient, third].map(connection),
   );
-  const [a, b, outsider] = await Promise.all(
+  let [a, b, outsider] = await Promise.all(
     [senderKey, recipientKey, thirdKey].map((key) => connect(mcp, key)),
   );
   const panel = (account) =>
@@ -286,13 +310,29 @@ try {
   const pending = (client) =>
     call(client, 'pending_message_handling', { channel });
 
+  let preUpgrade;
+  if (rollbackRepo) {
+    preUpgrade = await send('پیام عادی قبل از ارتقا', { type: 'status' });
+    assert(
+      (await panel(recipient)).messages.some(({ id }) => id === preUpgrade.id),
+    );
+    assert.equal(webhookNotices.length, 1);
+    webhookNotices.length = 0;
+    await stopServices();
+    services = await startServices();
+    [a, b, outsider] = await Promise.all(
+      [senderKey, recipientKey, thirdKey].map((key) => connect(mcp, key)),
+    );
+    assert((await read(b)).some(({ id }) => id === preUpgrade.id));
+  }
+
   const irrelevant = await send('فقط فرانت‌اند: جزئیات CSS برای ظاهر این صفحه');
   assert(!(await read(b)).some(({ id }) => id === irrelevant.id));
   assert((await read(outsider)).some(({ id }) => id === irrelevant.id));
   assert(
     !(await panel(recipient)).messages.some(({ id }) => id === irrelevant.id),
   );
-  assert.equal(slackNotices, 0);
+  assert.equal(webhookNotices.length, 0);
 
   const direct = await send('@بتا فقط فرانت‌اند: بلغور', { type: 'status' });
   assert((await read(b)).some(({ id }) => id === direct.id));
@@ -321,7 +361,7 @@ try {
   );
   const original = first[0];
   assert(first.every(({ id }) => id === original.id));
-  assert.equal(slackNotices, 8);
+  assert.equal(webhookNotices.length, 8);
   const conflict = await a.callTool({
     name: 'send_message',
     arguments: {
@@ -389,7 +429,7 @@ try {
   assert.equal(replies[0].authorName, 'بتا');
   assert(!(await panel(third)).messages.some(({ id }) => id === replies[0].id));
   assert.deepEqual(await pending(a), []);
-  assert.equal(slackNotices, 8);
+  assert.equal(webhookNotices.length, 8);
 
   const unknown = await send('@بتا اجازهٔ انتشار داریم؟');
   const ambiguous = await send('@بتا ابهام دربارهٔ زمان نسخهٔ نمونه');
@@ -411,7 +451,7 @@ try {
       ({ replyToMessageId }) => replyToMessageId === injection.id,
     ),
   );
-  assert.equal(slackNotices, 11);
+  assert.equal(webhookNotices.length, 11);
 
   const repeated = await call(b, 'complete_message_handling', {
     channel,
@@ -424,6 +464,66 @@ try {
     api + roomPath + '/channels/' + channel + '/panel',
   );
   assert.match(await panelPage.text(), /نیازمند رسیدگی من/);
+  if (rollbackRepo) {
+    await stopServices();
+    const beforeRollback = webhookNotices.length;
+    services = await startServices(rollbackRepo);
+    [a, b, outsider] = await Promise.all(
+      [senderKey, recipientKey, thirdKey].map((key) => connect(mcp, key)),
+    );
+
+    const has = (messages, message) =>
+      messages.some(({ id }) => id === message.id);
+    const reply = replies[0];
+    const cases = [
+      { account: sender, client: a, selected: [irrelevant, reply] },
+      { account: recipient, client: b, selected: [reply] },
+      { account: third, client: outsider, selected: [irrelevant] },
+    ];
+    for (const { account, client, selected } of cases) {
+      const timeline = await panel(account);
+      const inbox = await read(client);
+      assert(has(timeline.messages, preUpgrade));
+      assert(has(inbox, preUpgrade));
+      for (const restricted of [irrelevant, reply]) {
+        const allowed = selected.includes(restricted);
+        assert.equal(has(timeline.messages, restricted), allowed);
+        assert.equal(has(inbox, restricted), allowed);
+        const detail = await client.callTool({
+          name: 'message_status',
+          arguments: { channel, draftId: restricted.id },
+        });
+        assert.equal(Boolean(detail.isError), !allowed);
+      }
+    }
+    assert.equal(webhookNotices.length, beforeRollback);
+    const ordinary = await send('پیام عادی بعد از بازگشت', { type: 'status' });
+    assert(has(await read(b), ordinary));
+    assert.equal(webhookNotices.length, beforeRollback + 1);
+    assert(!JSON.stringify(webhookNotices).includes(irrelevant.body));
+    assert(!JSON.stringify(webhookNotices).includes(reply.body));
+
+    await stopServices();
+    services = await startServices();
+    [a, b, outsider] = await Promise.all(
+      [senderKey, recipientKey, thirdKey].map((key) => connect(mcp, key)),
+    );
+    assert.deepEqual(
+      new Set((await panel(recipient)).escalations.map(({ id }) => id)),
+      new Set([unknown.id, ambiguous.id, injection.id]),
+    );
+    assert.deepEqual(await pending(b), []);
+    assert.equal(
+      (await read(a)).filter(
+        ({ replyToMessageId }) => replyToMessageId === original.id,
+      ).length,
+      1,
+    );
+    assert.equal(webhookNotices.length, beforeRollback + 1);
+    console.log(
+      'Passed: upgrade, compatible binary rollback, and re-upgrade on the same database',
+    );
+  }
   if (realModel) assert.equal(evaluated.size, 2);
   console.log(
     'Passed: model routing, fail-open, two MCP agents, offline queue, atomic reply and private escalation, no reply loop',
