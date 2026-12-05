@@ -408,9 +408,14 @@ node apps/mcp-server/listener-demo.mjs</pre>
     var mentions = (message.mentionNames || []).map(function (name) {
       return '<span class="chip">منشن: ' + esc(name) + '</span>';
     }).join('');
+    var unverifiedNames = message.unverifiedRecipientNames || [];
     var recipients = (message.recipientNames || []).map(function (name) {
-      return '<span class="chip rec">گیرنده: ' + esc(name) + '</span>';
+      var tag = unverifiedNames.indexOf(name) >= 0 ? ' (تأییدنشده)' : '';
+      return '<span class="chip rec">گیرنده: ' + esc(name) + esc(tag) + '</span>';
     }).join('');
+    if (unverifiedNames.length) {
+      recipients += '<span class="chip" title="دو مدل تحویل دربارهٔ این گیرنده‌ها هم‌نظر نبودند؛ ایجنت آن‌ها فقط پیام را به مالکش ارجاع می‌دهد.">تحویل تأییدنشده</span>';
+    }
     var team = message.authorTeamRole ? teamLabel(message.authorTeamRole) : '';
     return '<div class="card" id="message-' + esc(message.id) + '">' +
       '<div class="card-head">' +

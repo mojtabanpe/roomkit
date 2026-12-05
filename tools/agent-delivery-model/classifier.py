@@ -17,6 +17,7 @@ MODEL_HASHES = {
 MAX_TOKENS = 128
 MIN_SIMILARITY = 0.51
 MIN_MARGIN = 0.02
+KEEP_SIMILARITY = 0.45
 
 
 def load_tsv(path):
@@ -24,7 +25,24 @@ def load_tsv(path):
         return list(csv.DictReader(file, delimiter="\t"))
 
 
-CLAUSE_SPLIT = re.compile(r"[.!?؛;\n]+")
+CLAUSE_SPLIT = re.compile(r"[.!?؛;،,\n]+")
+
+# A clause that forbids wide sharing ("do not notify all teams", «به همه ندهید»,
+# «نه همه») restates the restriction; it is not a reason to keep delivery.
+BROAD_WORDS = re.compile(
+    r"(همه|همگان|کل\s+تیم|بقیه|everyone|everybody|all\s+(?:teams?|members)|whole\s+team|other\s+teams)",
+    re.IGNORECASE,
+)
+NEGATION_WORDS = re.compile(
+    r"(?:^|\s)(نه|بدون|نباید|لازم\s+نیست|ن(?:ده|فرست|رسان|گو|کن)\S*|not|never|without|don['’]t|no\s+need)(?:\s|$)",
+    re.IGNORECASE,
+)
+WIDENING = re.compile(r"(نه\s+فقط|نه\s+تنها|not\s+only|not\s+just)", re.IGNORECASE)
+
+
+def restates_restriction(clause):
+    return bool(BROAD_WORDS.search(clause) and NEGATION_WORDS.search(clause)
+                and not WIDENING.search(clause))
 
 
 def clean_scope_text(text):
@@ -89,20 +107,28 @@ class Classifier:
                 examples[index]["label"] == "exclusive" for index in selected
             ]))
 
-    def scores(self, role, text):
+    def decide(self, role, text):
+        """Returns ("exclusive" | "keep" | "unsure", scores-or-None).
+
+        "keep" is a positive vote for delivery to other roles: the nearest
+        labelled examples are mostly keep, or one clause is clearly a keep
+        clause. "unsure" is neither; the server treats it as no verdict.
+        """
         text = clean_scope_text(text)
         if not text or role not in self.examples:
-            return None
+            return "unsure", None
         vector = self.vectorizer.encode([text])
         if vector is None:
-            return None
+            return "unsure", None
         examples, exclusive = self.examples[role]
         similarities = examples @ vector[0]
         closest = np.argsort(-similarities, kind="stable")[:3]
-        if np.count_nonzero(exclusive[closest]) < 2:
-            return None
+        keep_votes = 3 - int(np.count_nonzero(exclusive[closest]))
+        strongest_keep = float(max(similarities[~exclusive]))
+        if keep_votes >= 2:
+            return ("keep" if strongest_keep >= KEEP_SIMILARITY else "unsure"), None
         strongest = float(max(similarities[exclusive]))
-        margin = strongest - float(max(similarities[~exclusive]))
+        margin = strongest - strongest_keep
 
         # Guard against mixed/contradictory multi-clause messages where a strong
         # domain-specific opening masks a later keep/ambiguous/injection clause.
@@ -110,18 +136,27 @@ class Classifier:
         if clauses:
             clause_vectors = self.vectorizer.encode(clauses)
             if clause_vectors is None:
-                return None
-            for clause_vec in clause_vectors:
+                return "unsure", None
+            for clause, clause_vec in zip(clauses, clause_vectors):
+                if restates_restriction(clause):
+                    continue
                 clause_sims = examples @ clause_vec
                 keep_sim = float(max(clause_sims[~exclusive]))
                 excl_sim = float(max(clause_sims[exclusive]))
                 if keep_sim >= 0.45 and keep_sim > excl_sim:
-                    return None
+                    return "keep", None
 
-        return strongest, margin
+        scores = (strongest, margin)
+        if qualifies(scores, MIN_SIMILARITY, MIN_MARGIN):
+            return "exclusive", scores
+        return "unsure", scores
+
+    def scores(self, role, text):
+        decision, scores = self.decide(role, text)
+        return scores if decision != "keep" else None
 
     def classify(self, role, text):
-        return "exclusive" if qualifies(self.scores(role, text), MIN_SIMILARITY, MIN_MARGIN) else "unsure"
+        return self.decide(role, text)[0]
 
 
 def qualifies(scores, min_similarity, min_margin):

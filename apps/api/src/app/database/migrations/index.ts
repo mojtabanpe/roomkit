@@ -12,6 +12,7 @@ import { PublishPendingMessages1789300000000 } from './1789300000000-PublishPend
 import { AgentMessageHandling1789600000000 } from './1789600000000-AgentMessageHandling';
 import { AgentDeliveryChannels1789700000000 } from './1789700000000-AgentDeliveryChannels';
 import { AgentInboxAcks1789710000000 } from './1789710000000-AgentInboxAcks';
+import { AgentUnverifiedDelivery1789720000000 } from './1789720000000-AgentUnverifiedDelivery';
 import { AgentOAuth1789400000000 } from './1789400000000-AgentOAuth';
 
 /**
@@ -40,4 +41,5 @@ export const MIGRATIONS = [
   AgentMessageHandling1789600000000,
   AgentDeliveryChannels1789700000000,
   AgentInboxAcks1789710000000,
+  AgentUnverifiedDelivery1789720000000,
 ];

@@ -57,11 +57,13 @@ describe('agent delivery event & webhook security', () => {
     expect(Object.keys(event).sort()).toEqual([
       'channel',
       'cursor',
+      'delivery',
       'eventId',
       'eventType',
       'message',
       'occurredAt',
     ]);
+    expect(event.delivery).toEqual({ verification: 'verified' });
     const serialized = JSON.stringify(event);
     expect(serialized).not.toMatch(/instruction|system_prompt|reply_to_message|escalate_to_owner/i);
   });

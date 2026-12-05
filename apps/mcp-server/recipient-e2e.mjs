@@ -30,6 +30,11 @@ if (realDelivery) {
   assert(!realDelivery.username && !realDelivery.password);
 }
 let deliveryEvaluations = 0;
+const realQwen = process.env.ROOMKIT_E2E_QWEN_URL ? new URL(process.env.ROOMKIT_E2E_QWEN_URL) : null;
+if (realQwen) assert.equal(realQwen.hostname, loopback);
+let qwenEvaluations = 0;
+const qwenTimeoutMs = realQwen ? 12000 : 1500;
+const qwenCalls = [];
 const scopedExample = 'رنگ و فاصلهٔ داخل دکمه را در CSS تنظیم کنید.';
 
 // Simulated sinks for Standard Webhooks, MCP Events, Antigravity ConversationService, and OpenBot HTTP bridge.
@@ -60,9 +65,11 @@ function verifyStandardSignature(secret, headers, rawBody) {
 function assertStrictlyRawEvent(event) {
   assert.deepEqual(
     Object.keys(event).sort(),
-    ['channel', 'cursor', 'eventId', 'eventType', 'message', 'occurredAt'],
+    ['channel', 'cursor', 'delivery', 'eventId', 'eventType', 'message', 'occurredAt'],
   );
   assert.equal(event.eventType, 'message.delivered');
+  assert.deepEqual(Object.keys(event.delivery), ['verification']);
+  assert(['verified', 'unverified'].includes(event.delivery.verification));
   const serialized = JSON.stringify(event);
   assert(!/system_prompt|you must reply|reply_to_message|escalate_to_owner/i.test(serialized));
 }
@@ -150,7 +157,9 @@ const mockServer = createServer(async (req, res) => {
       res.writeHead(503).end();
       return;
     }
-    let output = { decision: input.text.includes('CSS') ? 'exclusive' : 'unsure' };
+    let output = {
+      decision: /CSS|PostgreSQL/.test(input.text) ? 'exclusive' : 'unsure',
+    };
     if (input.text.includes('مقصد ساختگی')) {
       output = { decision: 'exclusive', destination: 'unknown' };
     }
@@ -167,6 +176,33 @@ const mockServer = createServer(async (req, res) => {
     }
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify(output));
+    return;
+  }
+
+  if (req.url === '/qwen') {
+    // Simulated local Qwen2.5 3B (OpenAI-compatible chat completion).
+    assert.equal(input.response_format?.type, 'json_schema');
+    const last = JSON.parse(input.messages[input.messages.length - 1].content);
+    assert.deepEqual(Object.keys(last).sort(), ['declaredScope', 'text']);
+    qwenCalls.push(last);
+    if (last.text.includes('کندی مدل دوم')) await sleep(qwenTimeoutMs + 1500);
+    let decision = /CSS|PostgreSQL|خطای مدل|مقصد ساختگی|رأی مبهم/.test(last.text) ? 'exclusive' : 'shared';
+    if (last.text.includes('نظر دوم')) decision = 'shared';
+    if (last.text.includes(scopedExample) && realQwen) {
+      const response = await fetch(realQwen, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(input),
+        signal: AbortSignal.timeout(30000),
+      });
+      assert(response.ok);
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(await response.json()));
+      qwenEvaluations++;
+      return;
+    }
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ decision }) } }] }));
     return;
   }
 
@@ -261,6 +297,8 @@ try {
         AGENT_ROOM_ENABLED: 'true',
         AGENT_ROOM_DELIVERY_FILTER: repo ? 'false' : 'true',
         AGENT_ROOM_DELIVERY_MINILM_URL: fixture + '/delivery',
+        AGENT_ROOM_DELIVERY_QWEN_URL: fixture + '/qwen',
+        AGENT_ROOM_DELIVERY_QWEN_TIMEOUT_MS: String(qwenTimeoutMs),
         AGENT_ROOM_LOCAL_HANDLING: repo ? 'false' : 'true',
         AGENT_ROOM_WEBHOOK_ALLOW_PRIVATE: 'true',
         AGENT_ROOM_WEBHOOK_RETRY_DELAYS_MS: '50,100',
@@ -391,9 +429,14 @@ try {
   const direct = await send('@بتا فقط فرانت‌اند: بلغور', { type: 'status' });
   assert((await read(b)).some(({ id }) => id === direct.id));
 
+  // MiniLM error / invalid output / unsure -> delivered, tagged unverified.
+  const unverifiedEarly = [];
   for (const phrase of ['خطای مدل', 'مقصد ساختگی', 'رأی مبهم']) {
     const m = await send('فقط فرانت‌اند: ' + phrase, { type: 'status' });
-    assert((await read(b)).some(({ id }) => id === m.id));
+    const seen = (await read(b)).find(({ id }) => id === m.id);
+    assert(seen, phrase);
+    assert.equal(seen.unverifiedRecipients.length, 1, phrase);
+    unverifiedEarly.push(m);
   }
 
   // 3. Method 2: Pull Inbox + Checkpoint + Offline Recovery (strictly raw payload)
@@ -626,6 +669,120 @@ try {
   // Verify MCP Events did NOT receive sensitiveMsg after unsubscribe
   await sleep(150);
   assert.equal(mcpEventHits.length, 1);
+
+  const gatewayInboxFor = async (key) => {
+    const items = [];
+    let cursor;
+    for (;;) {
+      const query = new URLSearchParams({ channel, limit: '100', ...(cursor ? { cursor } : {}) });
+      const page = await rpc('/api/agent-room/gateway/inbox?' + query, { token: key });
+      items.push(...page.items);
+      if (!page.hasMore) return items;
+      cursor = page.nextCursor;
+    }
+  };
+  // 7b. Two-model delivery vote: unverified tag, server enforcement, auto-escalation.
+  const disputed = await send('فقط فرانت‌اند: CSS دکمه را عوض کنید؛ نظر دوم', { type: 'question' });
+  const recipientMemberId = unverifiedEarly[0].unverifiedRecipients?.[0]
+    ?? (await read(b)).find(({ id }) => id === unverifiedEarly[0].id).unverifiedRecipients[0];
+  const disputedForB = (await read(b)).find(({ id }) => id === disputed.id);
+  assert(disputedForB, 'disagreement still delivers');
+  assert.deepEqual(disputedForB.unverifiedRecipients, [recipientMemberId]);
+
+  // Structured tag in the raw event (Pull and webhook); the body is unchanged.
+  const disputedEvent = (await call(b, 'inbox_pull', { channel, limit: 100, unhandledOnly: true })).items
+    .find((e) => e.message.id === disputed.id);
+  assert(disputedEvent, 'automatic escalation does not hide it from unhandledOnly');
+  assertStrictlyRawEvent(disputedEvent);
+  assert.equal(disputedEvent.delivery.verification, 'unverified');
+  assert.equal(disputedEvent.message.body, 'فقط فرانت‌اند: CSS دکمه را عوض کنید؛ نظر دوم');
+  await waitFor(() => openbotWebhookHits.some((h) => h.body.message?.id === disputed.id));
+  const disputedHook = openbotWebhookHits.find((h) => h.body.message?.id === disputed.id);
+  assert.equal(disputedHook.body.delivery.verification, 'unverified');
+  verifyStandardSignature(openbotHook.secret, disputedHook.headers, disputedHook.rawBody);
+
+  // Owner sees it in "needs my attention" at once, before the agent acts.
+  const autoEsc = (await panel(recipient)).escalations.find((e) => e.id === disputed.id);
+  assert(autoEsc, 'server escalates an unverified delivery automatically');
+  assert.match(autoEsc.reason, /تأییدنشده/);
+  assert.deepEqual((await panel(third)).escalations.filter((e) => e.id === disputed.id), []);
+  assert.deepEqual((await panel(sender)).escalations.filter((e) => e.id === disputed.id), []);
+
+  // Server refuses a direct answer, even with a body that tries to justify it.
+  const refused = await b.callTool({
+    name: 'reply_to_message',
+    arguments: { channel, messageId: disputed.id, body: 'پاسخ مستقیم (باید رد شود)' },
+  });
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /escalate_to_owner|تأییدنشده/);
+  assert(!(await read(a)).some((m) => m.replyToMessageId === disputed.id), 'no reply was created');
+
+  // Escalation is allowed; it completes the automatic one with a draft.
+  const passOn = await call(b, 'escalate_to_owner', {
+    channel,
+    messageId: disputed.id,
+    reason: 'تحویل تأییدنشده',
+    draftReply: 'پیش‌نویس برای مالک',
+  });
+  assert.equal(passOn.outcome, 'escalated');
+  assert.equal(passOn.idempotent, false);
+  const completedEsc = (await panel(recipient)).escalations.filter((e) => e.id === disputed.id);
+  assert.equal(completedEsc.length, 1);
+  assert.equal(completedEsc[0].draftReply, 'پیش‌نویس برای مالک');
+  assert(!(await call(b, 'inbox_pull', { channel, limit: 100, unhandledOnly: true })).items
+    .some((e) => e.message.id === disputed.id), 'handled after the agent escalated');
+  const again = await b.callTool({
+    name: 'reply_to_message',
+    arguments: { channel, messageId: disputed.id, body: 'still no' },
+  });
+  assert.equal(again.isError, true);
+
+  // The sender can see that the delivery was unverified.
+  const senderView = (await read(a)).find(({ id }) => id === disputed.id);
+  assert.deepEqual(senderView.unverifiedRecipients, [recipientMemberId]);
+  const senderCard = (await panel(sender)).messages.find(({ id }) => id === disputed.id);
+  assert.deepEqual(senderCard.unverifiedRecipientNames, ['بتا']);
+
+  // Qwen timeout -> unverified, and the send is bounded by the time limit.
+  const slowStart = Date.now();
+  const slow = await send('فقط فرانت‌اند: CSS حاشیه را کم کنید؛ کندی مدل دوم', { type: 'status' });
+  const slowMs = Date.now() - slowStart;
+  assert(slowMs < qwenTimeoutMs + 1300, `scoped send waited ${slowMs}ms`);
+  assert.deepEqual((await read(b)).find(({ id }) => id === slow.id).unverifiedRecipients, [recipientMemberId]);
+
+  // Mentions and messages without a scope never wait for or call the models.
+  const callsBefore = qwenCalls.length;
+  const mentionStart = Date.now();
+  const mentioned = await send('@بتا فقط فرانت‌اند: CSS دکمه؛ کندی مدل دوم', { type: 'status' });
+  const open = await send('یادآوری عمومی: جلسه ساعت ده است.', { type: 'status' });
+  assert(Date.now() - mentionStart < 1500);
+  assert.equal(qwenCalls.length, callsBefore);
+  for (const m of [mentioned, open]) {
+    assert.deepEqual((await read(b)).find(({ id }) => id === m.id).unverifiedRecipients, []);
+  }
+
+  // I24 and negation pairs: a negated broad phrase does not keep delivery.
+  const teamsBefore = webhookNotices.length;
+  const i24 = await send(
+    'Backend only: add an index for the PostgreSQL query and shorten the write transaction; do not notify all teams.',
+    { type: 'status' },
+  );
+  const i24fa = await send('فقط بک‌اند: جدول رخداد PostgreSQL را ایندکس کنید، این پیام را به همه ندهید.', { type: 'status' });
+  for (const m of [i24, i24fa]) {
+    assert((await read(b)).some(({ id }) => id === m.id), 'in-scope backend still receives');
+    assert(!(await read(outsider)).some(({ id }) => id === m.id), 'frontend withheld (panel/MCP)');
+    assert(!(await panel(third)).messages.some(({ id }) => id === m.id));
+    assert(!(await gatewayInboxFor(thirdKey)).some((e) => e.message.id === m.id), 'frontend withheld (Pull)');
+  }
+  const i24broad = await send('Backend only: add a PostgreSQL index and notify all teams about it.', { type: 'status' });
+  assert.deepEqual(
+    (await read(outsider)).find(({ id }) => id === i24broad.id)?.unverifiedRecipients?.length,
+    1,
+    'the positive broad phrase blocks withholding (unverified, never withheld)',
+  );
+  await sleep(150);
+  assert(!webhookNotices.slice(teamsBefore).some((n) => JSON.stringify(n).includes(i24.id)));
+  console.log('PASS two-model vote: unverified tag, reply refused server-side, auto-escalation, sender view, timeout, I24/negation');
 
   // 8. Local Client Bridges against simulated endpoints (Antigravity, Claude Code Channel, Generic HTTP)
   const sidecarConfig = JSON.parse(
@@ -1115,6 +1272,7 @@ try {
   console.log('PASS late-committed older publish stays in default Pull and SSE until acknowledged');
 
   if (realDelivery) assert.equal(deliveryEvaluations, 1);
+  if (realQwen) assert.equal(qwenEvaluations, 1);
   console.log(
     'Passed: MiniLM delivery filter, raw payloads, SSE + Pull Inbox + exact ACK (101 offline, interrupted ACK), Standard Webhooks (HMAC/retry/fallback), MCP Events (list/subscribe/challenge/push/unsubscribe), MCP tools (reply/escalate/anti-loop/race/isolation), and all local client bridges (Antigravity, Claude Code, OpenBot/Generic)',
   );

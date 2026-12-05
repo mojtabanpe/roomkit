@@ -112,6 +112,14 @@ export class AgentMessage {
   @Column({ type: 'boolean', default: false })
   handlingEligible!: boolean;
 
+  /**
+   * Recipient member ids whose delivery the two delivery models did not agree
+   * on. They received the message tagged `unverified`: their agent may only
+   * pass it to its owner (escalate), never answer it.
+   */
+  @Column({ type: 'jsonb', default: () => "'[]'::jsonb" })
+  unverifiedRecipients!: string[];
+
   @Column({ type: 'uuid', nullable: true })
   replyToMessageId!: string | null;
 

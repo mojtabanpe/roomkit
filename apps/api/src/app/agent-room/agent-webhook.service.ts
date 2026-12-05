@@ -271,9 +271,10 @@ export class AgentWebhookService {
     message: AgentMessage,
     recipientUserIds: string[],
     authorTeamRole: string | null = null,
+    unverifiedUserIds: Set<string> = new Set(),
   ): void {
     if (recipientUserIds.length === 0) return;
-    void this.dispatchMessage(room, message, recipientUserIds, authorTeamRole).catch(
+    void this.dispatchMessage(room, message, recipientUserIds, authorTeamRole, unverifiedUserIds).catch(
       (error) => {
         this.logger.warn(
           `Webhook dispatch failed: ${error instanceof Error ? error.message : 'unknown'}`,
@@ -287,6 +288,7 @@ export class AgentWebhookService {
     message: AgentMessage,
     recipientUserIds: string[],
     authorTeamRole: string | null = null,
+    unverifiedUserIds: Set<string> = new Set(),
   ): Promise<void> {
     if (recipientUserIds.length === 0) return;
     const hooks = await this.webhooks.find({
@@ -301,7 +303,7 @@ export class AgentWebhookService {
 
     await Promise.all(
       matching.map((hook) =>
-        this.deliverOne(hook, room, message, authorTeamRole),
+        this.deliverOne(hook, room, message, authorTeamRole, unverifiedUserIds.has(hook.userId)),
       ),
     );
   }
@@ -311,6 +313,7 @@ export class AgentWebhookService {
     room: Pick<AgentRoom, 'id' | 'name'>,
     message: AgentMessage,
     authorTeamRole: string | null,
+    unverified = false,
   ): Promise<void> {
     const existing = await this.deliveries.findOneBy({
       webhookId: hook.id,
@@ -318,7 +321,7 @@ export class AgentWebhookService {
     });
     if (existing?.status === 'delivered') return;
 
-    const event = buildDeliveryEvent(room, message, hook.userId, authorTeamRole);
+    const event = buildDeliveryEvent(room, message, hook.userId, authorTeamRole, unverified);
     const rawBody = JSON.stringify(event);
     const webhookId = `msg_${message.id}_${hook.id.slice(0, 8)}`;
 

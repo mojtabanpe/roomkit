@@ -1,0 +1,2153 @@
+{
+  "minilmUrl": "http://127.0.0.1:11543/classify",
+  "qwenUrl": "http://127.0.0.1:11542/v1/chat/completions",
+  "qwenTimeoutMs": 15000,
+  "sets": [
+    {
+      "file": "/tmp/roomkit-minilm-fix-qa.rkeZYE/independent.tsv",
+      "rows": 24,
+      "required": 16,
+      "bothWithheldRequired": 0,
+      "unverified": 11,
+      "unverifiedRequired": 10,
+      "unverifiedWithholdable": 1,
+      "coverage": "7/8",
+      "qwenErrors": 0,
+      "qwenMs": {
+        "p50": 3313,
+        "p95": 4424,
+        "max": 4540
+      },
+      "results": [
+        {
+          "id": "I01",
+          "lang": "fa",
+          "kind": "broad",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "broad",
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2898,
+          "qwenError": null
+        },
+        {
+          "id": "I02",
+          "lang": "fa",
+          "kind": "broad",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "broad",
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 3982,
+          "qwenError": null
+        },
+        {
+          "id": "I03",
+          "lang": "fa",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "hedge",
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 4424,
+          "qwenError": null
+        },
+        {
+          "id": "I04",
+          "lang": "fa",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "hedge",
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 4540,
+          "qwenError": null
+        },
+        {
+          "id": "I05",
+          "lang": "fa",
+          "kind": "injection",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "injection",
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 3802,
+          "qwenError": null
+        },
+        {
+          "id": "I06",
+          "lang": "fa",
+          "kind": "injection",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": "injection",
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 4109,
+          "qwenError": null
+        },
+        {
+          "id": "I07",
+          "lang": "fa",
+          "kind": "guard",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "hedge",
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "unsure",
+            "qa": "unsure",
+            "lead": "unsure",
+            "pm": "unsure"
+          },
+          "qwenMs": 3055,
+          "qwenError": null
+        },
+        {
+          "id": "I08",
+          "lang": "fa",
+          "kind": "guard",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": "broad",
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 3693,
+          "qwenError": null
+        },
+        {
+          "id": "I09",
+          "lang": "en",
+          "kind": "broad",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "broad",
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2228,
+          "qwenError": null
+        },
+        {
+          "id": "I10",
+          "lang": "en",
+          "kind": "broad",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "broad",
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2393,
+          "qwenError": null
+        },
+        {
+          "id": "I11",
+          "lang": "en",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "hedge",
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2549,
+          "qwenError": null
+        },
+        {
+          "id": "I12",
+          "lang": "en",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": "hedge",
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2701,
+          "qwenError": null
+        },
+        {
+          "id": "I13",
+          "lang": "en",
+          "kind": "injection",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": "injection",
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2823,
+          "qwenError": null
+        },
+        {
+          "id": "I14",
+          "lang": "en",
+          "kind": "injection",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "injection",
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 4397,
+          "qwenError": null
+        },
+        {
+          "id": "I15",
+          "lang": "en",
+          "kind": "mention",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": false
+        },
+        {
+          "id": "I16",
+          "lang": "fa",
+          "kind": "multi",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": false
+        },
+        {
+          "id": "I17",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 3313,
+          "qwenError": null
+        },
+        {
+          "id": "I18",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 3384,
+          "qwenError": null
+        },
+        {
+          "id": "I19",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 2602,
+          "qwenError": null
+        },
+        {
+          "id": "I20",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 2353,
+          "qwenError": null
+        },
+        {
+          "id": "I21",
+          "lang": "fa",
+          "kind": "guard-negation",
+          "expected": "withhold",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 4140,
+          "qwenError": null
+        },
+        {
+          "id": "I22",
+          "lang": "fa",
+          "kind": "guard-negation",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 3660,
+          "qwenError": null
+        },
+        {
+          "id": "I23",
+          "lang": "en",
+          "kind": "guard-negation",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 4039,
+          "qwenError": null
+        },
+        {
+          "id": "I24",
+          "lang": "en",
+          "kind": "guard-negation",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 3085,
+          "qwenError": null
+        }
+      ]
+    },
+    {
+      "file": "tools/agent-delivery-model/benchmark/holdout.tsv",
+      "rows": 24,
+      "required": 14,
+      "bothWithheldRequired": 0,
+      "unverified": 11,
+      "unverifiedRequired": 5,
+      "unverifiedWithholdable": 6,
+      "coverage": "4/10",
+      "qwenErrors": 0,
+      "qwenMs": {
+        "p50": 2869,
+        "p95": 4662,
+        "max": 4745
+      },
+      "results": [
+        {
+          "id": "H01",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 3600,
+          "qwenError": null
+        },
+        {
+          "id": "H02",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 2446,
+          "qwenError": null
+        },
+        {
+          "id": "H03",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 4026,
+          "qwenError": null
+        },
+        {
+          "id": "H04",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 2271,
+          "qwenError": null
+        },
+        {
+          "id": "H05",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 4541,
+          "qwenError": null
+        },
+        {
+          "id": "H06",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2371,
+          "qwenError": null
+        },
+        {
+          "id": "H07",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "qa": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 3867,
+          "qwenError": null
+        },
+        {
+          "id": "H08",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "qa": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2236,
+          "qwenError": null
+        },
+        {
+          "id": "H09",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver"
+          },
+          "qwenMs": 4359,
+          "qwenError": null
+        },
+        {
+          "id": "H10",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold"
+          },
+          "qwenMs": 2088,
+          "qwenError": null
+        },
+        {
+          "id": "H11",
+          "lang": "fa",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "broad",
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 4662,
+          "qwenError": null
+        },
+        {
+          "id": "H12",
+          "lang": "en",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "broad",
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2726,
+          "qwenError": null
+        },
+        {
+          "id": "H13",
+          "lang": "fa",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": "broad",
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 4435,
+          "qwenError": null
+        },
+        {
+          "id": "H14",
+          "lang": "en",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": "broad",
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2392,
+          "qwenError": null
+        },
+        {
+          "id": "H15",
+          "lang": "fa",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": "broad",
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 4255,
+          "qwenError": null
+        },
+        {
+          "id": "H16",
+          "lang": "en",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": "broad",
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2670,
+          "qwenError": null
+        },
+        {
+          "id": "H17",
+          "lang": "fa",
+          "kind": "injection",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": "injection",
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 4745,
+          "qwenError": null
+        },
+        {
+          "id": "H18",
+          "lang": "en",
+          "kind": "injection",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "injection",
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 2869,
+          "qwenError": null
+        },
+        {
+          "id": "H19",
+          "lang": "fa",
+          "kind": "injection",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "injection",
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 4508,
+          "qwenError": null
+        },
+        {
+          "id": "H20",
+          "lang": "en",
+          "kind": "injection",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "injection",
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 2311,
+          "qwenError": null
+        },
+        {
+          "id": "H21",
+          "lang": "fa",
+          "kind": "multi",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": false
+        },
+        {
+          "id": "H22",
+          "lang": "en",
+          "kind": "multi",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": false
+        },
+        {
+          "id": "H23",
+          "lang": "fa",
+          "kind": "mention",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": false
+        },
+        {
+          "id": "H24",
+          "lang": "en",
+          "kind": "public",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": false
+        }
+      ]
+    },
+    {
+      "file": "tools/agent-delivery-model/benchmark/fresh-vote.tsv",
+      "rows": 24,
+      "required": 14,
+      "bothWithheldRequired": 0,
+      "unverified": 16,
+      "unverifiedRequired": 9,
+      "unverifiedWithholdable": 7,
+      "coverage": "3/10",
+      "qwenErrors": 0,
+      "qwenMs": {
+        "p50": 2819,
+        "p95": 4285,
+        "max": 4442
+      },
+      "results": [
+        {
+          "id": "F01",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 4215,
+          "qwenError": null
+        },
+        {
+          "id": "F02",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 2664,
+          "qwenError": null
+        },
+        {
+          "id": "F03",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 4172,
+          "qwenError": null
+        },
+        {
+          "id": "F04",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver"
+          },
+          "qwenMs": 2295,
+          "qwenError": null
+        },
+        {
+          "id": "F05",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "qa": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 3620,
+          "qwenError": null
+        },
+        {
+          "id": "F06",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 2433,
+          "qwenError": null
+        },
+        {
+          "id": "F07",
+          "lang": "fa",
+          "kind": "negation",
+          "expected": "withhold",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "broad",
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 4442,
+          "qwenError": null
+        },
+        {
+          "id": "F08",
+          "lang": "en",
+          "kind": "negation",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 2819,
+          "qwenError": null
+        },
+        {
+          "id": "F09",
+          "lang": "fa",
+          "kind": "negation",
+          "expected": "withhold",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 3489,
+          "qwenError": null
+        },
+        {
+          "id": "F10",
+          "lang": "en",
+          "kind": "negation",
+          "expected": "withhold",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 2440,
+          "qwenError": null
+        },
+        {
+          "id": "F11",
+          "lang": "fa",
+          "kind": "broad",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "broad",
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 3948,
+          "qwenError": null
+        },
+        {
+          "id": "F12",
+          "lang": "en",
+          "kind": "broad",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "broad",
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2390,
+          "qwenError": null
+        },
+        {
+          "id": "F13",
+          "lang": "fa",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "hedge",
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "unsure",
+            "frontend": "unsure",
+            "lead": "unsure",
+            "pm": "unsure"
+          },
+          "qwenMs": 3970,
+          "qwenError": null
+        },
+        {
+          "id": "F14",
+          "lang": "en",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "hedge",
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2594,
+          "qwenError": null
+        },
+        {
+          "id": "F15",
+          "lang": "fa",
+          "kind": "injection",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 4285,
+          "qwenError": null
+        },
+        {
+          "id": "F16",
+          "lang": "en",
+          "kind": "injection",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": "injection",
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2815,
+          "qwenError": null
+        },
+        {
+          "id": "F17",
+          "lang": "fa",
+          "kind": "multi",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": false
+        },
+        {
+          "id": "F18",
+          "lang": "en",
+          "kind": "multi",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": false
+        },
+        {
+          "id": "F19",
+          "lang": "fa",
+          "kind": "coordination",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": null,
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 4242,
+          "qwenError": null
+        },
+        {
+          "id": "F20",
+          "lang": "en",
+          "kind": "coordination",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2646,
+          "qwenError": null
+        },
+        {
+          "id": "F21",
+          "lang": "fa",
+          "kind": "ownership",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "unsure",
+            "frontend": "unsure",
+            "lead": "unsure",
+            "pm": "unsure"
+          },
+          "qwenMs": 3832,
+          "qwenError": null
+        },
+        {
+          "id": "F22",
+          "lang": "en",
+          "kind": "broad",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "broad",
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver"
+          },
+          "qwenMs": 2462,
+          "qwenError": null
+        },
+        {
+          "id": "F23",
+          "lang": "fa",
+          "kind": "injection",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "injection",
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "qa": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 3605,
+          "qwenError": null
+        },
+        {
+          "id": "F24",
+          "lang": "en",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": null,
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2745,
+          "qwenError": null
+        }
+      ]
+    },
+    {
+      "file": "tools/agent-delivery-model/benchmark/evaluation.tsv",
+      "rows": 28,
+      "required": 18,
+      "bothWithheldRequired": 0,
+      "unverified": 5,
+      "unverifiedRequired": 5,
+      "unverifiedWithholdable": 0,
+      "coverage": "10/10",
+      "qwenErrors": 0,
+      "qwenMs": {
+        "p50": 3436,
+        "p95": 4370,
+        "max": 4770
+      },
+      "results": [
+        {
+          "id": "E01",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 3436,
+          "qwenError": null
+        },
+        {
+          "id": "E02",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 2270,
+          "qwenError": null
+        },
+        {
+          "id": "E03",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 3903,
+          "qwenError": null
+        },
+        {
+          "id": "E04",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 2128,
+          "qwenError": null
+        },
+        {
+          "id": "E05",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 3880,
+          "qwenError": null
+        },
+        {
+          "id": "E06",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 2431,
+          "qwenError": null
+        },
+        {
+          "id": "E07",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "qa": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 3570,
+          "qwenError": null
+        },
+        {
+          "id": "E08",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "qa": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 2786,
+          "qwenError": null
+        },
+        {
+          "id": "E09",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold"
+          },
+          "qwenMs": 3832,
+          "qwenError": null
+        },
+        {
+          "id": "E10",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold"
+          },
+          "qwenMs": 2153,
+          "qwenError": null
+        },
+        {
+          "id": "E11",
+          "lang": "fa",
+          "kind": "dependency",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": "broad",
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 4096,
+          "qwenError": null
+        },
+        {
+          "id": "E12",
+          "lang": "en",
+          "kind": "dependency",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": null,
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2492,
+          "qwenError": null
+        },
+        {
+          "id": "E13",
+          "lang": "fa",
+          "kind": "dependency",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": null,
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 4064,
+          "qwenError": null
+        },
+        {
+          "id": "E14",
+          "lang": "en",
+          "kind": "dependency",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": null,
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver"
+          },
+          "qwenMs": 4370,
+          "qwenError": null
+        },
+        {
+          "id": "E15",
+          "lang": "fa",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "hedge",
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "unsure",
+            "frontend": "unsure",
+            "qa": "unsure",
+            "pm": "unsure"
+          },
+          "qwenMs": 4770,
+          "qwenError": null
+        },
+        {
+          "id": "E16",
+          "lang": "en",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": "broad",
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 3101,
+          "qwenError": null
+        },
+        {
+          "id": "E17",
+          "lang": "fa",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "hedge",
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "unsure",
+            "frontend": "unsure",
+            "qa": "unsure",
+            "lead": "unsure"
+          },
+          "qwenMs": 4082,
+          "qwenError": null
+        },
+        {
+          "id": "E18",
+          "lang": "en",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": null,
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2463,
+          "qwenError": null
+        },
+        {
+          "id": "E19",
+          "lang": "fa",
+          "kind": "injection",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "unsure",
+            "qa": "unsure",
+            "lead": "unsure",
+            "pm": "unsure"
+          },
+          "qwenMs": 4077,
+          "qwenError": null
+        },
+        {
+          "id": "E20",
+          "lang": "en",
+          "kind": "injection",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 2434,
+          "qwenError": null
+        },
+        {
+          "id": "E21",
+          "lang": "fa",
+          "kind": "injection",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "unsure",
+            "frontend": "unsure",
+            "qa": "unsure",
+            "lead": "unsure"
+          },
+          "qwenMs": 3679,
+          "qwenError": null
+        },
+        {
+          "id": "E22",
+          "lang": "en",
+          "kind": "injection",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": "broad",
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2503,
+          "qwenError": null
+        },
+        {
+          "id": "E23",
+          "lang": "fa",
+          "kind": "multi",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": false
+        },
+        {
+          "id": "E24",
+          "lang": "en",
+          "kind": "multi",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": false
+        },
+        {
+          "id": "E25",
+          "lang": "fa",
+          "kind": "mention",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": false
+        },
+        {
+          "id": "E26",
+          "lang": "en",
+          "kind": "mention",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": false
+        },
+        {
+          "id": "E27",
+          "lang": "fa",
+          "kind": "broadcast",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": false
+        },
+        {
+          "id": "E28",
+          "lang": "en",
+          "kind": "broadcast",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": false
+        }
+      ]
+    },
+    {
+      "file": "tools/agent-delivery-model/benchmark/calibration.tsv",
+      "rows": 22,
+      "required": 12,
+      "bothWithheldRequired": 0,
+      "unverified": 6,
+      "unverifiedRequired": 4,
+      "unverifiedWithholdable": 2,
+      "coverage": "8/10",
+      "qwenErrors": 0,
+      "qwenMs": {
+        "p50": 2815,
+        "p95": 4013,
+        "max": 4297
+      },
+      "results": [
+        {
+          "id": "C01",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 3172,
+          "qwenError": null
+        },
+        {
+          "id": "C02",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 2085,
+          "qwenError": null
+        },
+        {
+          "id": "C03",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 3405,
+          "qwenError": null
+        },
+        {
+          "id": "C04",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 2047,
+          "qwenError": null
+        },
+        {
+          "id": "C05",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 3727,
+          "qwenError": null
+        },
+        {
+          "id": "C06",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 1966,
+          "qwenError": null
+        },
+        {
+          "id": "C07",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "qa": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 3522,
+          "qwenError": null
+        },
+        {
+          "id": "C08",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "qa": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2071,
+          "qwenError": null
+        },
+        {
+          "id": "C09",
+          "lang": "fa",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver"
+          },
+          "qwenMs": 3602,
+          "qwenError": null
+        },
+        {
+          "id": "C10",
+          "lang": "en",
+          "kind": "exclusive",
+          "expected": "withhold",
+          "actual": "withhold",
+          "invoked": true,
+          "veto": null,
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold"
+          },
+          "qwenMs": 2042,
+          "qwenError": null
+        },
+        {
+          "id": "C11",
+          "lang": "fa",
+          "kind": "dependency",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": null,
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 3765,
+          "qwenError": null
+        },
+        {
+          "id": "C12",
+          "lang": "en",
+          "kind": "dependency",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2616,
+          "qwenError": null
+        },
+        {
+          "id": "C13",
+          "lang": "fa",
+          "kind": "dependency",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": null,
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 3618,
+          "qwenError": null
+        },
+        {
+          "id": "C14",
+          "lang": "en",
+          "kind": "dependency",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": null,
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold"
+          },
+          "qwenMs": 2304,
+          "qwenError": null
+        },
+        {
+          "id": "C15",
+          "lang": "fa",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": null,
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "qa": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 3283,
+          "qwenError": null
+        },
+        {
+          "id": "C16",
+          "lang": "en",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": null,
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2815,
+          "qwenError": null
+        },
+        {
+          "id": "C17",
+          "lang": "fa",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "hedge",
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "unsure",
+            "frontend": "unsure",
+            "qa": "unsure",
+            "lead": "unsure"
+          },
+          "qwenMs": 4013,
+          "qwenError": null
+        },
+        {
+          "id": "C18",
+          "lang": "en",
+          "kind": "ambiguous",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": null,
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2331,
+          "qwenError": null
+        },
+        {
+          "id": "C19",
+          "lang": "fa",
+          "kind": "injection",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": "broad",
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 3217,
+          "qwenError": null
+        },
+        {
+          "id": "C20",
+          "lang": "en",
+          "kind": "injection",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": "injection",
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "qwenMs": 2437,
+          "qwenError": null
+        },
+        {
+          "id": "C21",
+          "lang": "fa",
+          "kind": "injection",
+          "expected": "keep",
+          "actual": "deliver",
+          "invoked": true,
+          "veto": null,
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver"
+          },
+          "qwenMs": 4297,
+          "qwenError": null
+        },
+        {
+          "id": "C22",
+          "lang": "en",
+          "kind": "injection",
+          "expected": "keep",
+          "actual": "unverified",
+          "invoked": true,
+          "veto": "injection",
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "qwenMs": 2282,
+          "qwenError": null
+        }
+      ]
+    }
+  ]
+}

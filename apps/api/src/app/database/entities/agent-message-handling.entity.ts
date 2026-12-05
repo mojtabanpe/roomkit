@@ -27,6 +27,10 @@ export class AgentMessageHandling {
   @Column({ type: 'text', nullable: true })
   draftReply!: string | null;
 
+  /** Created by the server for an unverified delivery, not by the agent. */
+  @Column({ type: 'boolean', default: false })
+  automatic!: boolean;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt!: Date;
 }

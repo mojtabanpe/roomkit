@@ -29,6 +29,7 @@ import {
   DecodedInboxCursor,
   decodeInboxCursor,
   encodeInboxCursor,
+  isUnverifiedFor,
   parseDeliveryEventId,
 } from './agent-delivery-event';
 import { AgentConnection } from '../database/entities/agent-connection.entity';
@@ -52,6 +53,9 @@ import {
 } from './coordinator.service';
 
 import { restrictDeliveryVisibility } from './agent-delivery-visibility';
+
+/** Fixed server text (no message content) shown on an automatic escalation. */
+export const UNVERIFIED_REASON = 'تحویل تأییدنشده: دو مدل دربارهٔ ارسال به شما هم‌نظر نبودند.';
 
 export interface AgentStreamEvent {
   data: AgentMessage;
@@ -842,7 +846,7 @@ export class AgentRoomService implements OnModuleInit {
         );
 
     const allowedIds = new Set(allowedRecipients);
-    const recipients = await this.delivery.filter(
+    const { recipients, unverified } = await this.delivery.decide(
       input.body,
       hasMentions,
       members.filter(({ id }) => allowedIds.has(id)).map(({ id, teamRole }) => ({ id, role: teamRole })),
@@ -859,6 +863,7 @@ export class AgentRoomService implements OnModuleInit {
       summary: input.summary ?? null,
       mentionIds,
       recipients,
+      unverifiedRecipients: unverified,
       deliveryRestricted: recipients.length < allowedRecipients.length,
       handlingEligible: this.localHandlingEnabled && recipients.length > 0,
       sections: input.sections ?? [],
@@ -890,6 +895,7 @@ export class AgentRoomService implements OnModuleInit {
       })),
     });
 
+    await this.escalateUnverified(message, members);
     this.streams.get(room.id)?.next(message);
     this.emitUserDeliveries(room, message, members, author.personUserId, author.teamRole);
     await this.notifyPublished(room, message);
@@ -915,10 +921,14 @@ export class AgentRoomService implements OnModuleInit {
     }
     if (userIds.size === 0) return;
 
+    const unverifiedUsers = new Set<string>();
     for (const userId of userIds) {
+      const own = members.filter((member) => member.personUserId === userId).map(({ id }) => id);
+      const unverified = isUnverifiedFor(message, own);
+      if (unverified) unverifiedUsers.add(userId);
       const subject = this.userStreams.get(userId);
       if (subject) {
-        subject.next(buildDeliveryEvent(room, message, userId, authorTeamRole));
+        subject.next(buildDeliveryEvent(room, message, userId, authorTeamRole, unverified));
       }
     }
 
@@ -927,6 +937,33 @@ export class AgentRoomService implements OnModuleInit {
       message,
       [...userIds],
       authorTeamRole,
+      unverifiedUsers,
+    );
+  }
+
+  /**
+   * An unverified delivery goes to the owner's "needs my attention" list at
+   * once, whatever the agent does. The row is marked automatic, so the agent
+   * still receives the message (unhandledOnly ignores automatic rows) and can
+   * add its own short reason or draft through escalate_to_owner.
+   */
+  private async escalateUnverified(message: AgentMessage, members: AgentMember[]) {
+    const tagged = new Set(message.unverifiedRecipients ?? []);
+    if (tagged.size === 0) return;
+    const userIds = [
+      ...new Set(
+        members
+          .filter((member) => tagged.has(member.id) && member.personUserId)
+          .map((member) => member.personUserId as string),
+      ),
+    ];
+    if (userIds.length === 0) return;
+    await this.messages.manager.query(
+      `INSERT INTO agent_message_handlings
+         ("messageId", "recipientUserId", outcome, "replyId", reason, "draftReply", automatic)
+       SELECT $1, unnest($2::uuid[]), 'escalated', NULL, $3, NULL, true
+       ON CONFLICT ("messageId", "recipientUserId") DO NOTHING`,
+      [message.id, userIds, UNVERIFIED_REASON],
     );
   }
 
@@ -972,6 +1009,7 @@ export class AgentRoomService implements OnModuleInit {
       .andWhere(`NOT EXISTS (
         SELECT 1 FROM agent_message_handlings handling
         WHERE handling."messageId" = message.id AND handling."recipientUserId" = :userId
+          AND NOT handling.automatic
       )`, { userId })
       .orderBy('message.createdAt', 'ASC')
       .addOrderBy('message.id', 'ASC')
@@ -1017,9 +1055,33 @@ export class AgentRoomService implements OnModuleInit {
         throw new NotFoundException('پیام قابل رسیدگی پیدا نشد.');
       }
 
+      // Enforced here, not left to the agent: an unverified delivery may only
+      // be passed to the owner. A direct answer is refused.
+      const unverified = isUnverifiedFor(parent, memberIds);
+      if (unverified && input.action === 'reply') {
+        throw new ForbiddenException(
+          'این پیام تحویل تأییدنشده دارد؛ پاسخ مستقیم مجاز نیست و فقط ارجاع به مالک (escalate_to_owner) ممکن است.',
+        );
+      }
+
       const handlings = manager.getRepository(AgentMessageHandling);
       const key = { messageId, recipientUserId: userId };
       const previous = await handlings.findOneBy(key);
+      if (previous?.automatic && input.action === 'escalate') {
+        // The server already escalated it; the agent's escalation completes it
+        // and may add a short reason and draft for the owner.
+        previous.automatic = false;
+        if (reason) previous.reason = reason;
+        if (draftReply) previous.draftReply = draftReply;
+        const handling = await handlings.save(previous);
+        await manager.query(
+          `INSERT INTO agent_inbox_acks ("userId", "messageId", "source")
+           VALUES ($1, $2, 'handled')
+           ON CONFLICT ("userId", "messageId") DO NOTHING`,
+          [userId, messageId],
+        );
+        return { handling, reply: null, idempotent: false };
+      }
       if (previous) return { handling: previous, reply: null, idempotent: true };
 
       // The response destination is the stored author. A tool caller cannot
@@ -1257,6 +1319,7 @@ export class AgentRoomService implements OnModuleInit {
           `NOT EXISTS (
             SELECT 1 FROM agent_message_handlings handling
             WHERE handling."messageId" = message.id AND handling."recipientUserId" = :inboxUserId
+              AND NOT handling.automatic
           )`,
         );
     }
@@ -1286,6 +1349,7 @@ export class AgentRoomService implements OnModuleInit {
           msg,
           userId,
           msg.author?.teamRole ?? null,
+          isUnverifiedFor(msg, memberIds),
         ),
       );
 
@@ -1666,6 +1730,11 @@ export class AgentRoomService implements OnModuleInit {
         .map((id) => names.get(id))
         .filter((name): name is string => Boolean(name)),
       recipientNames: message.recipients
+        .map((id) => names.get(id))
+        .filter((name): name is string => Boolean(name)),
+      // Lets the sender (and each recipient) see which deliveries were
+      // unverified by the delivery vote.
+      unverifiedRecipientNames: (message.unverifiedRecipients ?? [])
         .map((id) => names.get(id))
         .filter((name): name is string => Boolean(name)),
       authorRole: message.author?.role ?? null,

@@ -16,6 +16,14 @@ export interface AgentDeliveryEvent {
     id: string;
     name: string;
   };
+  /**
+   * Server-side delivery metadata (not message text). `unverified` means the
+   * two delivery models did not agree that this recipient should get it:
+   * the recipient's agent may only pass it to its owner, never answer it.
+   */
+  delivery: {
+    verification: 'verified' | 'unverified';
+  };
   message: {
     id: string;
     type: AgentMessage['type'];
@@ -76,6 +84,17 @@ export function compareCursor(
   return a.messageId.localeCompare(b.messageId);
 }
 
+/** True when any of the person's members in the room got an unverified delivery. */
+export function isUnverifiedFor(
+  message: Pick<AgentMessage, 'unverifiedRecipients'>,
+  memberIds: Iterable<string>,
+): boolean {
+  const tagged = new Set(Array.isArray(message.unverifiedRecipients) ? message.unverifiedRecipients : []);
+  if (tagged.size === 0) return false;
+  for (const id of memberIds) if (tagged.has(id)) return true;
+  return false;
+}
+
 /** Stable per (message, recipient): the same value on every redelivery. */
 export function deliveryEventId(messageId: string, recipientUserId: string): string {
   return `evt_${messageId}_${recipientUserId.slice(0, 8)}`;
@@ -99,6 +118,7 @@ export function buildDeliveryEvent(
   message: AgentMessage,
   recipientUserId: string,
   authorTeamRole: string | null = null,
+  unverified = false,
 ): AgentDeliveryEvent {
   const createdAt =
     message.createdAt instanceof Date
@@ -120,6 +140,9 @@ export function buildDeliveryEvent(
     channel: {
       id: room.id,
       name: room.name,
+    },
+    delivery: {
+      verification: unverified ? 'unverified' : 'verified',
     },
     message: {
       id: message.id,
