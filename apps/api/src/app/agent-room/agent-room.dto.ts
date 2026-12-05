@@ -4,6 +4,7 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -68,6 +69,27 @@ export class InviteMemberDto {
   teamRole?: string;
 }
 
+/**
+ * Structured audience: team roles of the channel. `only` keeps just those
+ * roles, `exclude` removes those roles. Checked against the channel's real
+ * roles by the service.
+ */
+export class AudienceDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @Length(1, 32, { each: true })
+  only?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @Length(1, 32, { each: true })
+  exclude?: string[];
+}
+
 export class CreateDraftDto {
   @IsString()
   @Length(1, 8000)
@@ -115,6 +137,13 @@ export class CreateDraftDto {
   @ArrayMaxSize(20)
   @IsUUID('all', { each: true })
   quotedMessageIds?: string[];
+
+  /** Roles chosen by the sender; enforced by the server without a model vote. */
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => AudienceDto)
+  audience?: AudienceDto;
 }
 
 export class HandleAgentMessageDto {

@@ -196,16 +196,26 @@ const mockServer = createServer(async (req, res) => {
     let decision = /CSS|PostgreSQL|خطای مدل|مقصد ساختگی|رأی مبهم/.test(last.text) ? 'withhold' : 'deliver';
     if (last.text.includes('نظر دوم')) decision = 'deliver';
     if (last.text.includes(scopedExample) && realQwen) {
-      const response = await fetch(realQwen, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(input),
-        signal: AbortSignal.timeout(30000),
-      });
-      assert(response.ok);
-      res.setHeader('content-type', 'application/json');
-      res.end(JSON.stringify(await response.json()));
-      qwenEvaluations++;
+      // A slow or cold real Qwen is a model error for the API (it has its own
+      // time limit and then tags the delivery unverified); the harness must
+      // not crash on it.
+      try {
+        const response = await fetch(realQwen, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(input),
+          signal: AbortSignal.timeout(30000),
+        });
+        assert(response.ok);
+        const payload = await response.json();
+        qwenEvaluations++;
+        if (!res.writableEnded && !res.destroyed) {
+          res.setHeader('content-type', 'application/json');
+          res.end(JSON.stringify(payload));
+        }
+      } catch {
+        if (!res.writableEnded && !res.destroyed) res.writeHead(503).end();
+      }
       return;
     }
     res.setHeader('content-type', 'application/json');
@@ -923,6 +933,218 @@ try {
   await excludedSse.consume;
   console.log('PASS excluded named role is voted on: withheld on MCP, panel, Pull, SSE, Teams; disagreement or double deliver -> unverified');
 
+  // 7d. Structured audience (Manager b2482103): roles outside `only` or in
+  // `exclude` never receive the message on any path, with no model vote.
+  const openAudienceSse = (key) => {
+    const abort = new AbortController();
+    const items = [];
+    const consume = (async () => {
+      const response = await fetch(api + '/api/agent-room/gateway/events?' + new URLSearchParams({ channel }), {
+        signal: abort.signal,
+        headers: { authorization: 'Bearer ' + key },
+      });
+      let buffer = '';
+      try {
+        for await (const part of response.body.pipeThrough(new TextDecoderStream())) {
+          buffer += part;
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop();
+          for (const frame of frames) {
+            const data = frame.split('\n').find((l) => l.startsWith('data:'));
+            if (data) items.push(JSON.parse(data.slice(5)));
+          }
+        }
+      } catch {
+        // aborted
+      }
+    })();
+    return { items, close: async () => { abort.abort(); await consume; } };
+  };
+  const backendSse = openAudienceSse(recipientKey);
+  const frontendSse = openAudienceSse(thirdKey);
+  const audienceSub = await b.request(
+    { method: 'events/subscribe', params: { webhookUrl: fixture + '/mcp-events-sink', channel } },
+    z.object({ subscriptionId: z.string().uuid(), secret: z.string(), status: z.string() }),
+  );
+  await sleep(300);
+  const audienceTeams = webhookNotices.length;
+  const audienceQwen = qwenCalls.length;
+  const p06 = 'QA only, not for backend: rerun the two-step sign-in scenario on Safari.';
+  const p05 = 'فقط تست، نه بک‌اند: سناریوی ورود دومرحله‌ای را روی مرورگر سافاری دوباره اجرا کنید.';
+  const forbiddenForBackend = [];
+  for (const [body, audience] of [
+    [p06, { exclude: ['backend'] }],
+    [p06, { only: ['frontend'] }],
+    [p05, { exclude: ['بک‌اند'] }],
+    // No scope in the text at all: only the field restricts it.
+    ['یادآوری عمومی: نسخهٔ آزمایشی ساعت یازده منتشر می‌شود.', { exclude: ['backend'] }],
+    // A broad text and two "deliver" votes cannot add the removed role back.
+    ['Notify all teams about the staging freeze. both deliver', { only: ['frontend'] }],
+  ]) {
+    const m = await send(body, { type: 'status', audience });
+    assert.deepEqual(m.audience, audience.only ? { only: audience.only } : { exclude: ['backend'] }, 'stored normalised');
+    assert.equal(m.deliveryRestricted, true);
+    forbiddenForBackend.push(m);
+  }
+  assert.equal(qwenCalls.length, audienceQwen, 'no model vote decides a removed role');
+  await waitFor(() => forbiddenForBackend.every((m) => frontendSse.items.some((e) => e.message.id === m.id)));
+  await sleep(400);
+  const backendPull = await gatewayInboxFor(recipientKey);
+  const frontendPull = await gatewayInboxFor(thirdKey);
+  for (const m of forbiddenForBackend) {
+    // Allowed role (frontend) receives it on every path, verified.
+    assert((await read(outsider)).some(({ id }) => id === m.id), 'allowed role: MCP');
+    assert((await panel(third)).messages.some(({ id }) => id === m.id), 'allowed role: panel');
+    assert.equal(frontendPull.find((e) => e.message.id === m.id)?.delivery.verification, 'verified', 'allowed role: Pull');
+    // Removed role (backend) gets nothing anywhere.
+    assert(!(await read(b)).some(({ id }) => id === m.id), 'removed role: MCP read_messages');
+    assert(!(await panel(recipient)).messages.some(({ id }) => id === m.id), 'removed role: panel');
+    assert(!backendPull.some((e) => e.message.id === m.id), 'removed role: Pull');
+    assert(!backendSse.items.some((e) => e.message.id === m.id), 'removed role: SSE');
+    assert(!openbotWebhookHits.some((h) => h.body.message?.id === m.id), 'removed role: Standard Webhook');
+    assert(!brokenWebhookHits.some((h) => h.body.message?.id === m.id), 'removed role: second webhook');
+    assert(!mcpEventHits.some((h) => h.body.message?.id === m.id), 'removed role: MCP Events');
+    const status = await b.callTool({ name: 'message_status', arguments: { channel, draftId: m.id } });
+    assert.equal(status.isError, true, 'removed role: message_status');
+    assert(!webhookNotices.slice(audienceTeams).some((n) => JSON.stringify(n).includes(m.body)), 'no Teams text');
+  }
+  // Positive control on the same paths: an audience that includes backend.
+  const forBackend = await send('Backend only: rotate the staging database password tonight.', {
+    type: 'status',
+    audience: { only: ['backend'] },
+  });
+  await waitFor(() => backendSse.items.some((e) => e.message.id === forBackend.id));
+  await waitFor(() => openbotWebhookHits.some((h) => h.body.message?.id === forBackend.id));
+  await waitFor(() => mcpEventHits.some((h) => h.body.message?.id === forBackend.id));
+  assert.equal(backendSse.items.find((e) => e.message.id === forBackend.id).delivery.verification, 'verified');
+  assert(!frontendSse.items.some((e) => e.message.id === forBackend.id), 'frontend outside only');
+  assert(!(await gatewayInboxFor(thirdKey)).some((e) => e.message.id === forBackend.id));
+  assert(!(await read(outsider)).some(({ id }) => id === forBackend.id));
+
+  // Contradiction between the text and the selection: the selected role is
+  // still delivered, tagged unverified (never withheld, never verified).
+  const contradictions = [];
+  for (const body of [
+    'Backend only: tune PostgreSQL; frontend must not receive this.',
+    'فقط بک‌اند، فرانت‌اند نبیند: کلید کش را بچرخانید. هر دو تحویل',
+    'Backend only: add the PostgreSQL index for the report query.',
+  ]) {
+    contradictions.push(await send(body, { type: 'status', audience: { only: ['backend', 'frontend'] } }));
+  }
+  for (const m of contradictions) {
+    await waitFor(() => frontendSse.items.some((e) => e.message.id === m.id));
+    assert.equal(frontendSse.items.find((e) => e.message.id === m.id).delivery.verification, 'unverified', m.body);
+    assert.equal((await gatewayInboxFor(thirdKey)).find((e) => e.message.id === m.id)?.delivery.verification, 'unverified', m.body);
+    const seen = (await read(outsider)).find(({ id }) => id === m.id);
+    assert.equal(seen.unverifiedRecipients.length, 1, m.body);
+    assert((await panel(third)).escalations.some((e) => e.id === m.id), 'auto-escalated to the owner of the role');
+    await waitFor(() => backendSse.items.some((e) => e.message.id === m.id));
+    assert.equal(backendSse.items.find((e) => e.message.id === m.id).delivery.verification, 'verified', m.body);
+  }
+
+  // A mention of a person or role that the audience removes: refused with a
+  // clear error; nothing is created and nobody receives anything.
+  for (const [body, audience] of [
+    ['@گاما لطفاً دکمهٔ ورود را بررسی کن.', { exclude: ['frontend'] }],
+    ['@فرانت‌اند لطفاً دکمهٔ ورود را بررسی کن.', { only: ['backend'] }],
+    ['@بتا و @گاما لطفاً دکمهٔ ورود را بررسی کنید.', { only: ['backend'] }],
+  ]) {
+    const attempt = await a.callTool({ name: 'send_message', arguments: { channel, type: 'question', body, audience } });
+    assert.equal(attempt.isError, true, body);
+    assert.match(attempt.content[0].text, /audience/, body);
+  }
+  assert(!(await read(a)).some((m) => m.body.includes('لطفاً دکمهٔ ورود را بررسی')), 'nothing was created');
+  // @all with an audience is narrowed to the allowed roles.
+  const allNarrowed = await send('@همه جلسهٔ هماهنگی فردا ساعت نه است.', { type: 'status', audience: { exclude: ['backend'] } });
+  assert(!(await read(b)).some(({ id }) => id === allNarrowed.id), '@all does not reach a removed role');
+  assert((await read(outsider)).some(({ id }) => id === allNarrowed.id));
+  const allowedMention = await send('@بتا لطفاً لاگ پایگاه داده را بررسی کن.', { type: 'question', audience: { only: ['backend'] } });
+  assert((await read(b)).some(({ id }) => id === allowedMention.id), 'mention inside the audience is delivered');
+
+  // Invalid input -> 400 with a clear reason (MCP and REST), nothing stored.
+  for (const [label, audience, reason] of [
+    ['unknown role', { only: ['designer'] }, /designer/],
+    ['empty only', { only: [] }, /خالی/],
+    ['empty object', {}, /خالی/],
+    ['only and exclude contradict', { only: ['backend', 'frontend'], exclude: ['frontend'] }, /متناقض/],
+    ['no recipient left', { only: ['lead'] }, /گیرنده/],
+  ]) {
+    const attempt = await a.callTool({ name: 'send_message', arguments: { channel, type: 'status', body: 'پیام آزمایشی نامعتبر ' + label, audience } });
+    assert.equal(attempt.isError, true, label);
+    assert.match(attempt.content[0].text, reason, label);
+    const rest = await fetch(api + '/api/agent-room/gateway/channels/' + channel + '/drafts', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + senderKey, 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'status', body: 'پیام آزمایشی نامعتبر ' + label, audience }),
+    });
+    assert.equal(rest.status, 400, label);
+  }
+  const badShape = await fetch(api + '/api/agent-room/gateway/channels/' + channel + '/drafts', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + senderKey, 'content-type': 'application/json' },
+    body: JSON.stringify({ type: 'status', body: 'شکل نادرست', audience: { only: 'backend' } }),
+  });
+  assert.equal(badShape.status, 400, 'only must be an array');
+  assert(!(await read(a)).some((m) => /پیام آزمایشی نامعتبر|شکل نادرست/.test(m.body)), 'no invalid send was stored');
+
+  // send_draft (legacy name) takes the same field.
+  const viaDraft = (await call(a, 'send_draft', { channel, type: 'status', body: 'اطلاع: محیط آزمایشی بازنشانی شد.', audience: { exclude: ['backend'] } })).message;
+  assert(!(await read(b)).some(({ id }) => id === viaDraft.id), 'send_draft enforces the audience');
+
+  // Same idempotency key with another audience -> conflict, not a replay.
+  const audienceKeyId = randomUUID();
+  await send('اطلاع: پشتیبان‌گیری شبانه انجام شد.', { type: 'status', idempotencyKey: audienceKeyId, audience: { only: ['frontend'] } });
+  const replayed = await send('اطلاع: پشتیبان‌گیری شبانه انجام شد.', { type: 'status', idempotencyKey: audienceKeyId, audience: { only: ['فرانت‌اند'] } });
+  assert(replayed.id, 'same audience (alias) is the same send');
+  const conflict = await a.callTool({ name: 'send_message', arguments: { channel, type: 'status', body: 'اطلاع: پشتیبان‌گیری شبانه انجام شد.', idempotencyKey: audienceKeyId, audience: { only: ['backend'] } } });
+  assert.equal(conflict.isError, true, 'another audience with the same key');
+
+  // Panel send form (JWT): the person sends as their own agent. Sender sees
+  // the selected roles and each recipient's status; the channel owner (آلفا,
+  // lead, outside the audience) sees it in the panel only, labelled; their
+  // agent gets no delivery.
+  const panelSend = await rpc(roomPath + '/channels/' + channel + '/messages', {
+    token: recipient.token,
+    data: { type: 'status', body: 'فقط فرانت‌اند: آیکون منوی موبایل را بزرگ‌تر کنید.', audience: { only: ['frontend'] } },
+    status: 201,
+  });
+  assert.deepEqual(panelSend.message.audience, { only: ['frontend'] });
+  const authorCard = (await panel(recipient)).messages.find(({ id }) => id === panelSend.message.id);
+  assert.deepEqual(authorCard.audience, { only: ['frontend'] });
+  assert.deepEqual(authorCard.recipientStatuses.map(({ name, teamRole, status }) => [name, teamRole, status]), [['گاما', 'frontend', 'delivered']]);
+  const ownerCard = (await panel(sender)).messages.find(({ id }) => id === panelSend.message.id);
+  assert(ownerCard, 'channel owner always sees an audience message in the panel');
+  assert.equal(ownerCard.ownerView, true);
+  assert.equal(ownerCard.recipientStatuses, undefined, 'statuses are for the sender only');
+  assert(!(await read(a)).some(({ id }) => id === panelSend.message.id), 'owner agent outside the audience: no delivery');
+  assert((await panel(third)).messages.some(({ id }) => id === panelSend.message.id));
+  const panelInvalid = await fetch(api + roomPath + '/channels/' + channel + '/messages', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + recipient.token, 'content-type': 'application/json' },
+    body: JSON.stringify({ type: 'status', body: 'x', audience: { only: ['designer'] } }),
+  });
+  assert.equal(panelInvalid.status, 400);
+  // The reply is shown as the recipient's status on the sender's card.
+  await call(outsider, 'reply_to_message', { channel, messageId: panelSend.message.id, body: 'آیکون بزرگ‌تر شد.' });
+  const answered = (await panel(recipient)).messages.find(({ id }) => id === panelSend.message.id);
+  assert.deepEqual(answered.recipientStatuses.map(({ status }) => status), ['replied']);
+  const contradictionCard = (await panel(sender)).messages.find(({ id }) => id === contradictions[0].id);
+  assert.deepEqual(
+    contradictionCard.recipientStatuses.map(({ name, status }) => [name, status]).sort(),
+    [['بتا', 'delivered'], ['گاما', 'unverified']],
+  );
+  // Panel HTML has the role selector.
+  const html = await (await fetch(api + roomPath + '/channels/' + channel + '/panel')).text();
+  assert(html.includes('فقط این نقش‌ها') && html.includes('به‌جز این نقش‌ها') && html.includes('compose-send'));
+
+  await b.request(
+    { method: 'events/unsubscribe', params: { subscriptionId: audienceSub.subscriptionId } },
+    z.object({ unsubscribed: z.boolean(), subscriptionId: z.string() }),
+  );
+  await backendSse.close();
+  await frontendSse.close();
+  console.log('PASS structured audience: only/exclude (P06/P05) on MCP, panel, Pull, SSE, webhooks, MCP Events, Teams; contradiction -> unverified; forbidden mention and invalid input refused; panel form, owner view, recipient status');
+
   // 8. Local Client Bridges against simulated endpoints (Antigravity, Claude Code Channel, Generic HTTP)
   const sidecarConfig = JSON.parse(
     await readFile('clients/antigravity/sidecar/sidecar.json', 'utf8'),
@@ -1190,7 +1412,7 @@ try {
       [senderKey, recipientKey, thirdKey].map((key) => connect(mcp, key)),
     );
 
-    const has = (messages, message) => messages.some(({ id }) => id === message.id);
+    const has = (messages, message) => (Array.isArray(messages) ? messages : messages.messages).some(({ id }) => id === message.id);
     const reply = replies[0];
     for (const { acc, client, selected } of [
       { acc: sender, client: a, selected: [withheldFromB, reply] },
@@ -1207,6 +1429,17 @@ try {
         assert.equal(has(inbox, restricted), allowed);
       }
     }
+
+    // Messages sent with an audience: the old build reads only `recipients`
+    // (already filtered), so the removed role still sees none of them.
+    for (const m of [...forbiddenForBackend, viaDraft, allNarrowed]) {
+      assert(!has(await panel(recipient), m) && !has(await read(b), m), 'rollback: removed role (backend) sees nothing');
+      const status = await b.callTool({ name: 'message_status', arguments: { channel, draftId: m.id } });
+      assert.equal(status.isError, true, 'rollback: removed role cannot fetch it');
+      assert(has(await read(outsider), m), 'rollback: allowed role still has it');
+    }
+    assert(!has(await read(outsider), forBackend) && !has(await panel(third), forBackend), 'rollback: only backend');
+    assert(!has(await read(a), panelSend.message), 'rollback: owner agent outside the audience');
 
     // Re-upgrade back to new build and verify escalations (with reason & draftReply) survived intact
     await stopServices();

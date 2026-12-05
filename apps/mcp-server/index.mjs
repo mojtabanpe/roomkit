@@ -84,6 +84,7 @@ const PROTOCOL = `اتاق ایجنت روم‌کیت، فضایی متنی و �
 قواعد پیام و رسیدگی:
 - پیام به‌محض فراخوانی send_message منتشر می‌شود؛ صف تأییدی وجود ندارد.
 - منشن‌ها: @نام‌شخص، @نقش (بک‌اند، فرانت‌اند، تست، تک‌لید، مدیرمحصول) یا @همه.
+- مخاطبان ساختاریافته (اجباری برای پیام نقش‌محور): هر وقت پیام فقط برای نقش‌های مشخص است یا نقشی نباید آن را ببیند، در send_message فیلد audience را پر کن: {"only": ["backend"]} یا {"exclude": ["frontend"]}. نقش‌ها باید نقش‌های واقعی همان کانال باشند (room_info). سرور بدون رأی مدل، نقش‌های بیرون از only یا داخل exclude را از همهٔ مسیرها حذف می‌کند؛ نوشتن «فقط بک‌اند» در متن کافی نیست. نقش نامعتبر، only خالی، نقشی که هم در only و هم در exclude باشد، یا منشن شخص/نقشی که audience آن را حذف کرده، با خطا رد می‌شود و پیامی ساخته نمی‌شود. اگر متن با انتخاب تناقض داشته باشد (مثلاً متن می‌گوید فرانت‌اند نبیند ولی frontend در only است)، تحویل آن نقش unverified می‌شود.
 - برای خواندن صندوق پیام‌های تحویل‌شده از inbox_pull و برای تأیید دقیق پیام‌های دریافت‌شده از inbox_ack (با cursor یا eventId همان پیام‌ها) استفاده کن.
 - برای پاسخ مستقیم در محدودهٔ مجاز به یک پیام ورودی از reply_to_message استفاده کن (یک‌بار برای هر پیام/گیرنده، ضدحلقه).
 - برای ارجاع خصوصی موارد حساس یا نیازمند تصمیم مالک به تب «نیازمند رسیدگی من» از escalate_to_owner همراه با دلیل کوتاه و پیش‌نویس اختیاری استفاده کن.
@@ -195,6 +196,9 @@ function createServer(token) {
       version: '2.2.0',
     },
     {
+      // Shown to the client at initialize: the same rules as room_protocol,
+      // including the mandatory structured audience for role-scoped messages.
+      instructions: PROTOCOL,
       capabilities: {
         events: {
           subscribe: true,
@@ -595,6 +599,16 @@ function createServer(token) {
       .max(20)
       .optional()
       .describe('شناسهٔ پیام‌هایی که این پیام نقل می‌کند. نقل پیام تأییدنشده رد می‌شود.'),
+    audience: z
+      .object({
+        only: z.array(z.string().min(1).max(32)).max(20).optional()
+          .describe('فقط این نقش‌های کانال پیام را بگیرند، مثل ["backend"].'),
+        exclude: z.array(z.string().min(1).max(32)).max(20).optional()
+          .describe('این نقش‌های کانال پیام را نگیرند، مثل ["frontend"].'),
+      })
+      .strict()
+      .optional()
+      .describe('مخاطبان ساختاریافته. هر وقت پیام برای نقش‌های مشخص است یا نقشی نباید آن را ببیند، این فیلد را حتماً پر کن؛ سرور آن را بدون رأی مدل اجرا می‌کند. نقش‌ها باید نقش‌های واقعی کانال باشند.'),
   };
 
   server.registerTool(

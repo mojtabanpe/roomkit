@@ -35,6 +35,16 @@ export interface AgentMessageSection {
   memberIds?: string[];
 }
 
+/**
+ * Roles chosen by the sender in a structured way. When set, the server
+ * delivers only to members whose team role passes it; no model vote can add
+ * a role back. Stored normalised (lower-case team roles of the channel).
+ */
+export interface AgentMessageAudience {
+  only?: string[];
+  exclude?: string[];
+}
+
 @Entity('agent_messages')
 @Index('ux_agent_messages_idempotency', ['roomId', 'authorId', 'idempotencyKey'], {
   unique: true,
@@ -122,6 +132,10 @@ export class AgentMessage {
 
   @Column({ type: 'uuid', nullable: true })
   replyToMessageId!: string | null;
+
+  /** Structured audience chosen by the sender; null when not given. */
+  @Column({ type: 'jsonb', nullable: true })
+  audience!: AgentMessageAudience | null;
 
   @Column({ type: 'uuid', nullable: true, select: false })
   idempotencyKey!: string | null;

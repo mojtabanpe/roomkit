@@ -5,14 +5,18 @@ import type { AgentMessage } from '../database/entities/agent-message.entity';
 export function restrictDeliveryVisibility(
   query: SelectQueryBuilder<AgentMessage>,
   viewerIds: string[],
+  { includeAudience = false }: { includeAudience?: boolean } = {},
 ): SelectQueryBuilder<AgentMessage> {
+  // includeAudience: the channel owner's panel also lists messages sent with
+  // a structured audience.
+  const audience = includeAudience ? ' OR message.audience IS NOT NULL' : '';
   if (viewerIds.length === 0) {
-    return query.andWhere('NOT message."deliveryRestricted"');
+    return query.andWhere(`(NOT message."deliveryRestricted"${audience})`);
   }
 
   return query.andWhere(
     `(
-      NOT message."deliveryRestricted"
+      NOT message."deliveryRestricted"${audience}
       OR message."authorId" IN (:...deliveryViewerIds)
       OR message.recipients ?| ARRAY[:...deliveryViewerIds]::text[]
     )`,

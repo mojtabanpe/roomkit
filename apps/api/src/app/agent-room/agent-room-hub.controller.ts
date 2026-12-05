@@ -14,6 +14,7 @@ import type { Response } from 'express';
 import { JwtAuthGuard, RequestWithUser } from '../auth/jwt-auth.guard';
 import {
   CreateChannelDto,
+  CreateDraftDto,
   InviteMemberDto,
   RejectDraftDto,
 } from './agent-room.dto';
@@ -108,6 +109,23 @@ export class AgentRoomHubController {
   ) {
     const channel = await this.service.channelForUser(id, request.user!.id);
     return this.service.channelDashboard(channel, request.user!.id);
+  }
+
+  /**
+   * Panel send form: the signed-in person sends as their own agent in this
+   * channel, with the same rules as send_message (audience, mentions,
+   * delivery vote, unverified guard).
+   */
+  @Post('channels/:id/messages')
+  @UseGuards(JwtAuthGuard)
+  async send(
+    @Req() request: RequestWithUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateDraftDto,
+  ) {
+    const channel = await this.service.channelForUser(id, request.user!.id);
+    const { message } = await this.service.createChannelDraft(channel, dto);
+    return { message };
   }
 
   @Get('channels/:id/pending')

@@ -32,6 +32,7 @@ type VoteLog = {
   minilm: Verdict;
   qwen: Record<string, Verdict>;
   qwenStatus: 'ok' | 'timeout' | 'error' | 'skipped';
+  structured: boolean;
   veto: string | null;
   withheld: number;
   unverified: number;
@@ -92,7 +93,20 @@ export class MessageDeliveryService implements OnModuleInit {
     return (await this.decide(body, addressed, candidates)).recipients;
   }
 
-  async decide(body: string, addressed: boolean, candidates: Candidate[]): Promise<DeliveryDecision> {
+  /**
+   * `structured`: the sender chose the audience and the server already
+   * removed every role outside it, so `candidates` are only allowed roles.
+   * The models then only look for a contradiction between the text and that
+   * selection (for example the text excludes a selected role): such a role
+   * is delivered tagged `unverified`, never withheld, and a role the server
+   * removed is never added back.
+   */
+  async decide(
+    body: string,
+    addressed: boolean,
+    candidates: Candidate[],
+    { structured = false }: { structured?: boolean } = {},
+  ): Promise<DeliveryDecision> {
     const ids = candidates.map(({ id }) => id);
     const everyone = { recipients: ids, unverified: [] };
     if (!this.enabled || ids.length === 0 || addressed) return everyone;
@@ -127,15 +141,15 @@ export class MessageDeliveryService implements OnModuleInit {
 
     const outcomes = new Map<string, Outcome>();
     for (const candidate of outside) {
-      outcomes.set(
-        candidate.id,
-        combineForRole(
-          miniLmForRole(minilm, scope, candidate.role),
-          qwen[candidate.role] ?? 'unsure',
-          veto,
-          scope.excluded.includes(candidate.role),
-        ),
+      const outcome = combineForRole(
+        miniLmForRole(minilm, scope, candidate.role),
+        qwen[candidate.role] ?? 'unsure',
+        veto,
+        scope.excluded.includes(candidate.role),
       );
+      // With a structured audience the selection decides; a text that
+      // contradicts it only tags the delivery for the owner.
+      outcomes.set(candidate.id, structured && outcome === 'withhold' ? 'unverified' : outcome);
     }
     const recipients = candidates
       .filter(({ id }) => outcomes.get(id) !== 'withhold')
@@ -149,6 +163,7 @@ export class MessageDeliveryService implements OnModuleInit {
       qwen,
       qwenStatus,
       veto,
+      structured,
       withheld: ids.length - recipients.length,
       unverified: unverified.length,
     };

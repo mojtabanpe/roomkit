@@ -33,6 +33,14 @@ import {
   parseDeliveryEventId,
 } from './agent-delivery-event';
 import { repeatsText } from './unverified-echo';
+import {
+  audienceAllows,
+  audienceKey,
+  AudienceInput,
+  normaliseAudience,
+  resolveAudience,
+  TEAM_ROLE_ALIASES,
+} from './message-audience';
 import { AgentConnection } from '../database/entities/agent-connection.entity';
 import {
   AgentMember,
@@ -90,6 +98,8 @@ export interface CreateDraftInput {
   /** References checked against unverified deliveries; not stored. */
   replyToMessageId?: string;
   quotedMessageIds?: string[];
+  /** Structured audience; enforced deterministically (see message-audience). */
+  audience?: AudienceInput;
 }
 
 /** One channel as seen by one person's combined agent. */
@@ -119,28 +129,6 @@ export interface InviteMemberInput {
 
 const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const MENTION_PATTERN = /(?:^|\s)@([\p{L}\p{N}_\-\u200c]+)/gu;
-
-/** Persian and English aliases for team roles used in @mentions. */
-const TEAM_ROLE_ALIASES: Record<string, string> = {
-  backend: 'backend',
-  'بک‌اند': 'backend',
-  'بکاند': 'backend',
-  'بک اند': 'backend',
-  frontend: 'frontend',
-  'فرانت‌اند': 'frontend',
-  'فرانتاند': 'frontend',
-  'فرانت اند': 'frontend',
-  qa: 'qa',
-  test: 'qa',
-  تست: 'qa',
-  lead: 'lead',
-  'تک‌لید': 'lead',
-  'تکلید': 'lead',
-  'تک لید': 'lead',
-  pm: 'pm',
-  product: 'pm',
-  'مدیرمحصول': 'pm',
-};
 
 @Injectable()
 export class AgentRoomService implements OnModuleInit {
@@ -831,31 +819,48 @@ export class AgentRoomService implements OnModuleInit {
       if (existing) return this.replayedSend(existing, input);
     }
     const members = await this.members.find({ where: { roomId: room.id } });
+    // Structured audience: validated against the channel's real roles before
+    // anything else, so an invalid selection never creates a message.
+    const audience = resolveAudience(input.audience, members.map(({ teamRole }) => teamRole));
     await this.refuseUnverifiedEcho(room, author, members, input);
-    const mentionIds = this.resolveMentions(input.body, members, author);
+    if (audience) this.refuseForbiddenMentions(input.body, members, author, audience);
+    const allows = (member: AgentMember) => audienceAllows(audience, member.teamRole);
+    const byId = new Map(members.map((member) => [member.id, member]));
+    // An @all mention inside an audience means "everyone the audience allows".
+    const mentionIds = this.resolveMentions(input.body, members, author)
+      .filter((id) => !audience || allows(byId.get(id) as AgentMember));
     // An explicit mention that resolves to nobody (for example a self-mention)
     // must not silently become a broadcast to the whole room.
     const hasMentions = this.extractMentions(input.body).length > 0;
 
-    const otherListeners = members.filter(
-      (m) =>
-        (m.role === 'listener' || m.role === 'agent') &&
-        m.personName !== author.personName,
-    );
-    const fallback = members.filter(
-      (m) => m.personName !== author.personName,
-    );
-    const allowedRecipients = hasMentions
-      ? mentionIds
-      : (otherListeners.length > 0 ? otherListeners : fallback).map(
-          (m) => m.id,
-        );
+    const isOther = (m: AgentMember) => m.personName !== author.personName;
+    const isListening = (m: AgentMember) => m.role === 'listener' || m.role === 'agent';
+    // Without an audience: the usual default recipients. `baseline` is what
+    // the message would reach with no audience and no vote; anything less is
+    // a restricted delivery (hidden from others, no Teams card).
+    const pool = (eligible: (m: AgentMember) => boolean) => {
+      const listening = members.filter((m) => isOther(m) && isListening(m) && eligible(m));
+      return (listening.length > 0 ? listening : members.filter((m) => isOther(m) && eligible(m)))
+        .map(({ id }) => id);
+    };
+    const baseline = hasMentions
+      ? this.resolveMentions(input.body, members, author)
+      : pool(() => true);
+    // Deterministic audience filter: a role outside `only` or inside
+    // `exclude` is never a candidate, so no model vote can add it back.
+    const allowedRecipients = hasMentions ? mentionIds : pool(allows);
+    if (audience && allowedRecipients.length === 0) {
+      throw new BadRequestException(
+        'با این audience هیچ گیرنده‌ای در کانال باقی نمی‌ماند؛ نقش‌ها را بازبینی کنید.',
+      );
+    }
 
     const allowedIds = new Set(allowedRecipients);
     const { recipients, unverified } = await this.delivery.decide(
       input.body,
       hasMentions,
       members.filter(({ id }) => allowedIds.has(id)).map(({ id, teamRole }) => ({ id, role: teamRole })),
+      { structured: Boolean(audience) },
     );
 
     const now = new Date();
@@ -870,7 +875,8 @@ export class AgentRoomService implements OnModuleInit {
       mentionIds,
       recipients,
       unverifiedRecipients: unverified,
-      deliveryRestricted: recipients.length < allowedRecipients.length,
+      deliveryRestricted: recipients.length < baseline.length,
+      audience,
       handlingEligible: this.localHandlingEnabled && recipients.length > 0,
       sections: input.sections ?? [],
       correctsMessageId: input.correctsMessageId ?? null,
@@ -1067,11 +1073,39 @@ export class AgentRoomService implements OnModuleInit {
       message.body !== input.body || message.type !== input.type ||
       message.summary !== (input.summary ?? null) ||
       message.correctsMessageId !== (input.correctsMessageId ?? null) ||
+      audienceKey(message.audience) !== audienceKey(normaliseAudience(input.audience)) ||
       JSON.stringify(sections) !== JSON.stringify(requested)
     ) {
       throw new ConflictException('این شناسه برای ارسال پیام دیگری استفاده شده است.');
     }
     return { message, coordinator: null };
+  }
+
+  /**
+   * With an audience, a direct mention of a person or role that the
+   * audience forbids is a contradiction in the sender's own request: the
+   * send is refused with a clear error and nobody receives anything. (An
+   * @all mention is narrowed to the audience instead.)
+   */
+  private refuseForbiddenMentions(
+    body: string,
+    members: AgentMember[],
+    author: AgentMember,
+    audience: NonNullable<AgentMessage['audience']>,
+  ) {
+    const forbidden = new Set<string>();
+    for (const token of this.extractMentions(body)) {
+      const lower = token.trim().toLowerCase();
+      if (lower === 'all' || lower === 'همه') continue;
+      const ids = new Set(this.resolveMentions('@' + token, members, author));
+      const blocked = members.filter((m) => ids.has(m.id) && !audienceAllows(audience, m.teamRole));
+      if (blocked.length > 0) forbidden.add('@' + token);
+    }
+    if (forbidden.size > 0) {
+      throw new BadRequestException(
+        `منشن ${[...forbidden].join('، ')} با audience این پیام در تناقض است (نقش او بیرون از مخاطبان انتخاب‌شده است)؛ پیام ارسال نشد. منشن را بردارید یا audience را اصلاح کنید.`,
+      );
+    }
   }
 
   private get localHandlingEnabled() {
@@ -1808,17 +1842,54 @@ export class AgentRoomService implements OnModuleInit {
     ]);
     const memberIds = members.filter((member) => member.personUserId === userId)
       .map((member) => member.id);
+    // The channel owner also sees every message sent with a structured
+    // audience (in this panel only; their agent still gets a delivery only
+    // when their role is in the audience).
+    const isOwner = Boolean(room.ownerUserId && room.ownerUserId === userId);
     const [approved, approvedCount] = await restrictDeliveryVisibility(
       this.messages.createQueryBuilder('message')
         .leftJoinAndSelect('message.author', 'author')
         .where('message."roomId" = :roomId', { roomId: room.id })
         .andWhere('message.status = :status', { status: 'approved' }),
       memberIds,
+      { includeAudience: isOwner },
     ).orderBy('message.createdAt', 'DESC').take(50).getManyAndCount();
 
+    // Per-recipient status for the sender's own messages: delivered,
+    // delivered unverified, or answered (the reply is visible to the sender).
+    const own = new Set(memberIds);
+    const authored = approved.filter((message) => message.authorId && own.has(message.authorId));
+    const replies = authored.length === 0 ? [] : await this.messages.createQueryBuilder('reply')
+      .select(['reply.id', 'reply.replyToMessageId', 'reply.authorId'])
+      .where('reply."roomId" = :roomId', { roomId: room.id })
+      .andWhere('reply."replyToMessageId" IN (:...ids)', { ids: authored.map(({ id }) => id) })
+      .getMany();
+    const repliedBy = new Map<string, Set<string>>();
+    for (const reply of replies) {
+      const set = repliedBy.get(reply.replyToMessageId as string) ?? new Set<string>();
+      const author = members.find(({ id }) => id === reply.authorId);
+      if (author?.personUserId) set.add(author.personUserId);
+      repliedBy.set(reply.replyToMessageId as string, set);
+    }
+
     const names = new Map(members.map((m) => [m.id, m.personName]));
+    const byMember = new Map(members.map((m) => [m.id, m]));
     const enrich = (message: AgentMessage) => ({
       ...message,
+      audience: message.audience ?? null,
+      ownerView: isOwner && message.deliveryRestricted && !this.canSeeAny(message, memberIds),
+      recipientStatuses: message.authorId && own.has(message.authorId)
+        ? message.recipients.map((id) => {
+            const member = byMember.get(id);
+            const unverified = (message.unverifiedRecipients ?? []).includes(id);
+            const replied = Boolean(member?.personUserId && repliedBy.get(message.id)?.has(member.personUserId));
+            return {
+              name: member?.personName ?? null,
+              teamRole: member?.teamRole ?? null,
+              status: replied ? 'replied' : unverified ? 'unverified' : 'delivered',
+            };
+          })
+        : undefined,
       mentionNames: message.mentionIds
         .map((id) => names.get(id))
         .filter((name): name is string => Boolean(name)),

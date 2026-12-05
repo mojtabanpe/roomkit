@@ -315,6 +315,56 @@ describe('two-model delivery vote', () => {
     expect(result.unverified).toEqual(['be', 'qa']);
   });
 
+  // Structured audience: candidates are already only the allowed roles.
+  // The models look only for a contradiction; they never withhold.
+  describe('structured audience (contradiction check only)', () => {
+    const allowed = [
+      { id: 'fe', role: 'frontend' },
+      { id: 'be', role: 'backend' },
+    ];
+
+    it('text excludes a selected role -> that role is unverified, never verified or withheld', async () => {
+      for (const reply of [
+        { minilm: { decision: 'keep' }, qwen: { decision: 'shared' } },
+        { minilm: { decision: 'exclusive' }, qwen: { decision: 'exclusive' } },
+      ]) {
+        mockModels(reply as Reply);
+        const result = await makeService().decide(
+          'فقط بک‌اند، فرانت‌اند نبیند: کلید کش را بچرخانید.',
+          false,
+          allowed,
+          { structured: true },
+        );
+        expect(result).toEqual({ recipients: ['fe', 'be'], unverified: ['fe'] });
+      }
+    });
+
+    it('both models say withhold for a selected role -> unverified, not withheld', async () => {
+      mockModels({ minilm: { decision: 'exclusive' }, qwen: { decision: 'exclusive' } });
+      const result = await makeService().decide('Backend only: index the PostgreSQL table.', false, allowed, { structured: true });
+      expect(result).toEqual({ recipients: ['fe', 'be'], unverified: ['fe'] });
+    });
+
+    it('no contradiction (text agrees with the selection) -> verified, no model call', async () => {
+      const calls = mockModels({ minilm: { decision: 'exclusive' }, qwen: { decision: 'exclusive' } });
+      const result = await makeService().decide('Backend only: index the table.', false, [{ id: 'be', role: 'backend' }], { structured: true });
+      expect(result).toEqual({ recipients: ['be'], unverified: [] });
+      expect(calls).toEqual([]);
+    });
+
+    it('a broad text never adds back a role that is not a candidate', async () => {
+      mockModels({ minilm: { decision: 'keep' }, qwen: { decision: 'shared' } });
+      const result = await makeService().decide('Notify all teams: the release is at ten.', false, [{ id: 'be', role: 'backend' }], { structured: true });
+      expect(result.recipients).toEqual(['be']);
+    });
+
+    it('without structured audience the text vote still withholds (previous rules)', async () => {
+      mockModels({ minilm: { decision: 'exclusive' }, qwen: { decision: 'exclusive' } });
+      const result = await makeService().decide('Backend only: index the PostgreSQL table.', false, allowed);
+      expect(result).toEqual({ recipients: ['be'], unverified: [] });
+    });
+  });
+
   it('disabled filter delivers to everyone untagged', async () => {
     const result = await makeService({ AGENT_ROOM_DELIVERY_FILTER: 'false' }).decide(exclusiveFa, false, candidates);
     expect(result).toEqual({ recipients: ['fe', 'be', 'qa'], unverified: [] });
