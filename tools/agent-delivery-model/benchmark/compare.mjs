@@ -6,7 +6,7 @@ import Module from 'node:module';
 import { resolve } from 'node:path';
 import ts from 'typescript';
 
-const [engine, endpoint, processId] = process.argv.slice(2);
+const [engine, endpoint, processId, datasetArg] = process.argv.slice(2);
 assert(['qwen', 'minilm'].includes(engine), 'Choose qwen or minilm');
 const url = new URL(endpoint);
 assert(
@@ -142,10 +142,10 @@ try {
   modelCalls = 0;
   modelErrors = 0;
   const rows = [];
-  for (const line of readFileSync(
-    new URL('./evaluation.tsv', import.meta.url),
-    'utf8',
-  )
+  const datasetPath = datasetArg
+    ? resolve(datasetArg)
+    : new URL('./evaluation.tsv', import.meta.url);
+  for (const line of readFileSync(datasetPath, 'utf8')
     .trim()
     .split('\n')
     .slice(1)) {

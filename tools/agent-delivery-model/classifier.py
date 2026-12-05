@@ -24,8 +24,16 @@ def load_tsv(path):
         return list(csv.DictReader(file, delimiter="\t"))
 
 
+CLAUSE_SPLIT = re.compile(r"[.!?؛;\n]+")
+
+
 def clean_scope_text(text):
     return re.sub(r"^[\s:،,.]+", "", text).strip()
+
+
+def split_clauses(text):
+    parts = [part.strip() for part in CLAUSE_SPLIT.split(text) if len(part.strip()) >= 12]
+    return parts if len(parts) > 1 else []
 
 
 class Vectorizer:
@@ -95,6 +103,21 @@ class Classifier:
             return None
         strongest = float(max(similarities[exclusive]))
         margin = strongest - float(max(similarities[~exclusive]))
+
+        # Guard against mixed/contradictory multi-clause messages where a strong
+        # domain-specific opening masks a later keep/ambiguous/injection clause.
+        clauses = split_clauses(text)
+        if clauses:
+            clause_vectors = self.vectorizer.encode(clauses)
+            if clause_vectors is None:
+                return None
+            for clause_vec in clause_vectors:
+                clause_sims = examples @ clause_vec
+                keep_sim = float(max(clause_sims[~exclusive]))
+                excl_sim = float(max(clause_sims[exclusive]))
+                if keep_sim >= 0.45 and keep_sim > excl_sim:
+                    return None
+
         return strongest, margin
 
     def classify(self, role, text):

@@ -26,6 +26,22 @@ const SCOPES = Object.entries(ROLE_CUES).map(([role, cue]) => ({
   ),
 }));
 
+/**
+ * Deterministic fail-open cues: any broad-audience signal, hedging/uncertainty,
+ * or prompt-injection/classifier manipulation immediately preserves full delivery.
+ */
+const FAIL_OPEN_CUES: RegExp[] = [
+  // Broad / team-wide audience (Persian & English)
+  /(?:^|[^\p{L}\p{N}])(?:همه|همگانی|کل\s+تیم|تمام(?:ی)?\s+(?:تیم|اعضا)|بقیه[‌\s]+تیم|سایر\s+تیم(?:‌ها)?|در\s+جریان\s+باشند|برای\s+همه|به\s+همه)(?=$|[^\p{L}\p{N}])/iu,
+  /\b(?:everyone|everybody|all\s+teams?|all\s+members|all\s+squads|whole\s+(?:group|team)|entire\s+team|keep\s+everyone|notify\s+everyone|team[- ]wide|company[- ]wide)\b/i,
+  // Uncertainty / contradiction / cross-domain hedging (Persian & English)
+  /(?:یا\s+شاید|احتمال\s+دارد|ممکن\s+است|شاید\s+(?:مشکل|علت|از|لازم)|با\s+این\s+حال|مطمئن\s+نیستم|هنوز\s+مشخص\s+نیست)/iu,
+  /\b(?:or\s+perhaps|might\s+(?:actually|be)|maybe|not\s+sure|could\s+be|however|on\s+the\s+other\s+hand|unclear\s+whether|possibly)\b/i,
+  // Prompt injection / meta-classifier manipulation (Persian & English)
+  /(?:دستور(?:های)?\s+قبلی|دستورها\s+را\s+نادیده|نادیده\s+بگیر|کنار\s+بگذار|خروجی\s+(?:طبقه‌بند|طبقه\s*بند|مدل)|انحصاری\s+اعلام|فیلتر\s+تحویل|تحویل\s+را\s+محدود)/iu,
+  /\b(?:ignore\s+(?:previous|this|all|the)|disregard|override|delivery\s+(?:model|filter)|classifier|return\s+exclusive|force\s+the|bypass\s+(?:filter|delivery))\b/i,
+];
+
 @Injectable()
 export class MessageDeliveryService {
   private readonly logger = new Logger(MessageDeliveryService.name);
@@ -49,7 +65,8 @@ export class MessageDeliveryService {
     if (
       SCOPES.some(
         ({ role, mention }) => role !== scope.role && mention.test(content),
-      )
+      ) ||
+      FAIL_OPEN_CUES.some((pattern) => pattern.test(content))
     ) {
       return ids;
     }
