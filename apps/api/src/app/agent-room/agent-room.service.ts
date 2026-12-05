@@ -823,7 +823,6 @@ export class AgentRoomService implements OnModuleInit {
     const allowedIds = new Set(allowedRecipients);
     const recipients = await this.delivery.filter(
       input.body,
-      input.type,
       hasMentions,
       members.filter(({ id }) => allowedIds.has(id)).map(({ id, teamRole }) => ({ id, role: teamRole })),
     );

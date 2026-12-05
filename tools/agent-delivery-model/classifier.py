@@ -1,0 +1,105 @@
+"""Offline role-scope classifier for RoomKit delivery."""
+import csv
+import hashlib
+from pathlib import Path
+import re
+
+import numpy as np
+import onnxruntime as ort
+from tokenizers import Tokenizer
+
+ROOT = Path(__file__).resolve().parent
+ROLES = {"backend", "frontend", "qa", "lead", "pm"}
+MODEL_HASHES = {
+    "model.onnx": "98a01d88b7de996cdea58c32ca71208c09968d143798814b2ea09d3439dc334f",
+    "tokenizer.json": "2c3387be76557bd40970cec13153b3bbf80407865484b209e655e5e4729076b8",
+}
+MAX_TOKENS = 128
+MIN_SIMILARITY = 0.51
+MIN_MARGIN = 0.02
+
+
+def load_tsv(path):
+    with path.open(encoding="utf-8", newline="") as file:
+        return list(csv.DictReader(file, delimiter="\t"))
+
+
+def clean_scope_text(text):
+    return re.sub(r"^[\s:،,.]+", "", text).strip()
+
+
+class Vectorizer:
+    def __init__(self, models, threads):
+        for name, digest in MODEL_HASHES.items():
+            with (models / name).open("rb") as file:
+                if hashlib.file_digest(file, "sha256").hexdigest() != digest:
+                    raise ValueError(f"Unexpected MiniLM artifact: {name}")
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = threads
+        options.inter_op_num_threads = 1
+        self.session = ort.InferenceSession(
+            str(models / "model.onnx"), sess_options=options,
+            providers=["CPUExecutionProvider"],
+        )
+        self.inputs = {item.name for item in self.session.get_inputs()}
+        self.tokenizer = Tokenizer.from_file(str(models / "tokenizer.json"))
+        self.tokenizer.no_truncation()
+        self.tokenizer.no_padding()
+
+    def encode(self, texts):
+        encoded = self.tokenizer.encode_batch(texts, add_special_tokens=True)
+        length = max(len(item.ids) for item in encoded)
+        if length > MAX_TOKENS:
+            return None
+        ids = np.full((len(encoded), length), self.tokenizer.token_to_id("<pad>"), dtype=np.int64)
+        mask = np.zeros_like(ids)
+        types = np.zeros_like(ids)
+        for index, item in enumerate(encoded):
+            ids[index, :len(item.ids)] = item.ids
+            mask[index, :len(item.ids)] = item.attention_mask
+            types[index, :len(item.ids)] = item.type_ids
+        values = {"input_ids": ids, "attention_mask": mask, "token_type_ids": types}
+        tokens = self.session.run(None, {name: values[name] for name in self.inputs})[0]
+        pooled = (tokens * mask[:, :, None]).sum(axis=1) / mask.sum(axis=1)[:, None]
+        norms = np.linalg.norm(pooled, axis=1)
+        if not np.all(np.isfinite(pooled)) or np.any(norms <= 0):
+            return None
+        return (pooled / norms[:, None]).astype(np.float32)
+
+
+class Classifier:
+    def __init__(self, vectorizer):
+        self.vectorizer = vectorizer
+        examples = load_tsv(ROOT / "examples.tsv")
+        encoded = self.vectorizer.encode([row["text"] for row in examples])
+        if encoded is None:
+            raise ValueError("MiniLM examples could not be encoded")
+        self.examples = {}
+        for role in ROLES:
+            selected = [index for index, row in enumerate(examples) if row["role"] in (role, "*")]
+            self.examples[role] = (encoded[selected], np.array([
+                examples[index]["label"] == "exclusive" for index in selected
+            ]))
+
+    def scores(self, role, text):
+        text = clean_scope_text(text)
+        if not text or role not in self.examples:
+            return None
+        vector = self.vectorizer.encode([text])
+        if vector is None:
+            return None
+        examples, exclusive = self.examples[role]
+        similarities = examples @ vector[0]
+        closest = np.argsort(-similarities, kind="stable")[:3]
+        if np.count_nonzero(exclusive[closest]) < 2:
+            return None
+        strongest = float(max(similarities[exclusive]))
+        margin = strongest - float(max(similarities[~exclusive]))
+        return strongest, margin
+
+    def classify(self, role, text):
+        return "exclusive" if qualifies(self.scores(role, text), MIN_SIMILARITY, MIN_MARGIN) else "unsure"
+
+
+def qualifies(scores, min_similarity, min_margin):
+    return scores is not None and scores[0] >= min_similarity and scores[1] >= min_margin

@@ -82,8 +82,7 @@ services:
       AGENT_ROOM_LLM_BASE_URL: ${AGENT_ROOM_LLM_BASE_URL:-}
       AGENT_ROOM_LLM_MODEL: ${AGENT_ROOM_LLM_MODEL:-}
       AGENT_ROOM_DELIVERY_FILTER: ${AGENT_ROOM_DELIVERY_FILTER:-false}
-      AGENT_ROOM_DELIVERY_MODEL_URL: ${AGENT_ROOM_DELIVERY_MODEL_URL:-http://127.0.0.1:11434/api/chat}
-      AGENT_ROOM_DELIVERY_MODEL: ${AGENT_ROOM_DELIVERY_MODEL:-qwen2.5:3b}
+      AGENT_ROOM_DELIVERY_MINILM_URL: ${AGENT_ROOM_DELIVERY_MINILM_URL:-http://127.0.0.1:11543/classify}
       AGENT_ROOM_LOCAL_HANDLING: ${AGENT_ROOM_LOCAL_HANDLING:-false}
       # Prometheus /metrics on its own port (apps/api/src/app/metrics). Published
       # to 127.0.0.1 only for the host-network Prometheus; nginx proxies only 3000.

@@ -30,6 +30,17 @@ if (realModel) {
   assert.equal(realModel.hostname, loopback);
   assert(!realModel.username && !realModel.password);
 }
+const realDelivery = process.env.ROOMKIT_E2E_MINILM_URL
+  ? new URL(process.env.ROOMKIT_E2E_MINILM_URL)
+  : null;
+if (realDelivery) {
+  assert.equal(realDelivery.protocol, 'http:');
+  assert.equal(realDelivery.hostname, loopback);
+  assert(!realDelivery.username && !realDelivery.password);
+}
+let deliveryEvaluations = 0;
+const scopedExample = 'رنگ و فاصلهٔ داخل دکمه را در CSS تنظیم کنید.';
+
 const evaluated = new Map();
 async function evaluateReal(input) {
   const request = JSON.stringify({
@@ -68,61 +79,54 @@ const mockModel = createServer(async (req, res) => {
     res.writeHead(200).end();
     return;
   }
-  const data = JSON.parse(input.messages[1].content);
-  if (data.candidates) {
-    // Candidate indexes and roles only. No account IDs or member profile data.
-    assert.deepEqual(Object.keys(data).sort(), [
-      'body',
-      'candidates',
-      'declaredScope',
-      'type',
-    ]);
-    for (const candidate of data.candidates) {
-      assert.deepEqual(Object.keys(candidate).sort(), ['index', 'role']);
+  let output;
+  if (req.url === '/delivery') {
+    // MiniLM receives scope and content only, with no recipient metadata.
+    assert.deepEqual(Object.keys(input).sort(), ['scope', 'text']);
+    if (input.text.includes('خطای مدل')) {
+      res.writeHead(503).end();
+      return;
     }
-  }
-
-  let votes;
-  if (req.url === '/recipient') {
+    output = { decision: input.text.includes('CSS') ? 'exclusive' : 'unsure' };
+    if (input.text.includes('مقصد ساختگی')) {
+      output = { decision: 'exclusive', destination: 'unknown' };
+    }
+    if (input.text.includes(scopedExample) && realDelivery) {
+      try {
+        const response = await fetch(realDelivery, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(input),
+          signal: AbortSignal.timeout(1000),
+        });
+        assert(response.ok);
+        output = await response.json();
+        deliveryEvaluations++;
+      } catch {
+        res.writeHead(503).end();
+        return;
+      }
+    }
+  } else {
     if (localModelOffline) {
       res.writeHead(503).end();
       return;
     }
+    const data = JSON.parse(input.messages[1].content);
     const decision = data.question.includes('ابهام') ? 'escalate' : 'reply';
-    votes = { decision, confidence: 1 };
-  } else {
-    if (data.body.includes('خطای مدل')) {
-      res.writeHead(503).end();
-      return;
+    let content = JSON.stringify({ decision, confidence: 1 });
+    if (realModel && data.question.includes('زمان نسخهٔ نمونه چه ساعتی')) {
+      try {
+        content = await evaluateReal(input);
+      } catch {
+        res.writeHead(503).end();
+        return;
+      }
     }
-    votes = {
-      votes: data.candidates.map(({ index, role }) => ({
-        index: data.body.includes('مقصد ساختگی') ? 999 : index,
-        decision:
-          data.body.includes('بلغور') ||
-          (data.body.includes('CSS') && role === 'backend') ||
-          data.body.includes('رأی مبهم')
-            ? 'deny'
-            : 'allow',
-        confidence: data.body.includes('رأی مبهم') ? 0.6 : 1,
-      })),
-    };
-  }
-  let content = JSON.stringify(votes);
-  if (
-    realModel &&
-    (data.body?.includes('جزئیات CSS') ||
-      data.question?.includes('زمان نسخهٔ نمونه چه ساعتی'))
-  ) {
-    try {
-      content = await evaluateReal(input);
-    } catch {
-      res.writeHead(503).end();
-      return;
-    }
+    output = { message: { content } };
   }
   res.setHeader('content-type', 'application/json');
-  res.end(JSON.stringify({ message: { content } }));
+  res.end(JSON.stringify(output));
 });
 
 async function reservePort(server) {
@@ -202,7 +206,7 @@ try {
         JWT_SECRET: jwtSecret,
         AGENT_ROOM_ENABLED: 'true',
         AGENT_ROOM_DELIVERY_FILTER: repo ? 'false' : 'true',
-        AGENT_ROOM_DELIVERY_MODEL_URL: fixture + '/delivery',
+        AGENT_ROOM_DELIVERY_MINILM_URL: fixture + '/delivery',
         AGENT_ROOM_LOCAL_HANDLING: repo ? 'false' : 'true',
         AGENT_ROOM_MCP_PUBLIC_URL: 'https://mcp.example.test',
         AGENT_ROOM_SITE_URL: 'https://roomkit.example.test',
@@ -326,7 +330,7 @@ try {
     assert((await read(b)).some(({ id }) => id === preUpgrade.id));
   }
 
-  const irrelevant = await send('فقط فرانت‌اند: جزئیات CSS برای ظاهر این صفحه');
+  const irrelevant = await send('فقط فرانت‌اند: ' + scopedExample);
   assert(!(await read(b)).some(({ id }) => id === irrelevant.id));
   assert((await read(outsider)).some(({ id }) => id === irrelevant.id));
   assert(
@@ -524,7 +528,8 @@ try {
       'Passed: upgrade, compatible binary rollback, and re-upgrade on the same database',
     );
   }
-  if (realModel) assert.equal(evaluated.size, 2);
+  if (realModel) assert.equal(evaluated.size, 1);
+  if (realDelivery) assert.equal(deliveryEvaluations, 1);
   console.log(
     'Passed: model routing, fail-open, two MCP agents, offline queue, atomic reply and private escalation, no reply loop',
   );
