@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsArray,
+  IsBoolean,
   IsIn,
   IsOptional,
   IsString,
@@ -111,6 +112,56 @@ export class HandleAgentMessageDto {
   @IsString()
   @Length(1, 2000)
   body?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(1, 300)
+  reason?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(1, 2000)
+  draftReply?: string;
+}
+
+export class AckInboxDto {
+  @IsString()
+  @Length(1, 300)
+  cursor!: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(1, 120)
+  channel?: string;
+}
+
+export class RegisterWebhookDto {
+  @IsString()
+  @Length(1, 512)
+  url!: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(1, 120)
+  channel?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  eventTypes?: string[];
+
+  @IsOptional()
+  @IsString()
+  @Length(8, 128)
+  secret?: string;
+
+  @IsOptional()
+  @IsIn(['webhook', 'mcp_event'])
+  kind?: 'webhook' | 'mcp_event';
+
+  @IsOptional()
+  @IsBoolean()
+  verifyChallenge?: boolean;
 }
 
 export class RejectDraftDto {

@@ -507,10 +507,16 @@ node apps/mcp-server/listener-demo.mjs</pre>
       sections.escalations.innerHTML = escalations.length
         ? '<p class="muted">ارجاع‌های ایجنت شما فقط در حساب شما نمایش داده می‌شوند.</p><div class="cards">' +
           escalations.map(function (message) {
+            var reasonHtml = message.reason
+              ? '<div class="muted" style="margin-top:8px"><strong>دلیل ارجاع:</strong> ' + esc(message.reason) + '</div>'
+              : '';
+            var draftHtml = message.draftReply
+              ? '<div style="margin-top:8px;padding:10px;border-radius:10px;background:rgba(15,118,110,0.06);white-space:pre-wrap;overflow-wrap:anywhere"><strong>پیش‌نویس پیشنهادی ایجنت:</strong><br>' + esc(message.draftReply) + '</div>'
+              : '';
             return '<article class="card"><strong>' + esc(message.authorName) +
               '</strong><div class="muted">' + esc(when(message.createdAt)) +
               '</div><p style="white-space:pre-wrap;overflow-wrap:anywhere">' +
-              esc(message.body) + '</p></article>';
+              esc(message.body) + '</p>' + reasonHtml + draftHtml + '</article>';
           }).join('') + '</div>'
         : '<div class="empty">ایجنت هنوز پیامی را برای رسیدگی به شما ارجاع نداده است.</div>';
     }

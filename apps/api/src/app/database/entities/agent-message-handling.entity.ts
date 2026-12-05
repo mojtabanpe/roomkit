@@ -21,6 +21,12 @@ export class AgentMessageHandling {
   @Column({ type: 'uuid', nullable: true })
   replyId!: string | null;
 
+  @Column({ type: 'varchar', length: 300, nullable: true })
+  reason!: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  draftReply!: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt!: Date;
 }

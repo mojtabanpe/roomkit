@@ -10,10 +10,19 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'node:crypto';
-import { filter, map, Observable, Subject } from 'rxjs';
+import { concat, filter, from, map, Observable, of, Subject, switchMap } from 'rxjs';
 import { MoreThan, Repository } from 'typeorm';
+import { AgentInboxCheckpoint } from '../database/entities/agent-inbox-checkpoint.entity';
 import { AgentMessageHandling } from '../database/entities/agent-message-handling.entity';
 import { MessageDeliveryService } from './message-delivery.service';
+import { AgentWebhookService } from './agent-webhook.service';
+import {
+  AgentDeliveryEvent,
+  buildDeliveryEvent,
+  compareCursor,
+  decodeInboxCursor,
+  encodeInboxCursor,
+} from './agent-delivery-event';
 import { AgentConnection } from '../database/entities/agent-connection.entity';
 import {
   AgentMember,
@@ -120,6 +129,7 @@ const TEAM_ROLE_ALIASES: Record<string, string> = {
 export class AgentRoomService implements OnModuleInit {
   private readonly logger = new Logger(AgentRoomService.name);
   private readonly streams = new Map<string, Subject<AgentMessage>>();
+  private readonly userStreams = new Map<string, Subject<AgentDeliveryEvent>>();
 
   constructor(
     @InjectRepository(AgentRoom)
@@ -128,6 +138,8 @@ export class AgentRoomService implements OnModuleInit {
     private readonly members: Repository<AgentMember>,
     @InjectRepository(AgentMessage)
     private readonly messages: Repository<AgentMessage>,
+    @InjectRepository(AgentInboxCheckpoint)
+    private readonly checkpoints: Repository<AgentInboxCheckpoint>,
     @InjectRepository(AgentConnection)
     private readonly connections: Repository<AgentConnection>,
     @InjectRepository(AgentOAuthToken)
@@ -137,6 +149,7 @@ export class AgentRoomService implements OnModuleInit {
     private readonly config: ConfigService,
     private readonly coordinator: CoordinatorService,
     private readonly delivery: MessageDeliveryService,
+    private readonly webhooks: AgentWebhookService,
   ) {}
 
   /**
@@ -839,7 +852,7 @@ export class AgentRoomService implements OnModuleInit {
       mentionIds,
       recipients,
       deliveryRestricted: recipients.length < allowedRecipients.length,
-      handlingEligible: this.localHandlingEnabled && hasMentions && input.type === 'question',
+      handlingEligible: this.localHandlingEnabled && recipients.length > 0,
       sections: input.sections ?? [],
       correctsMessageId: input.correctsMessageId ?? null,
       approvedByUserId: author.personUserId,
@@ -870,8 +883,43 @@ export class AgentRoomService implements OnModuleInit {
     });
 
     this.streams.get(room.id)?.next(message);
+    this.emitUserDeliveries(room, message, members, author.personUserId, author.teamRole);
     await this.notifyPublished(room, message);
     return { message, coordinator };
+  }
+
+  private emitUserDeliveries(
+    room: Pick<AgentRoom, 'id' | 'name'>,
+    message: AgentMessage,
+    members: AgentMember[],
+    authorUserId: string | null,
+    authorTeamRole: string | null,
+  ): void {
+    const recipientIds = new Set(message.recipients ?? []);
+    if (recipientIds.size === 0) return;
+
+    const userIds = new Set<string>();
+    for (const member of members) {
+      if (!member.personUserId || member.personUserId === authorUserId) continue;
+      if (recipientIds.has(member.id)) {
+        userIds.add(member.personUserId);
+      }
+    }
+    if (userIds.size === 0) return;
+
+    for (const userId of userIds) {
+      const subject = this.userStreams.get(userId);
+      if (subject) {
+        subject.next(buildDeliveryEvent(room, message, userId, authorTeamRole));
+      }
+    }
+
+    this.webhooks.dispatchMessageInBackground(
+      room,
+      message,
+      [...userIds],
+      authorTeamRole,
+    );
   }
 
   private replayedSend(message: AgentMessage, input: CreateDraftInput) {
@@ -926,13 +974,23 @@ export class AgentRoomService implements OnModuleInit {
   async handleIncoming(
     channel: AgentChannel,
     messageId: string,
-    input: { action: 'escalate' | 'reply'; body?: string },
+    input: {
+      action: 'escalate' | 'reply';
+      body?: string;
+      reason?: string;
+      draftReply?: string;
+    },
   ) {
     const { userId, memberIds } = this.handlingIdentity(channel);
-    if ((input.action === 'reply' && !input.body?.trim()) ||
-        (input.action === 'escalate' && input.body !== undefined)) {
+    if (
+      (input.action === 'reply' && !input.body?.trim()) ||
+      (input.action === 'escalate' && input.body !== undefined)
+    ) {
       throw new BadRequestException('نتیجهٔ رسیدگی نامعتبر است.');
     }
+
+    const reason = input.reason?.trim() || null;
+    const draftReply = input.draftReply?.trim() || null;
 
     const committed = await this.messages.manager.transaction(async (manager) => {
       const messages = manager.getRepository(AgentMessage);
@@ -941,54 +999,371 @@ export class AgentRoomService implements OnModuleInit {
         lock: { mode: 'pessimistic_write' },
       });
       if (
-        !parent?.authorId || !parent.handlingEligible || parent.status !== 'approved' ||
+        !parent?.authorId ||
+        !parent.handlingEligible ||
+        parent.replyToMessageId !== null ||
+        parent.status !== 'approved' ||
         memberIds.includes(parent.authorId) ||
         !parent.recipients.some((id) => memberIds.includes(id))
-      ) throw new NotFoundException('پیام قابل رسیدگی پیدا نشد.');
+      ) {
+        throw new NotFoundException('پیام قابل رسیدگی پیدا نشد.');
+      }
 
       const handlings = manager.getRepository(AgentMessageHandling);
       const key = { messageId, recipientUserId: userId };
       const previous = await handlings.findOneBy(key);
-      if (previous) return { handling: previous, reply: null };
+      if (previous) return { handling: previous, reply: null, idempotent: true };
 
-      // The response destination is the stored author. A model or tool caller
-      // cannot supply another destination or trigger a new handling job.
-      const reply = input.action === 'reply' ? await messages.save(messages.create({
-        roomId: channel.room.id,
-        authorId: channel.member.id,
-        authorName: channel.member.personName,
-        approvedByUserId: userId,
-        type: 'answer',
-        status: 'approved',
-        body: input.body,
-        approvedAt: new Date(),
-        publishedAt: new Date(),
-        recipients: [parent.authorId],
-        replyToMessageId: parent.id,
-        deliveryRestricted: true,
-      })) : null;
-      const handling = await handlings.save(handlings.create({
-        ...key,
-        outcome: reply ? 'replied' : 'escalated',
-        replyId: reply?.id ?? null,
-      }));
-      return { handling, reply };
+      // The response destination is the stored author. A tool caller cannot
+      // supply another destination or trigger a new handling loop.
+      const reply =
+        input.action === 'reply'
+          ? await messages.save(
+              messages.create({
+                roomId: channel.room.id,
+                authorId: channel.member.id,
+                authorName: channel.member.personName,
+                approvedByUserId: userId,
+                type: 'answer',
+                status: 'approved',
+                body: input.body?.trim(),
+                approvedAt: new Date(),
+                publishedAt: new Date(),
+                recipients: [parent.authorId],
+                replyToMessageId: parent.id,
+                deliveryRestricted: true,
+                handlingEligible: false,
+              }),
+            )
+          : null;
+      const handling = await handlings.save(
+        handlings.create({
+          ...key,
+          outcome: reply ? 'replied' : 'escalated',
+          replyId: reply?.id ?? null,
+          reason: reply ? null : reason,
+          draftReply: reply ? null : draftReply,
+        }),
+      );
+      return { handling, reply, idempotent: false };
     });
 
-    if (committed.reply) this.streams.get(channel.room.id)?.next(committed.reply);
-    return { outcome: committed.handling.outcome, replyId: committed.handling.replyId };
+    if (committed.reply) {
+      this.streams.get(channel.room.id)?.next(committed.reply);
+      const members = await this.members.find({ where: { roomId: channel.room.id } });
+      this.emitUserDeliveries(
+        channel.room,
+        committed.reply,
+        members,
+        userId,
+        channel.member.teamRole,
+      );
+    }
+    return {
+      outcome: committed.handling.outcome,
+      replyId: committed.handling.replyId,
+      reason: committed.handling.reason ?? null,
+      draftReply: committed.handling.draftReply ?? null,
+      idempotent: committed.idempotent,
+    };
   }
 
-  private privateEscalations(roomId: string, userId: string) {
-    return this.messages.createQueryBuilder('message')
-      .select(['message.id', 'message.body', 'message.authorName', 'message.createdAt'])
-      .innerJoin(AgentMessageHandling, 'handling', 'handling."messageId" = message.id')
+  private async privateEscalations(roomId: string, userId: string) {
+    const rows = await this.messages
+      .createQueryBuilder('message')
+      .select([
+        'message.id AS id',
+        'message.body AS body',
+        'message."authorName" AS "authorName"',
+        'message."createdAt" AS "createdAt"',
+        'handling.reason AS reason',
+        'handling."draftReply" AS "draftReply"',
+      ])
+      .innerJoin(
+        AgentMessageHandling,
+        'handling',
+        'handling."messageId" = message.id',
+      )
       .where('message."roomId" = :roomId', { roomId })
       .andWhere('handling."recipientUserId" = :userId', { userId })
       .andWhere('handling.outcome = :outcome', { outcome: 'escalated' })
       .orderBy('handling.createdAt', 'DESC')
       .addOrderBy('message.id', 'DESC')
+      .getRawMany<{
+        id: string;
+        body: string;
+        authorName: string;
+        createdAt: Date | string;
+        reason: string | null;
+        draftReply: string | null;
+      }>();
+    return rows.map((row) => ({
+      id: row.id,
+      body: row.body,
+      authorName: row.authorName,
+      createdAt: row.createdAt,
+      reason: row.reason ?? null,
+      draftReply: row.draftReply ?? null,
+    }));
+  }
+
+  private resolveInboxScope(access: AgentAccess, channelRef?: string) {
+    if (!access.userId) {
+      throw new ForbiddenException('این اتصال به حساب کاربری متصل نیست.');
+    }
+    const channels = channelRef
+      ? [this.channelFromAccess(access, channelRef)]
+      : access.channels;
+    const channelKey = channelRef ? channels[0].room.id : '__all__';
+    return { userId: access.userId, channels, channelKey };
+  }
+
+  async pullInbox(
+    access: AgentAccess,
+    options: {
+      channel?: string;
+      cursor?: string;
+      limit?: number;
+      unhandledOnly?: boolean;
+    } = {},
+  ) {
+    const { userId, channels, channelKey } = this.resolveInboxScope(
+      access,
+      options.channel,
+    );
+    const take = Math.min(Math.max(options.limit ?? 20, 1), 100);
+    const storedCheckpoint = await this.checkpoints.findOneBy({
+      userId,
+      channelKey,
+    });
+
+    if (channels.length === 0) {
+      return {
+        items: [],
+        nextCursor: null,
+        hasMore: false,
+        checkpoint: storedCheckpoint
+          ? {
+              cursor: encodeInboxCursor(
+                storedCheckpoint.lastCreatedAt,
+                storedCheckpoint.lastMessageId,
+              ),
+              updatedAt: storedCheckpoint.updatedAt.toISOString(),
+            }
+          : null,
+      };
+    }
+
+    const decoded = options.cursor
+      ? decodeInboxCursor(options.cursor)
+      : storedCheckpoint
+        ? {
+            createdAt: storedCheckpoint.lastCreatedAt,
+            messageId: storedCheckpoint.lastMessageId,
+          }
+        : null;
+
+    const roomMap = new Map(channels.map((ch) => [ch.room.id, ch.room]));
+    const memberIds = [
+      ...new Set(
+        channels.flatMap((ch) =>
+          ch.listener ? [ch.member.id, ch.listener.id] : [ch.member.id],
+        ),
+      ),
+    ];
+
+    const query = this.messages
+      .createQueryBuilder('message')
+      .leftJoinAndSelect('message.author', 'author')
+      .where('message."roomId" IN (:...roomIds)', {
+        roomIds: [...roomMap.keys()],
+      })
+      .andWhere('message.status = :status', { status: 'approved' })
+      .andWhere('message.recipients ?| ARRAY[:...memberIds]::text[]', {
+        memberIds,
+      })
+      .andWhere(
+        '(message."authorId" IS NULL OR message."authorId" NOT IN (:...memberIds))',
+        { memberIds },
+      );
+
+    if (decoded) {
+      query.andWhere(
+        `(date_trunc('milliseconds', message."createdAt") > :cursorAt OR (date_trunc('milliseconds', message."createdAt") = :cursorAt AND message.id > :cursorId))`,
+        { cursorAt: decoded.createdAt, cursorId: decoded.messageId },
+      );
+    }
+
+    if (options.unhandledOnly) {
+      query
+        .andWhere('message."replyToMessageId" IS NULL')
+        .andWhere(
+          `NOT EXISTS (
+            SELECT 1 FROM agent_message_handlings handling
+            WHERE handling."messageId" = message.id AND handling."recipientUserId" = :userId
+          )`,
+          { userId },
+        );
+    }
+
+    const rows = await query
+      .orderBy('message.createdAt', 'ASC')
+      .addOrderBy('message.id', 'ASC')
+      .take(take + 1)
       .getMany();
+
+    const hasMore = rows.length > take;
+    const page = hasMore ? rows.slice(0, take) : rows;
+    const items = page.map((msg) =>
+      buildDeliveryEvent(
+        roomMap.get(msg.roomId) ?? { id: msg.roomId, name: '' },
+        msg,
+        userId,
+        msg.author?.teamRole ?? null,
+      ),
+    );
+
+    return {
+      items,
+      nextCursor: items.length > 0 ? items[items.length - 1].cursor : null,
+      hasMore,
+      checkpoint: storedCheckpoint
+        ? {
+            cursor: encodeInboxCursor(
+              storedCheckpoint.lastCreatedAt,
+              storedCheckpoint.lastMessageId,
+            ),
+            updatedAt: storedCheckpoint.updatedAt.toISOString(),
+          }
+        : null,
+    };
+  }
+
+  async ackInbox(
+    access: AgentAccess,
+    input: { cursor: string; channel?: string },
+  ) {
+    const { userId, channelKey } = this.resolveInboxScope(access, input.channel);
+    const decoded = decodeInboxCursor(input.cursor);
+
+    const saved = await this.checkpoints.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(AgentInboxCheckpoint);
+      const existing = await repo.findOne({
+        where: { userId, channelKey },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (
+        existing &&
+        compareCursor(decoded, {
+          createdAt: existing.lastCreatedAt,
+          messageId: existing.lastMessageId,
+        }) <= 0
+      ) {
+        return existing;
+      }
+      return repo.save(
+        repo.create({
+          userId,
+          channelKey,
+          lastCreatedAt: decoded.createdAt,
+          lastMessageId: decoded.messageId,
+        }),
+      );
+    });
+
+    return {
+      checkpoint: {
+        channelKey: saved.channelKey,
+        cursor: encodeInboxCursor(saved.lastCreatedAt, saved.lastMessageId),
+        updatedAt: saved.updatedAt.toISOString(),
+      },
+    };
+  }
+
+  streamUserEvents(
+    access: AgentAccess,
+    options: { channel?: string; afterCursor?: string } = {},
+  ): Observable<{ id: string; type: string; data: AgentDeliveryEvent }> {
+    const { userId, channels } = this.resolveInboxScope(access, options.channel);
+    const allowedRooms = new Set(channels.map((ch) => ch.room.id));
+
+    let subject = this.userStreams.get(userId);
+    if (!subject) {
+      subject = new Subject<AgentDeliveryEvent>();
+      this.userStreams.set(userId, subject);
+    }
+
+    const seen = new Set<string>();
+    const replay$ = options.afterCursor
+      ? from(
+          this.pullInbox(access, {
+            channel: options.channel,
+            cursor: options.afterCursor,
+            limit: 100,
+          }),
+        ).pipe(
+          switchMap((page) => from(page.items)),
+          map((event) => {
+            seen.add(event.eventId);
+            return { id: event.cursor, type: event.eventType, data: event };
+          }),
+        )
+      : of();
+
+    const live$ = subject.asObservable().pipe(
+      filter(
+        (event) =>
+          allowedRooms.has(event.channel.id) && !seen.has(event.eventId),
+      ),
+      map((event) => {
+        seen.add(event.eventId);
+        return { id: event.cursor, type: event.eventType, data: event };
+      }),
+    );
+
+    return concat(replay$, live$);
+  }
+
+  async listWebhooks(access: AgentAccess) {
+    if (!access.userId) {
+      throw new ForbiddenException('این اتصال به حساب کاربری متصل نیست.');
+    }
+    return { webhooks: await this.webhooks.list(access.userId) };
+  }
+
+  async registerWebhook(
+    access: AgentAccess,
+    input: {
+      url: string;
+      channel?: string;
+      eventTypes?: string[];
+      secret?: string;
+      kind?: 'webhook' | 'mcp_event';
+      verifyChallenge?: boolean;
+    },
+  ) {
+    if (!access.userId) {
+      throw new ForbiddenException('این اتصال به حساب کاربری متصل نیست.');
+    }
+    const roomId = input.channel
+      ? this.channelFromAccess(access, input.channel).room.id
+      : null;
+    const webhook = await this.webhooks.register(access.userId, {
+      url: input.url,
+      roomId,
+      kind: input.kind,
+      eventTypes: input.eventTypes,
+      secret: input.secret,
+      verifyChallenge: input.verifyChallenge,
+    });
+    return { webhook };
+  }
+
+  async deleteWebhook(access: AgentAccess, id: string) {
+    if (!access.userId) {
+      throw new ForbiddenException('این اتصال به حساب کاربری متصل نیست.');
+    }
+    return this.webhooks.remove(access.userId, id);
   }
 
   async listApproved(
@@ -1191,6 +1566,14 @@ export class AgentRoomService implements OnModuleInit {
     await this.messages.save(message);
 
     this.streams.get(room.id)?.next(message);
+    const members = await this.members.find({ where: { roomId: room.id } });
+    this.emitUserDeliveries(
+      room,
+      message,
+      members,
+      message.author?.personUserId ?? null,
+      message.author?.teamRole ?? null,
+    );
     await this.notifyPublished(room, message);
     return message;
   }
