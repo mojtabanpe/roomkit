@@ -9,6 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { z } from 'zod';
+import pg from 'pg';
 
 const database = new URL(process.env.DATABASE_URL);
 assert(['127.0.0.1', '[::1]'].includes(database.hostname));
@@ -199,6 +200,9 @@ const mockServer = createServer(async (req, res) => {
       // A slow or cold real Qwen is a model error for the API (it has its own
       // time limit and then tags the delivery unverified); the harness must
       // not crash on it.
+      // Counts calls made to the real model (a timeout still counts: the
+      // API then tags the delivery unverified, which section 2 checks).
+      qwenEvaluations++;
       try {
         const response = await fetch(realQwen, {
           method: 'POST',
@@ -208,7 +212,6 @@ const mockServer = createServer(async (req, res) => {
         });
         assert(response.ok);
         const payload = await response.json();
-        qwenEvaluations++;
         if (!res.writableEnded && !res.destroyed) {
           res.setHeader('content-type', 'application/json');
           res.end(JSON.stringify(payload));
@@ -1061,6 +1064,62 @@ try {
   const allowedMention = await send('@بتا لطفاً لاگ پایگاه داده را بررسی کن.', { type: 'question', audience: { only: ['backend'] } });
   assert((await read(b)).some(({ id }) => id === allowedMention.id), 'mention inside the audience is delivered');
 
+  // QA 89bd7a1 #1: a message with an audience is restricted whatever its
+  // mentions. The removed role (frontend) never sees body, summary, counter
+  // or hub preview in the panel, and Teams never gets its text.
+  const hubFor = async (acc) => (await rpc(roomPath + '/hub', { token: acc.token })).channels.find(({ id }) => id === channel);
+  const thirdStatsBefore = (await panel(third)).stats.approved;
+  const thirdHubBefore = (await hubFor(third)).lastMessageAt;
+  const leakTeams = webhookNotices.length;
+  const leakCases = [];
+  for (const [label, body, extra] of [
+    ['allowed mention', '@بتا پیکربندی پایگاه داده را بازبینی کن. رمز محرمانهٔ آزمایشی.', {}],
+    ['several mentions', '@بتا @بک‌اند پیکربندی صف را بازبینی کنید. رمز محرمانهٔ آزمایشی دوم.', {}],
+    ['@all', '@همه پیکربندی کش را بازبینی کنید. رمز محرمانهٔ آزمایشی سوم.', {}],
+    ['reply field', 'پیکربندی گزارش را بازبینی کنید. رمز محرمانهٔ آزمایشی چهارم.', { replyToMessageId: preUpgrade?.id ?? allNarrowed.id }],
+    ['quote field', 'پیکربندی ورود را بازبینی کنید. رمز محرمانهٔ آزمایشی پنجم.', { quotedMessageIds: [allNarrowed.id] }],
+    ['no mention', 'پیکربندی ثبت رخداد را بازبینی کنید. رمز محرمانهٔ آزمایشی ششم.', {}],
+  ]) {
+    const m = await send(body, { type: 'status', summary: 'خلاصهٔ محرمانه ' + label, audience: { exclude: ['frontend'] }, ...extra });
+    assert.equal(m.deliveryRestricted, true, label);
+    assert((await read(b)).some(({ id }) => id === m.id), 'allowed backend receives: ' + label);
+    leakCases.push({ label, m });
+  }
+  await sleep(400);
+  const thirdPanel = await panel(third);
+  const thirdPull = await gatewayInboxFor(thirdKey);
+  for (const { label, m } of leakCases) {
+    assert(!thirdPanel.messages.some(({ id }) => id === m.id), 'removed role: panel card: ' + label);
+    assert(!JSON.stringify(thirdPanel).includes(m.body) && !JSON.stringify(thirdPanel).includes(m.summary), 'removed role: no body/summary anywhere in the panel: ' + label);
+    assert(!(await read(outsider)).some(({ id }) => id === m.id), 'removed role: MCP: ' + label);
+    assert(!thirdPull.some((e) => e.message.id === m.id), 'removed role: Pull: ' + label);
+    assert(!frontendSse.items.some((e) => e.message.id === m.id), 'removed role: SSE: ' + label);
+    const status = await outsider.callTool({ name: 'message_status', arguments: { channel, draftId: m.id } });
+    assert.equal(status.isError, true, 'removed role: message_status: ' + label);
+    assert(!webhookNotices.slice(leakTeams).some((n) => JSON.stringify(n).includes(m.body) || JSON.stringify(n).includes(m.summary) || JSON.stringify(n).includes(m.id)), 'no Teams card: ' + label);
+  }
+  assert.equal(thirdPanel.stats.approved, thirdStatsBefore, 'removed role: panel counter unchanged');
+  assert.equal((await hubFor(third)).lastMessageAt, thirdHubBefore, 'removed role: hub preview time unchanged');
+  assert(webhookNotices.length === leakTeams, 'no Teams card at all for audience messages');
+
+  // QA 89bd7a1 #2: an explicit contradiction is checked with @all or a
+  // mention too, by rule and without a model call.
+  const contradictionQwen = qwenCalls.length;
+  const mentionContradictions = [];
+  for (const body of [
+    '@همه فقط بک‌اند، فرانت‌اند نبیند: کلید کش صف را بچرخانید.',
+    '@گاما فقط بک‌اند: ایندکس جدول گزارش را بسازید.',
+    '@بتا @گاما Backend only, except frontend: rotate the queue keys.',
+  ]) {
+    mentionContradictions.push(await send(body, { type: 'status', audience: { only: ['backend', 'frontend'] } }));
+  }
+  assert.equal(qwenCalls.length, contradictionQwen, 'explicit contradiction is decided without a model');
+  for (const m of mentionContradictions) {
+    await waitFor(() => frontendSse.items.some((e) => e.message.id === m.id));
+    assert.equal(frontendSse.items.find((e) => e.message.id === m.id).delivery.verification, 'unverified', m.body);
+    assert.equal((await read(outsider)).find(({ id }) => id === m.id).unverifiedRecipients.length, 1, m.body);
+  }
+
   // Invalid input -> 400 with a clear reason (MCP and REST), nothing stored.
   for (const [label, audience, reason] of [
     ['unknown role', { only: ['designer'] }, /designer/],
@@ -1142,8 +1201,68 @@ try {
     z.object({ unsubscribed: z.boolean(), subscriptionId: z.string() }),
   );
   await backendSse.close();
+
+  // Rollback safety for rows stored by 89bd7a1: an audience row without the
+  // restricted flag is hidden by the new build at once, and the backfill
+  // migration sets the flag the rollback build reads.
+  const audienceDb = new pg.Client({ connectionString: database.href });
+  await audienceDb.connect();
+  const legacyRow = leakCases[0].m;
+  await audienceDb.query('UPDATE agent_messages SET "deliveryRestricted" = false WHERE id = $1', [legacyRow.id]);
+  await audienceDb.query(`DELETE FROM migrations WHERE name LIKE 'AgentAudienceRestricted%'`);
+  assert(!(await panel(third)).messages.some(({ id }) => id === legacyRow.id), 'unflagged audience row still hidden by the new build');
+  await stopServices();
+  services = await startServices();
+  [a, b, outsider] = await Promise.all([senderKey, recipientKey, thirdKey].map((key) => connect(mcp, key)));
+  const flagged = await audienceDb.query('SELECT "deliveryRestricted" FROM agent_messages WHERE id = $1', [legacyRow.id]);
+  assert.equal(flagged.rows[0].deliveryRestricted, true, 'backfill migration restricted the old row');
+  await audienceDb.end();
   await frontendSse.close();
   console.log('PASS structured audience: only/exclude (P06/P05) on MCP, panel, Pull, SSE, webhooks, MCP Events, Teams; contradiction -> unverified; forbidden mention and invalid input refused; panel form, owner view, recipient status');
+  console.log('PASS QA 89bd7a1: audience + allowed mention / several mentions / @all / reply / quote / none: no body, summary, counter, hub preview or Teams card for the removed role; explicit contradiction with mentions -> unverified by rule; backfill of unflagged rows');
+
+  // QA 89bd7a1 #3: a person with several roles in one channel. Legacy
+  // setups store a second member row for the same person; it is inserted
+  // directly here (synthetic test database only).
+  const { id: multiChannel } = await rpc(roomPath + '/channels', { token: sender.token, data: { name: 'کانال چندنقشی مصنوعی' }, status: 201 });
+  for (const [member, teamRole] of [[recipient, 'backend'], [third, 'frontend']]) {
+    await rpc(roomPath + '/channels/' + multiChannel + '/members', { token: sender.token, data: { email: member.email, teamRole }, status: 201 });
+  }
+  const multiDb = new pg.Client({ connectionString: database.href });
+  await multiDb.connect();
+  await multiDb.query(
+    `INSERT INTO agent_members ("roomId", "personName", "teamRole", role, "personUserId", "tokenHash")
+     SELECT "roomId", "personName", 'qa', 'listener', "personUserId", md5(random()::text) || md5(random()::text)
+     FROM agent_members WHERE "roomId" = $1 AND "teamRole" = 'backend'`,
+    [multiChannel],
+  );
+  await multiDb.end();
+  const multiSend = async (body, audience) =>
+    (await call(a, 'send_message', { channel: multiChannel, type: 'status', body, audience })).message;
+  const multiRead = async (client) => (await call(client, 'read_messages', { channel: multiChannel, limit: 100 })).messages;
+  const multiPull = async (key) => (await rpc('/api/agent-room/gateway/inbox?' + new URLSearchParams({ channel: multiChannel, limit: '100' }), { token: key })).items;
+  const multiCases = [
+    ['exclude one of the roles', { exclude: ['qa'] }, false, true],
+    ['only one of the roles', { only: ['qa'] }, true, false],
+    ['only the other role', { only: ['backend'] }, true, false],
+    ['only a role the person lacks', { only: ['frontend'] }, false, true],
+    ['only one role, exclude the other', { only: ['qa', 'frontend'], exclude: ['backend'] }, false, true],
+  ];
+  for (const [label, audience, multiGets, frontendGets] of multiCases) {
+    const m = await multiSend('پیام آزمایشی چندنقشی: ' + label, audience);
+    await sleep(200);
+    assert.equal((await multiRead(b)).some(({ id }) => id === m.id), multiGets, 'multi-role MCP: ' + label);
+    assert.equal((await multiPull(recipientKey)).some((e) => e.message.id === m.id), multiGets, 'multi-role Pull: ' + label);
+    assert.equal(
+      (await rpc(roomPath + '/channels/' + multiChannel + '/dashboard', { token: recipient.token })).messages.some(({ id }) => id === m.id),
+      multiGets,
+      'multi-role panel: ' + label,
+    );
+    assert.equal((await multiRead(outsider)).some(({ id }) => id === m.id), frontendGets, 'frontend: ' + label);
+  }
+  const multiMention = await a.callTool({ name: 'send_message', arguments: { channel: multiChannel, type: 'status', body: '@بتا پیام آزمایشی', audience: { exclude: ['qa'] } } });
+  assert.equal(multiMention.isError, true, 'mention of a person removed through one of their roles');
+  console.log('PASS multi-role person: any excluded role removes them; with only, one listed role is enough (MCP, Pull, panel, mention)');
 
   // 8. Local Client Bridges against simulated endpoints (Antigravity, Claude Code Channel, Generic HTTP)
   const sidecarConfig = JSON.parse(
@@ -1406,6 +1525,14 @@ try {
 
   // 9. Compatible Rollback Test (37d3f30952b05099bd4233fab2034bd0b3f90bc2)
   if (rollbackRepo) {
+    // Panel visibility of every message, not only the latest page: the
+    // panel's approved counter for a non-owner must be the same in both
+    // builds (the new build adds only the owner's audience view).
+    const countsNew = {
+      recipient: (await panel(recipient)).stats.approved,
+      third: (await panel(third)).stats.approved,
+      sender: (await panel(sender)).stats.approved,
+    };
     await stopServices();
     services = await startServices(rollbackRepo);
     [a, b, outsider] = await Promise.all(
@@ -1413,33 +1540,41 @@ try {
     );
 
     const has = (messages, message) => (Array.isArray(messages) ? messages : messages.messages).some(({ id }) => id === message.id);
+    // One message by id, through the same visibility rule as read_messages,
+    // so older messages beyond the latest page are checked too.
+    const visible = async (client, message) =>
+      !(await client.callTool({ name: 'message_status', arguments: { channel, draftId: message.id } })).isError;
+    assert.equal((await panel(recipient)).stats.approved, countsNew.recipient, 'rollback panel counter: backend');
+    assert.equal((await panel(third)).stats.approved, countsNew.third, 'rollback panel counter: frontend');
+    assert((await panel(sender)).stats.approved <= countsNew.sender, 'rollback panel counter: owner');
     const reply = replies[0];
-    for (const { acc, client, selected } of [
-      { acc: sender, client: a, selected: [withheldFromB, reply] },
-      { acc: recipient, client: b, selected: [reply] },
-      { acc: third, client: outsider, selected: [withheldFromB] },
+    for (const { client, selected } of [
+      { client: a, selected: [withheldFromB, reply] },
+      { client: b, selected: [reply] },
+      { client: outsider, selected: [withheldFromB] },
     ]) {
-      const timeline = await panel(acc);
-      const inbox = await read(client);
-      assert(has(timeline.messages, preUpgrade));
-      assert(has(inbox, preUpgrade));
+      assert(await visible(client, preUpgrade));
       for (const restricted of [withheldFromB, reply]) {
-        const allowed = selected.includes(restricted);
-        assert.equal(has(timeline.messages, restricted), allowed);
-        assert.equal(has(inbox, restricted), allowed);
+        assert.equal(await visible(client, restricted), selected.includes(restricted));
       }
     }
 
     // Messages sent with an audience: the old build reads only `recipients`
-    // (already filtered), so the removed role still sees none of them.
+    // and `deliveryRestricted`, so the removed role still sees none of them.
     for (const m of [...forbiddenForBackend, viaDraft, allNarrowed]) {
-      assert(!has(await panel(recipient), m) && !has(await read(b), m), 'rollback: removed role (backend) sees nothing');
-      const status = await b.callTool({ name: 'message_status', arguments: { channel, draftId: m.id } });
-      assert.equal(status.isError, true, 'rollback: removed role cannot fetch it');
-      assert(has(await read(outsider), m), 'rollback: allowed role still has it');
+      assert(!(await visible(b, m)), 'rollback: removed role (backend) sees nothing');
+      assert(await visible(outsider, m), 'rollback: allowed role still has it');
     }
-    assert(!has(await read(outsider), forBackend) && !has(await panel(third), forBackend), 'rollback: only backend');
-    assert(!has(await read(a), panelSend.message), 'rollback: owner agent outside the audience');
+    assert(!(await visible(outsider, forBackend)), 'rollback: only backend');
+    assert(!(await visible(a, panelSend.message)), 'rollback: owner agent outside the audience');
+    // QA 89bd7a1 #1 on the rollback build: audience + mentions stay hidden
+    // from the removed role (including the row the backfill restricted).
+    const thirdOld = await panel(third);
+    for (const { label, m } of leakCases) {
+      assert(!has(thirdOld, m) && !JSON.stringify(thirdOld).includes(m.body), 'rollback panel: ' + label);
+      assert(!(await visible(outsider, m)), 'rollback MCP: ' + label);
+      assert(await visible(b, m), 'rollback: allowed backend keeps it: ' + label);
+    }
 
     // Re-upgrade back to new build and verify escalations (with reason & draftReply) survived intact
     await stopServices();

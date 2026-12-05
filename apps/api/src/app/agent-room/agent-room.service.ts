@@ -34,10 +34,10 @@ import {
 } from './agent-delivery-event';
 import { repeatsText } from './unverified-echo';
 import {
-  audienceAllows,
   audienceKey,
   AudienceInput,
   normaliseAudience,
+  personAudience,
   resolveAudience,
   TEAM_ROLE_ALIASES,
 } from './message-audience';
@@ -823,8 +823,10 @@ export class AgentRoomService implements OnModuleInit {
     // anything else, so an invalid selection never creates a message.
     const audience = resolveAudience(input.audience, members.map(({ teamRole }) => teamRole));
     await this.refuseUnverifiedEcho(room, author, members, input);
-    if (audience) this.refuseForbiddenMentions(input.body, members, author, audience);
-    const allows = (member: AgentMember) => audienceAllows(audience, member.teamRole);
+    // A person with several members (roles) in the channel is judged as a
+    // whole: any role in `exclude`, or no role in `only`, removes them.
+    const allows = personAudience(audience, members);
+    if (audience) this.refuseForbiddenMentions(input.body, members, author, allows);
     const byId = new Map(members.map((member) => [member.id, member]));
     // An @all mention inside an audience means "everyone the audience allows".
     const mentionIds = this.resolveMentions(input.body, members, author)
@@ -860,7 +862,7 @@ export class AgentRoomService implements OnModuleInit {
       input.body,
       hasMentions,
       members.filter(({ id }) => allowedIds.has(id)).map(({ id, teamRole }) => ({ id, role: teamRole })),
-      { structured: Boolean(audience) },
+      { structured: Boolean(audience), channelRoles: members.map(({ teamRole }) => teamRole) },
     );
 
     const now = new Date();
@@ -875,7 +877,10 @@ export class AgentRoomService implements OnModuleInit {
       mentionIds,
       recipients,
       unverifiedRecipients: unverified,
-      deliveryRestricted: recipients.length < baseline.length,
+      // Every message with an audience is restricted, whatever its mentions:
+      // panel, hub and Teams then follow recipients only (also in the
+      // rollback build, which reads only this flag and recipients).
+      deliveryRestricted: Boolean(audience) || recipients.length < baseline.length,
       audience,
       handlingEligible: this.localHandlingEnabled && recipients.length > 0,
       sections: input.sections ?? [],
@@ -1091,14 +1096,14 @@ export class AgentRoomService implements OnModuleInit {
     body: string,
     members: AgentMember[],
     author: AgentMember,
-    audience: NonNullable<AgentMessage['audience']>,
+    allows: (member: AgentMember) => boolean,
   ) {
     const forbidden = new Set<string>();
     for (const token of this.extractMentions(body)) {
       const lower = token.trim().toLowerCase();
       if (lower === 'all' || lower === 'همه') continue;
       const ids = new Set(this.resolveMentions('@' + token, members, author));
-      const blocked = members.filter((m) => ids.has(m.id) && !audienceAllows(audience, m.teamRole));
+      const blocked = members.filter((m) => ids.has(m.id) && !allows(m));
       if (blocked.length > 0) forbidden.add('@' + token);
     }
     if (forbidden.size > 0) {
@@ -1877,7 +1882,8 @@ export class AgentRoomService implements OnModuleInit {
     const enrich = (message: AgentMessage) => ({
       ...message,
       audience: message.audience ?? null,
-      ownerView: isOwner && message.deliveryRestricted && !this.canSeeAny(message, memberIds),
+      ownerView: isOwner && (message.deliveryRestricted || Boolean(message.audience)) &&
+        !this.canSeeAny(message, memberIds),
       recipientStatuses: message.authorId && own.has(message.authorId)
         ? message.recipients.map((id) => {
             const member = byMember.get(id);
@@ -2120,7 +2126,7 @@ export class AgentRoomService implements OnModuleInit {
     room: AgentRoom,
     message: AgentMessage,
   ): Promise<void> {
-    if (message.deliveryRestricted) return;
+    if (message.deliveryRestricted || message.audience) return;
     const webhook =
       room.teamsWebhookUrl ??
       this.config.get<string>('AGENT_ROOM_TEAMS_WEBHOOK');

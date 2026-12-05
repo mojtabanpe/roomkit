@@ -96,19 +96,42 @@ export class MessageDeliveryService implements OnModuleInit {
   /**
    * `structured`: the sender chose the audience and the server already
    * removed every role outside it, so `candidates` are only allowed roles.
-   * The models then only look for a contradiction between the text and that
-   * selection (for example the text excludes a selected role): such a role
-   * is delivered tagged `unverified`, never withheld, and a role the server
-   * removed is never added back.
+   * Only a contradiction between the text and that selection is looked for;
+   * a contradicting role is delivered tagged `unverified`, never withheld,
+   * and a role the server removed is never added back.
+   *
+   * An explicit contradiction is decided by rules, without a model, with or
+   * without mentions or @all, and whether or not the model filter is on:
+   * - the text excludes a selected role («فرانت‌اند نبیند», "not for X",
+   *   "except X") -> that role is unverified;
+   * - the text declares a single scope («فقط بک‌اند», "QA only") and a
+   *   selected role is neither that scope nor asked to act in the text ->
+   *   that role is unverified.
+   * `channelRoles` lets the rules see a scope role that is not a candidate
+   * (for example "QA only" sent to frontend). Only a restriction cue with no
+   * declared or excluded role still goes to the models (not when addressed).
    */
   async decide(
     body: string,
     addressed: boolean,
     candidates: Candidate[],
-    { structured = false }: { structured?: boolean } = {},
+    { structured = false, channelRoles = [] }: { structured?: boolean; channelRoles?: string[] } = {},
   ): Promise<DeliveryDecision> {
     const ids = candidates.map(({ id }) => id);
     const everyone = { recipients: ids, unverified: [] };
+    if (structured && ids.length > 0) {
+      const roles = [...new Set([...channelRoles, ...candidates.map(({ role }) => role)].map((r) => r.trim().toLowerCase()))];
+      const scope = detectScope(body, roles);
+      if (scope && (scope.role || scope.excluded.length > 0)) {
+        const unverified = candidates
+          .filter(({ role }) =>
+            scope.excluded.includes(role) ||
+            (scope.role !== null && role !== scope.role && !scope.mentioned.includes(role)))
+          .map(({ id }) => id);
+        this.logger.log(`Delivery vote ${JSON.stringify({ structured: true, rule: 'explicit', unverified: unverified.length })}`);
+        return { recipients: ids, unverified };
+      }
+    }
     if (!this.enabled || ids.length === 0 || addressed) return everyone;
 
     const scope = detectScope(body, [...new Set(candidates.map(({ role }) => role))]);

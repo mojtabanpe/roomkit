@@ -358,6 +358,48 @@ describe('two-model delivery vote', () => {
       expect(result.recipients).toEqual(['be']);
     });
 
+    it.each([
+      ['@all', '@همه فقط بک‌اند، فرانت‌اند نبیند: کلید کش را بچرخانید.'],
+      ['mention', '@بتا Backend only: tune PostgreSQL; frontend must not receive this.'],
+      ['only-scope mismatch with a mention', '@گاما فقط بک‌اند: ایندکس جدول را بسازید.'],
+    ])('explicit contradiction with %s -> unverified by rule, no model call', async (_name, body) => {
+      const calls = mockModels({ minilm: { decision: 'keep' }, qwen: { decision: 'shared' } });
+      const result = await makeService().decide(body, true, allowed, { structured: true });
+      expect(result).toEqual({ recipients: ['fe', 'be'], unverified: ['fe'] });
+      expect(calls).toEqual([]);
+    });
+
+    it('explicit contradiction is checked even with the model filter off', async () => {
+      const calls = mockModels({});
+      const result = await makeService({ AGENT_ROOM_DELIVERY_FILTER: 'false' })
+        .decide('Not for frontend: the cache keys were rotated.', false, allowed, { structured: true });
+      expect(result).toEqual({ recipients: ['fe', 'be'], unverified: ['fe'] });
+      expect(calls).toEqual([]);
+    });
+
+    it('a scope role outside the candidates is seen through channelRoles ("QA only" sent to frontend)', async () => {
+      mockModels({});
+      const body = 'QA only, not for backend: rerun the two-step sign-in scenario on Safari.';
+      expect(await makeService().decide(body, false, [{ id: 'fe', role: 'frontend' }], { structured: true }))
+        .toEqual({ recipients: ['fe'], unverified: [] });
+      expect(await makeService().decide(body, false, [{ id: 'fe', role: 'frontend' }], {
+        structured: true,
+        channelRoles: ['frontend', 'backend', 'qa'],
+      })).toEqual({ recipients: ['fe'], unverified: ['fe'] });
+    });
+
+    it('a selected role the text asks to act is not a contradiction', async () => {
+      const calls = mockModels({});
+      const result = await makeService().decide(
+        'فقط بک‌اند: تراکنش پرداخت را کوتاه کنید و فرانت‌اند وضعیت بارگذاری را هماهنگ کند.',
+        true,
+        allowed,
+        { structured: true },
+      );
+      expect(result).toEqual({ recipients: ['fe', 'be'], unverified: [] });
+      expect(calls).toEqual([]);
+    });
+
     it('without structured audience the text vote still withholds (previous rules)', async () => {
       mockModels({ minilm: { decision: 'exclusive' }, qwen: { decision: 'exclusive' } });
       const result = await makeService().decide('Backend only: index the PostgreSQL table.', false, allowed);

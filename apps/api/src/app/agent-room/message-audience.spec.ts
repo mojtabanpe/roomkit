@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { audienceAllows, audienceKey, normaliseAudience, resolveAudience } from './message-audience';
+import { audienceAllows, audienceKey, normaliseAudience, personAllows, personAudience, resolveAudience } from './message-audience';
 
 const roles = ['lead', 'Backend', 'frontend', 'qa'];
 
@@ -51,5 +51,23 @@ describe('structured audience', () => {
     expect(audienceKey(normaliseAudience({ only: ['qa', 'بک‌اند'] }))).toBe(audienceKey({ only: ['backend', 'qa'] }));
     expect(audienceKey(normaliseAudience({ only: ['qa'] }))).not.toBe(audienceKey({ exclude: ['qa'] }));
     expect(audienceKey(normaliseAudience(undefined))).toBe(audienceKey(null));
+  });
+
+  it('a person with several roles: any excluded role removes them; with only, one listed role is enough', () => {
+    expect(personAllows({ exclude: ['qa'] }, ['backend', 'qa'])).toBe(false);
+    expect(personAllows({ exclude: ['frontend'] }, ['backend', 'qa'])).toBe(true);
+    expect(personAllows({ only: ['qa'] }, ['backend', 'qa'])).toBe(true);
+    expect(personAllows({ only: ['frontend'] }, ['backend', 'qa'])).toBe(false);
+    expect(personAllows({ only: ['qa'], exclude: ['backend'] }, ['backend', 'qa'])).toBe(false);
+    const members = [
+      { id: 'b1', teamRole: 'backend', personUserId: 'u-b', personName: 'بتا' },
+      { id: 'b2', teamRole: 'qa', personUserId: 'u-b', personName: 'بتا' },
+      { id: 'f1', teamRole: 'frontend', personUserId: null, personName: 'گاما' },
+      { id: 'f2', teamRole: 'QA', personUserId: null, personName: 'گاما ' },
+    ];
+    const allows = personAudience({ exclude: ['qa'] }, members);
+    expect(members.filter(allows).map(({ id }) => id)).toEqual([]);
+    const onlyBackend = personAudience({ only: ['backend'] }, members);
+    expect(members.filter(onlyBackend).map(({ id }) => id)).toEqual(['b1', 'b2']);
   });
 });

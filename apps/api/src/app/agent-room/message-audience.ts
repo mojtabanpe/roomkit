@@ -108,6 +108,33 @@ export function audienceAllows(
   return true;
 }
 
+/**
+ * Person-level check. A person may have several members (roles) in one
+ * channel; they receive the message only when none of their roles is in
+ * `exclude` and, with `only`, at least one of their roles is in it.
+ * Members without a person account are grouped by person name.
+ */
+export function personAllows(
+  audience: AgentMessageAudience | null | undefined,
+  roles: string[],
+): boolean {
+  if (!audience) return true;
+  const own = roles.map((role) => role.trim().toLowerCase());
+  if (audience.exclude && own.some((role) => audience.exclude?.includes(role))) return false;
+  if (audience.only && !own.some((role) => audience.only?.includes(role))) return false;
+  return true;
+}
+
+export function personAudience<M extends { teamRole: string; personUserId: string | null; personName: string }>(
+  audience: AgentMessageAudience | null | undefined,
+  members: M[],
+): (member: M) => boolean {
+  const key = (m: M) => m.personUserId ?? 'name:' + m.personName.trim().toLowerCase();
+  const roles = new Map<string, string[]>();
+  for (const m of members) roles.set(key(m), [...(roles.get(key(m)) ?? []), m.teamRole]);
+  return (member) => personAllows(audience, roles.get(key(member)) ?? [member.teamRole]);
+}
+
 /** Stable form for comparing a replayed send with the stored message. */
 export function audienceKey(audience: AgentMessageAudience | null | undefined): string {
   if (!audience) return '';
