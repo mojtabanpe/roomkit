@@ -684,7 +684,7 @@ try {
   console.log('PASS Antigravity sidecar acks only after ConversationService accepted the event');
 
   // 8b. Claude Code Channel: nothing before the handshake; ack only via roomkit_ack.
-  async function runClaudeChannel({ handshake, ackMessage, waitFor: target }) {
+  async function runClaudeChannel({ handshake, ackMessage, waitFor: target, stateFile }) {
     const child = spawn(process.execPath, ['clients/claude-code/channel/roomkit-channel.mjs', '--once'], {
       env: {
         PATH: process.env.PATH,
@@ -692,6 +692,7 @@ try {
         ROOMKIT_TOKEN: thirdKey,
         ROOMKIT_CHANNEL: channel,
         ROOMKIT_CHANNEL_ONCE_WAIT_MS: '4000',
+        ...(stateFile ? { ROOMKIT_BRIDGE_STATE_FILE: stateFile } : {}),
       },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -818,6 +819,73 @@ try {
   assert.equal(await inInbox(thirdKey, lostAckMsg), false);
   console.log('PASS generic/OpenBot HTTP bridge: ack only after 2xx, lost-ack redelivery deduplicated by eventId');
 
+  // 8e. Restart with the SAME state file: an event shown to the previous
+  // session but never confirmed is shown again to the new session.
+  const claudeState = join(dir, 'claude-state.json');
+  const restartMsg = await send('@گاما پیام آزمون نشست تازه');
+  const shown = (lines) =>
+    lines.find(
+      (m) => m.method === 'notifications/claude/channel' && JSON.parse(m.params.content).message.id === restartMsg.id,
+    );
+  const firstSession = await runClaudeChannel({ handshake: 'full', waitFor: restartMsg, stateFile: claudeState });
+  const firstShown = shown(firstSession);
+  assert(firstShown);
+  assert(await inInbox(thirdKey, restartMsg), 'unconfirmed event stays in Pull');
+  const secondSession = await runClaudeChannel({ handshake: 'full', waitFor: restartMsg, stateFile: claudeState });
+  assert.equal(shown(secondSession).params.meta.event_id, firstShown.params.meta.event_id, 'new session sees it again');
+  const thirdSession = await runClaudeChannel({
+    handshake: 'full',
+    waitFor: restartMsg,
+    ackMessage: restartMsg,
+    stateFile: claudeState,
+  });
+  assert(shown(thirdSession));
+  assert.equal(await inInbox(thirdKey, restartMsg), false);
+
+  // Generic bridge, stdout sink (also the OpenBot pipe mode), same state file.
+  async function runStdoutBridge(target, { ack, stateFile }) {
+    const child = spawn(process.execPath, ['clients/bridge/roomkit-bridge.mjs', '--once'], {
+      env: {
+        PATH: process.env.PATH,
+        ROOMKIT_API_URL: api,
+        ROOMKIT_TOKEN: thirdKey,
+        ROOMKIT_CHANNEL: channel,
+        ROOMKIT_BRIDGE_SINK: 'stdout',
+        ROOMKIT_BRIDGE_ONCE_WAIT_MS: '4000',
+        ROOMKIT_BRIDGE_STATE_FILE: stateFile,
+      },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const events = [];
+    let partial = '';
+    let stderr = '';
+    child.stderr.on('data', (d) => (stderr += d));
+    child.stdout.on('data', (d) => {
+      partial += d.toString('utf8');
+      const parts = partial.split('\n');
+      partial = parts.pop();
+      for (const line of parts) if (line.trim()) events.push(JSON.parse(line));
+    });
+    const exit = new Promise((resolve) => child.once('close', resolve));
+    await waitFor(() => events.some((e) => e.message.id === target.id));
+    const event = events.find((e) => e.message.id === target.id);
+    // With an ack line the bridge exits once nothing is pending; without one,
+    // closing stdin ends the session with the event still unconfirmed.
+    if (ack) child.stdin.write(JSON.stringify({ ack: event.eventId }) + '\n');
+    else child.stdin.end();
+    assert.equal(await exit, 0, stderr);
+    assert(!stderr.includes('ack failed'), stderr);
+    return event;
+  }
+  const pipeState = join(dir, 'pipe-state.json');
+  const pipeMsg = await send('@گاما پیام آزمون بریج لوله');
+  const pipeFirst = await runStdoutBridge(pipeMsg, { ack: false, stateFile: pipeState });
+  assert(await inInbox(thirdKey, pipeMsg));
+  const pipeSecond = await runStdoutBridge(pipeMsg, { ack: true, stateFile: pipeState });
+  assert.equal(pipeSecond.eventId, pipeFirst.eventId, 'fresh pipe bridge presents the unconfirmed event again');
+  assert.equal(await inInbox(thirdKey, pipeMsg), false);
+  console.log('PASS restart with the same state file: unconfirmed events are presented again (Claude Code, generic/OpenBot pipe)');
+
   // 9. Compatible Rollback Test (37d3f30952b05099bd4233fab2034bd0b3f90bc2)
   if (rollbackRepo) {
     await stopServices();
@@ -872,14 +940,14 @@ try {
       await call(client, 'inbox_ack', { channel, cursors: page.items.map((i) => i.cursor) });
     }
   }
-  function openSse(key, params = {}) {
+  function openSse(key, params = {}, headers = {}) {
     const abort = new AbortController();
     const items = [];
     const ids = [];
     const query = new URLSearchParams({ channel, ...params });
     return fetch(api + '/api/agent-room/gateway/events?' + query, {
       signal: abort.signal,
-      headers: { authorization: 'Bearer ' + key },
+      headers: { authorization: 'Bearer ' + key, ...headers },
     }).then((response) => {
       assert.equal(response.status, 200);
       const consume = (async () => {
@@ -993,6 +1061,58 @@ try {
   quiet.abort.abort();
   await quiet.consume;
   console.log('PASS SSE replays 101/101 offline, exact ACK never skips, interrupted ACK replays with the same eventId');
+
+  // 10b. Late commit: an older publish whose transaction commits only after a
+  // newer message was delivered and acknowledged (so the checkpoint moved past
+  // its order key) must still be in the default Pull and default SSE, and in
+  // an SSE reconnect that sends Last-Event-ID of the newer event.
+  const heldDb = new Pg({ connectionString: database.href });
+  await heldDb.connect();
+  let held;
+  let freshEvent;
+  try {
+    await heldDb.query('BEGIN');
+    [held] = (
+      await heldDb.query(
+        `INSERT INTO agent_messages ("roomId","authorId","authorName",type,status,body,recipients,"createdAt","publishedAt")
+         SELECT p."roomId",p."authorId",p."authorName",'status','approved','held synthetic commit',p.recipients,clock_timestamp(),clock_timestamp()
+         FROM agent_messages p WHERE p.id=$1 RETURNING id`,
+        [liveMsg.id],
+      )
+    ).rows;
+    await sleep(20);
+    const fresh = await send('@بتا synthetic later visible commit', { type: 'status' });
+    freshEvent = (await gatewayInbox(recipientKey)).items.find((e) => e.message.id === fresh.id);
+    assert(freshEvent, 'the newer message is delivered while the older one is uncommitted');
+    const freshAck = await call(b, 'inbox_ack', { channel, eventIds: [freshEvent.eventId] });
+    assert.equal(freshAck.checkpoint.cursor, freshEvent.cursor, 'checkpoint moved past the uncommitted message');
+    await heldDb.query('COMMIT');
+  } finally {
+    await heldDb.end();
+  }
+  const lateDefault = await gatewayInbox(recipientKey);
+  const lateEvent = lateDefault.items.find((e) => e.message.id === held.id);
+  assert(lateEvent, 'default Pull returns the late-committed unacked message');
+  assert(
+    cursorAt(lateEvent.cursor) < cursorAt(lateDefault.checkpoint.cursor),
+    'the late message really sits below the stored checkpoint',
+  );
+  const lateMcp = await call(b, 'inbox_pull', { channel });
+  assert(lateMcp.items.some((e) => e.message.id === held.id), 'MCP inbox_pull (default) returns it');
+  for (const [label, headers] of [
+    ['default SSE', {}],
+    ['SSE reconnect with Last-Event-ID of the newer event', { 'last-event-id': freshEvent.cursor }],
+  ]) {
+    const stream = await openSse(recipientKey, {}, headers);
+    await waitFor(() => stream.items.some((e) => e.message.id === held.id), 8000).catch(() => {
+      throw new Error(`${label} must replay the late-committed message`);
+    });
+    stream.abort.abort();
+    await stream.consume;
+  }
+  await call(b, 'inbox_ack', { channel, eventIds: [lateEvent.eventId] });
+  assert.deepEqual((await gatewayInbox(recipientKey)).items, []);
+  console.log('PASS late-committed older publish stays in default Pull and SSE until acknowledged');
 
   if (realDelivery) assert.equal(deliveryEvaluations, 1);
   console.log(

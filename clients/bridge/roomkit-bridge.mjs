@@ -14,9 +14,13 @@
  * - Each ack names exactly one event (eventId); it never acknowledges an
  *   earlier event that was not delivered.
  * - Delivery is at-least-once. If an ack is lost (crash, network), RoomKit
- *   sends the event again with the same `eventId`; the bridge skips events it
- *   already delivered (in memory, and across restarts with `stateFile`) and
- *   re-sends the ack instead of delivering twice.
+ *   sends the event again with the same `eventId`; the bridge skips events
+ *   whose delivery was already CONFIRMED (in memory, and across restarts with
+ *   `stateFile`) and re-sends the ack instead of delivering twice.
+ * - An event that was handed to a session but never confirmed (deferred ack,
+ *   no `confirm`) is not remembered across restarts: a new bridge process
+ *   (e.g. a new Claude Code session) presents it again. Within one process it
+ *   is presented once and then waits for `confirm`.
  */
 import { readFileSync } from 'node:fs';
 import { rename, writeFile } from 'node:fs/promises';
@@ -43,7 +47,7 @@ const MAX_REMEMBERED = 5000;
  * @param {string} options.token - Personal agent connection token (`ark_...`)
  * @param {string} [options.channel] - Optional channel ID or name filter
  * @param {boolean} [options.unhandledOnly=true] - Skip messages already replied to / escalated
- * @param {string} [options.stateFile] - Optional JSON file remembering delivered eventIds across restarts
+ * @param {string} [options.stateFile] - Optional JSON file remembering CONFIRMED eventIds across restarts
  * @param {number} [options.reconnectBaseMs=1000]
  * @param {number} [options.reconnectMaxMs=15000]
  * @param {(event: object) => Promise<void | { deferAck: true }>} options.onEvent
@@ -66,16 +70,28 @@ export function createRoomkitBridge(options) {
 
   let stopped = false;
   let controller = null;
-  /** eventIds handed to the agent; value: whether the server ack succeeded. */
+  /**
+   * eventIds whose delivery the agent CONFIRMED (synchronous success or
+   * `confirm`); value: whether the server ack succeeded. Only these are
+   * persisted, so a lost ack never causes a second delivery.
+   */
   const delivered = new Map();
-  /** eventIds delivered with deferred ack, waiting for confirm(). */
+  /**
+   * eventIds handed to the agent in THIS process with a deferred ack, waiting
+   * for `confirm`. Never persisted: a new process presents them again.
+   */
   const pending = new Set();
 
   if (stateFile) {
     try {
       const saved = JSON.parse(readFileSync(stateFile, 'utf8'));
-      for (const id of saved.delivered ?? []) delivered.set(String(id), false);
-      for (const id of saved.pending ?? []) pending.add(String(id));
+      // Version 1 files also listed unconfirmed events in `delivered` and
+      // `pending`; those must be presented again, so they are dropped here.
+      const unconfirmed = new Set((saved.pending ?? []).map(String));
+      const confirmed = saved.version === 2 ? saved.confirmed : saved.delivered;
+      for (const id of confirmed ?? []) {
+        if (!unconfirmed.has(String(id))) delivered.set(String(id), false);
+      }
     } catch {
       // No state yet.
     }
@@ -85,8 +101,8 @@ export function createRoomkitBridge(options) {
   function persist() {
     if (!stateFile) return Promise.resolve();
     const snapshot = JSON.stringify({
-      delivered: [...delivered.keys()].slice(-MAX_REMEMBERED),
-      pending: [...pending],
+      version: 2,
+      confirmed: [...delivered.keys()].slice(-MAX_REMEMBERED),
     });
     persistChain = persistChain
       .then(async () => {
@@ -134,9 +150,14 @@ export function createRoomkitBridge(options) {
     const known = ids.filter((id) => pending.has(id));
     const unknown = ids.filter((id) => !pending.has(id));
     if (known.length > 0) {
-      await ackEvents(known);
-      for (const id of known) pending.delete(id);
+      // Confirmed first and persisted, so if the ack below is lost the event
+      // is only re-acknowledged later, never delivered again.
+      for (const id of known) {
+        pending.delete(id);
+        remember(id, false);
+      }
       await persist();
+      await ackEvents(known);
     }
     return { acked: known, unknown };
   }
@@ -144,21 +165,20 @@ export function createRoomkitBridge(options) {
   async function handleRawEvent(event) {
     if (!event || typeof event !== 'object' || !event.eventId) return;
     const eventId = String(event.eventId);
-    if (pending.has(eventId)) return; // Delivered, waiting for the agent.
+    if (pending.has(eventId)) return; // Presented in this process, awaiting confirm.
     if (delivered.has(eventId)) {
-      // Already handed to the agent; only the ack was lost. Re-send the ack,
-      // never the event.
+      // Delivery was confirmed; only the ack was lost. Re-send the ack, never
+      // the event.
       await ackEvents([eventId]);
       return;
     }
     // Throws when delivery failed: nothing is acknowledged, the event stays.
     const outcome = await onEvent(event);
-    remember(eventId, false);
     if (outcome && outcome.deferAck) {
       pending.add(eventId);
-      await persist();
       return;
     }
+    remember(eventId, false);
     await persist();
     await ackEvents([eventId]);
   }

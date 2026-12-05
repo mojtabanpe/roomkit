@@ -4,7 +4,6 @@ import {
   Controller,
   Delete,
   Get,
-  Headers,
   Param,
   ParseUUIDPipe,
   Post,
@@ -52,9 +51,11 @@ export class AgentRoomGatewayController {
     @Query('channel') channel?: string,
     @Query('after') after?: string,
     @Query('unhandledOnly') unhandledOnly?: string,
-    @Headers('last-event-id') lastEventId?: string,
   ) {
-    const afterCursor = after || lastEventId || undefined;
+    // `Last-Event-ID` is deliberately not a lower bound: a reconnect replays
+    // every unacknowledged delivery (including one whose transaction committed
+    // after a newer event was sent); receivers drop repeats by eventId.
+    const afterCursor = after || undefined;
     // Validates the scope and cursor before the 200 status is committed.
     const stream$ = this.service.streamUserEvents(request.agentAccess!, {
       channel,

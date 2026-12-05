@@ -1203,10 +1203,13 @@ export class AgentRoomService implements OnModuleInit {
 
   /**
    * Unacknowledged deliveries for this person, oldest first. Without a cursor
-   * it starts at the stored checkpoint (a low-water mark: everything at or
-   * before it is acknowledged). With a cursor it pages forward from there.
+   * it returns every unacknowledged delivery from the very beginning: the
+   * stored checkpoint is NOT used as a lower bound, because a publish whose
+   * transaction commits late can carry an order key below a checkpoint that
+   * a newer, already-acknowledged message moved past. With a cursor it pages
+   * forward from that position (for paging through one drain only).
    * Acknowledged messages are never returned, so a page can never hide or
-   * skip an unacknowledged one, whatever its size.
+   * skip an unacknowledged one, whatever its size or commit order.
    */
   async pullInbox(
     access: AgentAccess,
@@ -1236,14 +1239,8 @@ export class AgentRoomService implements OnModuleInit {
       };
     }
 
-    const decoded = options.cursor
-      ? decodeInboxCursor(options.cursor)
-      : storedCheckpoint
-        ? {
-            createdAt: storedCheckpoint.lastCreatedAt,
-            messageId: storedCheckpoint.lastMessageId,
-          }
-        : null;
+    // No cursor: start from the beginning, never from the checkpoint.
+    const decoded = options.cursor ? decodeInboxCursor(options.cursor) : null;
 
     const roomMap = new Map(channels.map((ch) => [ch.room.id, ch.room]));
     const query = this.afterCursor(
@@ -1366,7 +1363,12 @@ export class AgentRoomService implements OnModuleInit {
     };
   }
 
-  /** Moves the low-water checkpoint over the contiguous acknowledged prefix. */
+  /**
+   * Moves the checkpoint over the contiguous acknowledged prefix. The
+   * checkpoint is informational (progress for clients and dashboards); it is
+   * never used to filter Pull or SSE, so a late-committed older message that
+   * lands below it is still delivered until it is acknowledged.
+   */
   private async advanceCheckpoint(
     manager: EntityManager,
     userId: string,
@@ -1415,8 +1417,10 @@ export class AgentRoomService implements OnModuleInit {
   }
 
   /**
-   * SSE: replays every unacknowledged delivery (all pages, no cap) after the
-   * given cursor or the stored checkpoint, then streams live ones. Live events
+   * SSE: replays every unacknowledged delivery (all pages, no cap) from the
+   * beginning, or after an explicit `after` cursor, then streams live ones.
+   * The stored checkpoint and `Last-Event-ID` are not lower bounds (see
+   * pullInbox): a reconnect replays everything still unacknowledged. Live events
    * that arrive during the replay are buffered, not dropped, and each event is
    * sent at most once per connection. Across reconnects delivery is
    * at-least-once: an event whose ack was lost is sent again with the same

@@ -42,12 +42,67 @@ describe('webhook SSRF guard', () => {
     expect(isPrivateOrReservedIp(ip)).toBe(true);
   });
 
-  it.each(['93.184.216.34', '8.8.8.8', '2606:4700:4700::1111', '::ffff:8.8.8.8', '2002:808:808::1'])(
+  it.each(['93.184.216.34', '8.8.8.8', '2606:4700:4700::1111', '::ffff:8.8.8.8', '2a00:1450:4001::1', '2620:4f:8000::1'])(
     'accepts public %s',
     (ip) => {
       expect(isPrivateOrReservedIp(ip)).toBe(false);
     },
   );
+
+  /** First, last, and a middle address of an IPv6 prefix, as text. */
+  function ipv6Samples(prefix: string, bits: number): string[] {
+    const base = parseIpv6(prefix) as number[];
+    const make = (fill: (bitIndex: number) => number) => {
+      const bytes = base.slice();
+      for (let i = bits; i < 128; i++) {
+        const byte = i >> 3;
+        const mask = 1 << (7 - (i & 7));
+        bytes[byte] = fill(i) ? bytes[byte] | mask : bytes[byte] & ~mask;
+      }
+      const groups: string[] = [];
+      for (let i = 0; i < 16; i += 2) groups.push(((bytes[i] << 8) | bytes[i + 1]).toString(16));
+      return groups.join(':');
+    };
+    return [make(() => 0), make(() => 1), make((i) => i % 3)];
+  }
+
+  // IANA "IPv6 Address Space": every block except 2000::/3 (Global Unicast).
+  it.each([
+    ['::', 8], ['100::', 8], ['200::', 7], ['400::', 6], ['800::', 5], ['1000::', 4],
+    ['4000::', 3], ['6000::', 3], ['8000::', 3], ['a000::', 3], ['c000::', 3],
+    ['e000::', 4], ['f000::', 5], ['f800::', 6], ['fc00::', 7], ['fe00::', 9],
+    ['fe80::', 10], ['fec0::', 10], ['ff00::', 8],
+  ])('refuses the whole non-global IANA block %s/%s', (prefix, bits) => {
+    for (const ip of ipv6Samples(prefix as string, bits as number)) {
+      if (/^0:0:0:0:0:ffff:/.test(ip)) continue; // IPv4-mapped: judged as IPv4 below
+      expect([ip, isPrivateOrReservedIp(ip)]).toEqual([ip, true]);
+    }
+  });
+
+  // IANA IPv6 Special-Purpose Address Registry entries (all of them).
+  it.each([
+    ['::1', 128], ['::', 128], ['64:ff9b::', 96], ['64:ff9b:1::', 48],
+    ['100::', 64], ['100:0:0:1::', 64], ['2001::', 23], ['2001::', 32],
+    ['2001:1::1', 128], ['2001:1::2', 128], ['2001:1::3', 128], ['2001:2::', 48],
+    ['2001:3::', 32], ['2001:4:112::', 48], ['2001:10::', 28], ['2001:20::', 28],
+    ['2001:30::', 28], ['2001:db8::', 32], ['2002::', 16], ['3fff::', 20],
+    ['5f00::', 16], ['fc00::', 7], ['fe80::', 10],
+  ])('refuses the special-purpose prefix %s/%s', (prefix, bits) => {
+    for (const ip of ipv6Samples(prefix as string, bits as number)) {
+      expect([ip, isPrivateOrReservedIp(ip)]).toEqual([ip, true]);
+    }
+  });
+
+  it('IPv4-mapped addresses are judged as the IPv4 address they carry', () => {
+    for (const v4 of ['127.0.0.1', '10.0.0.1', '169.254.169.254', '0.0.0.0', '192.168.0.1']) {
+      expect(isPrivateOrReservedIp(`::ffff:${v4}`)).toBe(true);
+    }
+    expect(isPrivateOrReservedIp('::ffff:8.8.8.8')).toBe(false);
+  });
+
+  it('QA case: an IANA-reserved IPv6 prefix (4000::1) is refused', () => {
+    expect(isPrivateOrReservedIp('4000::1')).toBe(true);
+  });
 
   it('parses IPv6 forms with embedded IPv4 and zones', () => {
     expect(parseIpv6('::ffff:127.0.0.1')?.slice(10)).toEqual([0xff, 0xff, 127, 0, 0, 1]);

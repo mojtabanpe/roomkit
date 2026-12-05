@@ -14,9 +14,12 @@ import { isIP, LookupFunction, Socket } from 'node:net';
  *   connect is impossible.
  * - After connect, the socket's actual remote address is checked again.
  * - Redirects are never followed; a 3xx is a failed delivery.
- * - Private, loopback, link-local, CGNAT, multicast, reserved, documentation,
- *   cloud-metadata, and IPv6 forms that embed an IPv4 address (mapped,
- *   compatible, NAT64, 6to4, Teredo) are refused.
+ * - IPv4: private, loopback, link-local, CGNAT, multicast, reserved,
+ *   documentation, benchmarking, and cloud-metadata ranges are refused.
+ * - IPv6: only IANA Global Unicast (2000::/3) minus the special-purpose
+ *   prefixes inside it is allowed; ::ffff:a.b.c.d is judged as a.b.c.d. All
+ *   other IPv6 space (including NAT64, 6to4, Teredo, and IANA-reserved
+ *   prefixes such as 4000::/3) is refused.
  */
 
 export class WebhookBlockedError extends Error {
@@ -108,37 +111,40 @@ function bytesPrefixEqual(bytes: number[], prefix: number[], bits: number): bool
 }
 
 const V6 = (literal: string) => parseIpv6(literal) as number[];
-const IPV6_BLOCKED: Array<[number[], number]> = [
-  [V6('::'), 128], // unspecified
-  [V6('::1'), 128], // loopback
-  [V6('100::'), 64], // discard-only
-  [V6('2001:db8::'), 32], // documentation
-  [V6('2001:10::'), 28], // ORCHID
-  [V6('2001:20::'), 28], // ORCHIDv2
-  [V6('fc00::'), 7], // unique local (includes fd00:ec2::254 metadata)
-  [V6('fe80::'), 10], // link-local
-  [V6('fec0::'), 10], // deprecated site-local
-  [V6('ff00::'), 8], // multicast
-  [V6('3fff::'), 20], // documentation (RFC 9637)
-  [V6('5f00::'), 16], // SRv6 SIDs
-];
 
-/** IPv4 addresses carried inside an IPv6 address, which may be routed to. */
-function embeddedIpv4(bytes: number[]): string[] {
-  const v4 = (b: number[]) => b.join('.');
-  const out: string[] = [];
-  const zero80 = bytes.slice(0, 10).every((b) => b === 0);
-  if (zero80 && bytes[10] === 0xff && bytes[11] === 0xff) out.push(v4(bytes.slice(12))); // ::ffff:a.b.c.d
-  if (bytes.slice(0, 12).every((b) => b === 0)) out.push(v4(bytes.slice(12))); // ::a.b.c.d
-  if (bytesPrefixEqual(bytes, V6('::ffff:0:0:0'), 96)) out.push(v4(bytes.slice(12))); // SIIT
-  if (bytesPrefixEqual(bytes, V6('64:ff9b::'), 96)) out.push(v4(bytes.slice(12))); // NAT64
-  if (bytesPrefixEqual(bytes, V6('64:ff9b:1::'), 48)) out.push(v4(bytes.slice(12))); // local NAT64
-  if (bytesPrefixEqual(bytes, V6('2002::'), 16)) out.push(v4(bytes.slice(2, 6))); // 6to4
-  if (bytesPrefixEqual(bytes, V6('2001::'), 32)) {
-    out.push(v4(bytes.slice(12).map((b) => b ^ 0xff))); // Teredo client
-    out.push(v4(bytes.slice(4, 8))); // Teredo server
+/**
+ * IPv6 is an allowlist, not a blocklist: only the IANA Global Unicast block
+ * 2000::/3 (IANA "IPv6 Address Space" registry) may be a webhook target.
+ * Everything else (unspecified, loopback, IPv4-mapped/compatible, NAT64,
+ * discard, unique-local, link-local, site-local, multicast, SRv6 SIDs, and
+ * every prefix that IANA marks "Reserved by IETF") is refused.
+ */
+const IPV6_GLOBAL_UNICAST: [number[], number] = [V6('2000::'), 3];
+
+/**
+ * Prefixes inside 2000::/3 from the IANA IPv6 Special-Purpose Address
+ * Registry that must not be reached. The whole IETF protocol assignment block
+ * 2001::/23 is refused (Teredo, benchmarking, ORCHID, AMT, anycast service
+ * addresses): none of it is a legitimate webhook host.
+ */
+export const IPV6_SPECIAL_IN_GLOBAL: Array<[string, number, string]> = [
+  ['2001::', 23, 'IETF protocol assignments (incl. Teredo 2001::/32, benchmarking 2001:2::/48, ORCHIDv2 2001:20::/28)'],
+  ['2001:db8::', 32, 'documentation'],
+  ['2002::', 16, '6to4'],
+  ['3fff::', 20, 'documentation (RFC 9637)'],
+];
+const IPV6_SPECIAL: Array<[number[], number]> = IPV6_SPECIAL_IN_GLOBAL.map(
+  ([prefix, bits]) => [V6(prefix), bits],
+);
+
+function isPublicIpv6(bytes: number[]): boolean {
+  // ::ffff:a.b.c.d is the same host as a.b.c.d (dual-stack sockets report
+  // IPv4 peers this way); judge it as that IPv4 address.
+  if (bytes.slice(0, 10).every((b) => b === 0) && bytes[10] === 0xff && bytes[11] === 0xff) {
+    return !isBlockedIpv4(bytes.slice(12).join('.'));
   }
-  return out;
+  if (!bytesPrefixEqual(bytes, IPV6_GLOBAL_UNICAST[0], IPV6_GLOBAL_UNICAST[1])) return false;
+  return !IPV6_SPECIAL.some(([prefix, bits]) => bytesPrefixEqual(bytes, prefix, bits));
 }
 
 export function isPrivateOrReservedIp(raw: string): boolean {
@@ -146,12 +152,11 @@ export function isPrivateOrReservedIp(raw: string): boolean {
   const family = isIP(ip.split('%')[0]);
   if (family === 4) return isBlockedIpv4(ip);
   if (family !== 6) return true;
+  // A zone index only exists for link-local and similar scoped addresses.
+  if (ip.includes('%')) return true;
   const bytes = parseIpv6(ip);
   if (!bytes) return true;
-  if (IPV6_BLOCKED.some(([prefix, bits]) => bytesPrefixEqual(bytes, prefix, bits))) {
-    return true;
-  }
-  return embeddedIpv4(bytes).some((v4) => isBlockedIpv4(v4));
+  return !isPublicIpv6(bytes);
 }
 
 function hostnameOf(url: URL): string {
