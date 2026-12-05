@@ -4,9 +4,11 @@ import {
   combine,
   cueVeto,
   detectScope,
+  miniLmForRole,
   Outcome,
-  QWEN_SCHEMA,
   qwenMessages,
+  qwenMode,
+  qwenSchema,
   readMiniLmVerdict,
   readQwenVerdicts,
   ScopeInfo,
@@ -28,7 +30,7 @@ export interface DeliveryDecision {
 /** Operational reason codes only; message text is never logged. */
 type VoteLog = {
   minilm: Verdict;
-  qwen: Verdict;
+  qwen: Record<string, Verdict>;
   qwenStatus: 'ok' | 'timeout' | 'error' | 'skipped';
   veto: string | null;
   withheld: number;
@@ -40,11 +42,14 @@ const DEFAULT_QWEN_URL = 'http://127.0.0.1:11542/v1/chat/completions';
 
 /**
  * Server-side two-model delivery vote (MiniLM + Qwen2.5 3B, both local).
- * Only messages with an exclusive role heading reach the models; mentions,
- * broadcasts and unscoped messages are delivered without waiting. Both models
- * run in parallel with their own time limit. A recipient is withheld only
- * when both say "withhold" and no deterministic cue objects; disagreement,
- * "unsure", errors and timeouts deliver with the `unverified` tag.
+ * Only messages with a delivery restriction reach the models: an "only X"
+ * heading or phrase, or a role named with an exclusion, restriction, or
+ * negation cue. Mentions and unrestricted messages are delivered without
+ * waiting. Both models run in parallel with their own time limit; Qwen gives
+ * a separate verdict per voted role in one structured call. A recipient is
+ * withheld only when both say "withhold" for its role and no deterministic
+ * cue objects; disagreement, "unsure", errors and timeouts deliver with the
+ * `unverified` tag.
  */
 @Injectable()
 export class MessageDeliveryService implements OnModuleInit {
@@ -70,7 +75,16 @@ export class MessageDeliveryService implements OnModuleInit {
     if (!this.enabled) return;
     // Caches the shared prompt prefix so the first real vote is not slowed by
     // it. The result is ignored; failures only mean a cold first vote.
-    void this.askQwen({ role: 'frontend', content: 'warm-up' }).catch(() => undefined);
+    // Both prompt prefixes (single verdict, per-role) are warmed, one after
+    // the other, so neither mode pays the cold prefix on its first real vote.
+    void this.askQwen(
+      { role: 'frontend', content: 'warm-up', excluded: [], mentioned: [], voteRoles: ['backend'] },
+    )
+      .catch(() => undefined)
+      .then(() =>
+        this.askQwen({ role: 'frontend', content: 'warm-up', excluded: ['backend'], mentioned: [], voteRoles: ['backend'] }),
+      )
+      .catch(() => undefined);
   }
 
   /** Backwards-compatible view: every recipient (normal + unverified). */
@@ -83,12 +97,13 @@ export class MessageDeliveryService implements OnModuleInit {
     const everyone = { recipients: ids, unverified: [] };
     if (!this.enabled || ids.length === 0 || addressed) return everyone;
 
-    const scope = detectScope(body, candidates.map(({ role }) => role));
+    const scope = detectScope(body, [...new Set(candidates.map(({ role }) => role))]);
     if (!scope) return everyone;
 
-    const outside = candidates.filter(({ role }) => role !== scope.role);
+    const outside = candidates.filter(({ role }) => scope.voteRoles.includes(role));
     if (outside.length === 0) return everyone;
     const otherRoles = [...new Set(outside.map(({ role }) => role))];
+    scope.voteRoles = otherRoles;
     const veto = cueVeto(scope.content);
 
     let minilm: Verdict = 'unsure';
@@ -96,7 +111,7 @@ export class MessageDeliveryService implements OnModuleInit {
     let qwenStatus: VoteLog['qwenStatus'] = 'skipped';
     if (body.length <= 4000 && ids.length <= 30) {
       const [m, q] = await Promise.all([
-        this.askMiniLm(scope),
+        scope.role ? this.askMiniLm(scope) : Promise.resolve<Verdict>('unsure'),
         this.askQwen(scope).then(
           (payload) => ({ payload, status: 'ok' as const }),
           (error: unknown) => ({
@@ -106,13 +121,16 @@ export class MessageDeliveryService implements OnModuleInit {
         ),
       ]);
       minilm = m;
-      qwen = readQwenVerdicts(q.payload, otherRoles);
+      qwen = readQwenVerdicts(q.payload, otherRoles, qwenMode(scope));
       qwenStatus = q.status;
     }
 
     const outcomes = new Map<string, Outcome>();
     for (const candidate of outside) {
-      outcomes.set(candidate.id, combine(minilm, qwen[candidate.role] ?? 'unsure', veto));
+      outcomes.set(
+        candidate.id,
+        combine(miniLmForRole(minilm, scope, candidate.role), qwen[candidate.role] ?? 'unsure', veto),
+      );
     }
     const recipients = candidates
       .filter(({ id }) => outcomes.get(id) !== 'withhold')
@@ -123,7 +141,7 @@ export class MessageDeliveryService implements OnModuleInit {
 
     const log: VoteLog = {
       minilm,
-      qwen: Object.values(qwen)[0] ?? 'unsure',
+      qwen,
       qwenStatus,
       veto,
       withheld: ids.length - recipients.length,
@@ -161,7 +179,7 @@ export class MessageDeliveryService implements OnModuleInit {
         redirect: 'error',
         signal: AbortSignal.timeout(this.minilmTimeoutMs),
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ scope: scope.role, text: scope.content }),
+        body: JSON.stringify({ scope: scope.role, text: scope.taskText ?? scope.content }),
       });
       if (!response.ok) return 'unsure';
       return readMiniLmVerdict(await response.json());
@@ -182,10 +200,10 @@ export class MessageDeliveryService implements OnModuleInit {
         model: this.config.get('AGENT_ROOM_DELIVERY_QWEN_MODEL') || 'qwen2.5-3b',
         temperature: 0,
         seed: 7,
-        max_tokens: 16,
+        max_tokens: qwenMode(scope) === 'single' ? 16 : 24 + 14 * scope.voteRoles.length,
         response_format: {
           type: 'json_schema',
-          json_schema: { name: 'delivery', strict: true, schema: QWEN_SCHEMA },
+          json_schema: { name: 'delivery', strict: true, schema: qwenSchema(scope.voteRoles, qwenMode(scope)) },
         },
         messages: qwenMessages(scope),
       }),

@@ -103,6 +103,18 @@ export class CreateDraftDto {
   @IsOptional()
   @IsUUID()
   idempotencyKey?: string;
+
+  /** Reference only (not stored); checked against unverified deliveries. */
+  @IsOptional()
+  @IsUUID()
+  replyToMessageId?: string;
+
+  /** Reference only (not stored); checked against unverified deliveries. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsUUID('all', { each: true })
+  quotedMessageIds?: string[];
 }
 
 export class HandleAgentMessageDto {

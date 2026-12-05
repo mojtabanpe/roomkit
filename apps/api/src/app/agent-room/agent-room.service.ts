@@ -32,6 +32,7 @@ import {
   isUnverifiedFor,
   parseDeliveryEventId,
 } from './agent-delivery-event';
+import { referencesMessage, repeatsText } from './unverified-echo';
 import { AgentConnection } from '../database/entities/agent-connection.entity';
 import {
   AgentMember,
@@ -86,6 +87,9 @@ export interface CreateDraftInput {
   sections?: AgentMessageSection[];
   correctsMessageId?: string;
   idempotencyKey?: string;
+  /** References checked against unverified deliveries; not stored. */
+  replyToMessageId?: string;
+  quotedMessageIds?: string[];
 }
 
 /** One channel as seen by one person's combined agent. */
@@ -826,6 +830,7 @@ export class AgentRoomService implements OnModuleInit {
       if (existing) return this.replayedSend(existing, input);
     }
     const members = await this.members.find({ where: { roomId: room.id } });
+    await this.refuseUnverifiedEcho(room, author, members, input);
     const mentionIds = this.resolveMentions(input.body, members, author);
     // An explicit mention that resolves to nobody (for example a self-mention)
     // must not silently become a broadcast to the whole room.
@@ -900,6 +905,62 @@ export class AgentRoomService implements OnModuleInit {
     this.emitUserDeliveries(room, message, members, author.personUserId, author.teamRole);
     await this.notifyPublished(room, message);
     return { message, coordinator };
+  }
+
+  /**
+   * Server-side guard against passing on an `unverified` delivery with a new
+   * send_message instead of the refused reply_to_message. In the same channel,
+   * while a message is escalated to this person's owner as unverified, a new
+   * message from this person is refused when it references that message
+   * (replyToMessageId, quotedMessageIds, correctsMessageId, or its id in the
+   * text) or repeats a substantial part of its text. A free rewording that
+   * shares no wording is not detected (documented limit).
+   */
+  private async refuseUnverifiedEcho(
+    room: AgentRoom,
+    author: AgentMember,
+    members: AgentMember[],
+    input: CreateDraftInput,
+  ): Promise<void> {
+    const own = author.personUserId
+      ? members.filter((m) => m.personUserId === author.personUserId).map(({ id }) => id)
+      : [author.id];
+    if (!own.includes(author.id)) own.push(author.id);
+    const tagged = await this.messages
+      .createQueryBuilder('message')
+      .select(['message.id', 'message.body', 'message.summary'])
+      .where('message."roomId" = :roomId', { roomId: room.id })
+      .andWhere('message.status = :status', { status: 'approved' })
+      .andWhere('message."unverifiedRecipients" ?| ARRAY[:...own]::text[]', { own })
+      .orderBy('message.createdAt', 'DESC')
+      .take(200)
+      .getMany();
+    if (tagged.length === 0) return;
+
+    const texts = [
+      input.body,
+      input.summary,
+      ...(input.sections ?? []).map(({ text }) => text),
+    ];
+    const references = new Set(
+      [input.replyToMessageId, input.correctsMessageId, ...(input.quotedMessageIds ?? [])]
+        .filter((id): id is string => Boolean(id))
+        .map((id) => id.toLowerCase()),
+    );
+    for (const message of tagged) {
+      const referenced =
+        references.has(message.id.toLowerCase()) || referencesMessage(message.id, texts);
+      const repeated = texts.some(
+        (text) =>
+          typeof text === 'string' &&
+          (repeatsText(message.body, text) || (message.summary ? repeatsText(message.summary, text) : false)),
+      );
+      if (referenced || repeated) {
+        throw new ForbiddenException(
+          'این پیام به یک تحویل تأییدنشده ارجاع می‌دهد یا متن آن را تکرار می‌کند؛ ارسال آن مجاز نیست. آن پیام را فقط با escalate_to_owner به مالک بسپار.',
+        );
+      }
+    }
   }
 
   private emitUserDeliveries(
@@ -1945,6 +2006,13 @@ export class AgentRoomService implements OnModuleInit {
       .catch(() => undefined);
   }
 
+  /**
+   * The Teams card is one shared notice for the whole channel, so it may only
+   * carry text that is verified for everyone who sees it:
+   * - withheld from someone (deliveryRestricted): no card at all;
+   * - unverified for someone: a card with the tag and no message text;
+   * - verified for every recipient: the normal card.
+   */
   private async notifyPublished(
     room: AgentRoom,
     message: AgentMessage,
@@ -1954,6 +2022,36 @@ export class AgentRoomService implements OnModuleInit {
       room.teamsWebhookUrl ??
       this.config.get<string>('AGENT_ROOM_TEAMS_WEBHOOK');
     if (!webhook) return;
+
+    if ((message.unverifiedRecipients ?? []).length > 0) {
+      await this.postTeams(webhook, {
+        type: 'message',
+        attachments: [
+          {
+            contentType: 'application/vnd.microsoft.card.adaptive',
+            content: {
+              $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
+              type: 'AdaptiveCard',
+              version: '1.4',
+              body: [
+                {
+                  type: 'TextBlock',
+                  text: `پیام تازه از ${message.authorName} (تحویل تأییدنشده)`,
+                  weight: 'Bolder',
+                  size: 'Medium',
+                },
+                {
+                  type: 'TextBlock',
+                  text: 'متن این پیام فقط در روم‌کیت و برای گیرندگانش نمایش داده می‌شود.',
+                  wrap: true,
+                },
+              ],
+            },
+          },
+        ],
+      });
+      return;
+    }
 
     await this.postTeams(webhook, {
       type: 'message',

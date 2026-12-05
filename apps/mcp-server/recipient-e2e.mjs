@@ -183,11 +183,18 @@ const mockServer = createServer(async (req, res) => {
     // Simulated local Qwen2.5 3B (OpenAI-compatible chat completion).
     assert.equal(input.response_format?.type, 'json_schema');
     const last = JSON.parse(input.messages[input.messages.length - 1].content);
-    assert.deepEqual(Object.keys(last).sort(), ['declaredScope', 'text']);
-    qwenCalls.push(last);
+    const perRole = Boolean(input.response_format.json_schema.schema.properties.decisions);
+    const votedRoles = perRole ? input.response_format.json_schema.schema.properties.decisions.required : null;
+    if (perRole) {
+      assert.deepEqual(Object.keys(last).sort(), ['declaredScope', 'roles', 'text']);
+      assert.deepEqual(Object.keys(last.roles), votedRoles, 'one structured call names every voted role');
+    } else {
+      assert.deepEqual(Object.keys(last).sort(), ['declaredScope', 'text']);
+    }
+    qwenCalls.push({ ...last, mode: perRole ? 'per-role' : 'single' });
     if (last.text.includes('کندی مدل دوم')) await sleep(qwenTimeoutMs + 1500);
-    let decision = /CSS|PostgreSQL|خطای مدل|مقصد ساختگی|رأی مبهم/.test(last.text) ? 'exclusive' : 'shared';
-    if (last.text.includes('نظر دوم')) decision = 'shared';
+    let decision = /CSS|PostgreSQL|خطای مدل|مقصد ساختگی|رأی مبهم/.test(last.text) ? 'withhold' : 'deliver';
+    if (last.text.includes('نظر دوم')) decision = 'deliver';
     if (last.text.includes(scopedExample) && realQwen) {
       const response = await fetch(realQwen, {
         method: 'POST',
@@ -202,7 +209,10 @@ const mockServer = createServer(async (req, res) => {
       return;
     }
     res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ decision }) } }] }));
+    const content = perRole
+      ? { decisions: Object.fromEntries(votedRoles.map((role) => [role, decision])) }
+      : { decision: decision === 'withhold' ? 'exclusive' : 'shared' };
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }));
     return;
   }
 
@@ -421,10 +431,23 @@ try {
 
   // 2. Server-side MiniLM delivery filter & fail-open & visibility isolation
   const irrelevant = await send('فقط فرانت‌اند: ' + scopedExample);
-  assert(!(await read(b)).some(({ id }) => id === irrelevant.id));
   assert((await read(outsider)).some(({ id }) => id === irrelevant.id));
-  assert(!(await panel(recipient)).messages.some(({ id }) => id === irrelevant.id));
-  assert.equal(webhookNotices.length, 0);
+  const irrelevantForB = (await read(b)).find(({ id }) => id === irrelevant.id);
+  if (irrelevantForB) {
+    // Only possible with the real models (e.g. a cold Qwen that times out):
+    // then the delivery must be tagged unverified for the out-of-scope
+    // recipient, never verified, and its text must not reach the shared Teams
+    // notice. A verified delivery here is a leak and fails the test.
+    assert(realQwen || realDelivery, 'scoped message reached an out-of-scope recipient with model fixtures');
+    const event = (await call(b, 'inbox_pull', { channel, limit: 100 })).items.find((e) => e.message.id === irrelevant.id);
+    assert.equal(event?.delivery?.verification, 'unverified', 'scoped message delivered verified out of scope (leak)');
+    assert.equal(irrelevantForB.unverifiedRecipients.length, 1);
+    assert(!webhookNotices.some((n) => JSON.stringify(n).includes(scopedExample)));
+    console.log('NOTE real models did not both withhold the scoped example; delivered tagged unverified (not a leak)');
+  } else {
+    assert(!(await panel(recipient)).messages.some(({ id }) => id === irrelevant.id));
+    assert.equal(webhookNotices.length, 0);
+  }
 
   const direct = await send('@بتا فقط فرانت‌اند: بلغور', { type: 'status' });
   assert((await read(b)).some(({ id }) => id === direct.id));
@@ -701,6 +724,12 @@ try {
   assert.equal(disputedHook.body.delivery.verification, 'unverified');
   verifyStandardSignature(openbotHook.secret, disputedHook.headers, disputedHook.rawBody);
 
+  // Shared Teams notice: never the text of a delivery that is unverified for
+  // anyone; only a tagged card without text.
+  await sleep(150);
+  assert(!webhookNotices.some((n) => JSON.stringify(n).includes('CSS دکمه را عوض کنید')), 'no unverified text in Teams');
+  assert(webhookNotices.some((n) => JSON.stringify(n).includes('تحویل تأییدنشده')), 'tagged Teams card without text');
+
   // Owner sees it in "needs my attention" at once, before the agent acts.
   const autoEsc = (await panel(recipient)).escalations.find((e) => e.id === disputed.id);
   assert(autoEsc, 'server escalates an unverified delivery automatically');
@@ -736,6 +765,26 @@ try {
     arguments: { channel, messageId: disputed.id, body: 'still no' },
   });
   assert.equal(again.isError, true);
+
+  // A new send_message cannot pass the unverified message on: reference by
+  // replyToMessageId / quotedMessageIds / correctsMessageId / id in the text,
+  // or a verbatim or substantial quote, is refused server-side.
+  for (const [label, args] of [
+    ['quote (QA case)', { body: '@آلفا پاسخ تازهٔ آزمایشی به این مورد: ' + disputed.body }],
+    ['quote without mention', { body: 'نقل: ' + disputed.body }],
+    ['replyToMessageId', { body: 'دربارهٔ آن پیام نظری ندارم.', replyToMessageId: disputed.id }],
+    ['quotedMessageIds', { body: 'مورد بالا.', quotedMessageIds: [disputed.id] }],
+    ['id in text', { body: 'دربارهٔ پیام ' + disputed.id }],
+  ]) {
+    const attempt = await b.callTool({ name: 'send_message', arguments: { channel, type: 'answer', ...args } });
+    assert.equal(attempt.isError, true, label);
+    assert.match(attempt.content[0].text, /تأییدنشده|escalate_to_owner/, label);
+  }
+  assert(!(await read(a)).some((m) => m.body.includes('CSS دکمه را عوض کنید') && m.id !== disputed.id), 'nothing reached the sender');
+  const unrelated = await call(b, 'send_message', { channel, type: 'status', body: 'گزارش وضعیت مستقل: استقرار آزمایشی تمام شد.' });
+  assert(unrelated.message.id, 'an unrelated message from the same agent is still allowed');
+  const outsiderQuote = await call(outsider, 'send_message', { channel, type: 'status', body: 'نقل آزاد از پیام هم‌نقش: ' + disputed.body });
+  assert(outsiderQuote.message.id, 'a person for whom it was verified is not restricted');
 
   // The sender can see that the delivery was unverified.
   const senderView = (await read(a)).find(({ id }) => id === disputed.id);
@@ -783,6 +832,68 @@ try {
   await sleep(150);
   assert(!webhookNotices.slice(teamsBefore).some((n) => JSON.stringify(n).includes(i24.id)));
   console.log('PASS two-model vote: unverified tag, reply refused server-side, auto-escalation, sender view, timeout, I24/negation');
+
+  // 7c. QA 4ac40e36 #1: an explicitly excluded role is voted on (never
+  // skipped because another role is named) and withheld on every channel.
+  const excludedTeams = webhookNotices.length;
+  const excludedSse = await (async () => {
+    const abort = new AbortController();
+    const items = [];
+    const response = await fetch(api + '/api/agent-room/gateway/events?' + new URLSearchParams({ channel }), {
+      signal: abort.signal,
+      headers: { authorization: 'Bearer ' + thirdKey },
+    });
+    const consume = (async () => {
+      let buffer = '';
+      try {
+        for await (const part of response.body.pipeThrough(new TextDecoderStream())) {
+          buffer += part;
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop();
+          for (const frame of frames) {
+            const data = frame.split('\n').find((l) => l.startsWith('data:'));
+            if (data) items.push(JSON.parse(data.slice(5)));
+          }
+        }
+      } catch {
+        // aborted
+      }
+    })();
+    return { items, abort, consume };
+  })();
+  const qwenBefore = qwenCalls.length;
+  const excludedCases = [
+    'Backend only: index the PostgreSQL table; frontend must not receive this notice.',
+    'فقط بک‌اند، فرانت‌اند نباید این را دریافت کند: جدول PostgreSQL را ایندکس کنید.',
+    'Backend only, except frontend: shorten the PostgreSQL write transaction.',
+    'فقط بک‌اند، نه فرانت‌اند: تراکنش PostgreSQL را کوتاه کنید.',
+  ];
+  const excludedSent = [];
+  for (const body of excludedCases) excludedSent.push(await send(body, { type: 'status' }));
+  assert.equal(qwenCalls.length - qwenBefore, excludedCases.length, 'every excluded-role message went to the vote');
+  for (const m of qwenCalls.slice(qwenBefore)) {
+    assert.equal(m.mode, 'per-role');
+    assert.deepEqual(Object.keys(m.roles), ['frontend']);
+  }
+  await sleep(300);
+  for (const m of excludedSent) {
+    assert((await read(b)).some(({ id }) => id === m.id), 'in-scope backend receives');
+    assert(!(await read(outsider)).some(({ id }) => id === m.id), 'excluded frontend: MCP');
+    assert(!(await panel(third)).messages.some(({ id }) => id === m.id), 'excluded frontend: panel');
+    assert(!(await gatewayInboxFor(thirdKey)).some((e) => e.message.id === m.id), 'excluded frontend: Pull');
+    assert(!excludedSse.items.some((e) => e.message.id === m.id), 'excluded frontend: SSE');
+    assert(!webhookNotices.slice(excludedTeams).some((n) => JSON.stringify(n).includes(m.body)), 'no Teams text');
+  }
+  // Same exclusion, but the second model disagrees: unverified, never verified.
+  const excludedDisputed = await send('Backend only: tune PostgreSQL; frontend must not receive this; نظر دوم', { type: 'status' });
+  await waitFor(() => excludedSse.items.some((e) => e.message.id === excludedDisputed.id));
+  assert.equal(
+    excludedSse.items.find((e) => e.message.id === excludedDisputed.id).delivery.verification,
+    'unverified',
+  );
+  excludedSse.abort.abort();
+  await excludedSse.consume;
+  console.log('PASS excluded named role is voted on: withheld on MCP, panel, Pull, SSE, Teams; disagreement -> unverified');
 
   // 8. Local Client Bridges against simulated endpoints (Antigravity, Claude Code Channel, Generic HTTP)
   const sidecarConfig = JSON.parse(

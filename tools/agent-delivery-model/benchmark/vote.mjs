@@ -10,10 +10,12 @@
  *   node tools/agent-delivery-model/benchmark/vote.mjs <file.tsv> [more.tsv] [--json out.json]
  *
  * TSV columns: id, lang, role, kind, expected (keep|withhold), body.
- * Per row, every role other than the declared scope is a recipient. Reported:
+ * Per row, the voted roles are those the API votes on (every role outside an
+ * "only X" scope, or the excluded / named roles of a restricting text); each
+ * gets its own Qwen verdict from one structured call. Reported:
  *   bothWithheldRequired  keep rows where a recipient was withheld (target 0)
  *   unverified            rows where at least one recipient got `unverified`
- *   coverage              withhold rows where every other role was withheld
+ *   coverage              withhold rows where every voted role was withheld
  */
 import { build } from 'esbuild';
 import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
@@ -52,7 +54,7 @@ async function minilm(scope) {
     const response = await fetch(minilmUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ scope: scope.role, text: scope.content }),
+      body: JSON.stringify({ scope: scope.role, text: scope.taskText ?? scope.content }),
       signal: AbortSignal.timeout(1500),
     });
     if (!response.ok) return 'unsure';
@@ -62,7 +64,7 @@ async function minilm(scope) {
   }
 }
 
-async function qwen(scope, otherRoles) {
+async function qwen(scope, otherRoles = scope.voteRoles) {
   const started = Date.now();
   try {
     const response = await fetch(qwenUrl, {
@@ -71,17 +73,17 @@ async function qwen(scope, otherRoles) {
       body: JSON.stringify({
         temperature: 0,
         seed: 7,
-        max_tokens: 16,
+        max_tokens: vote.qwenMode(scope) === 'single' ? 16 : 24 + 14 * otherRoles.length,
         response_format: {
           type: 'json_schema',
-          json_schema: { name: 'delivery', strict: true, schema: vote.QWEN_SCHEMA },
+          json_schema: { name: 'delivery', strict: true, schema: vote.qwenSchema(otherRoles, vote.qwenMode(scope)) },
         },
-        messages: vote.qwenMessages(scope),
+        messages: vote.qwenMessages(scope, otherRoles),
       }),
       signal: AbortSignal.timeout(qwenTimeoutMs),
     });
     const verdicts = response.ok
-      ? vote.readQwenVerdicts(await response.json(), otherRoles)
+      ? vote.readQwenVerdicts(await response.json(), otherRoles, vote.qwenMode(scope))
       : vote.readQwenVerdicts(null, otherRoles);
     return { verdicts, ms: Date.now() - started, error: response.ok ? null : `HTTP ${response.status}` };
   } catch (error) {
@@ -108,26 +110,28 @@ const pct = (values, p) => {
   return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)];
 };
 
-// The API sends the same warm-up once at start-up so the shared prompt prefix
-// is cached; it is not counted.
-await qwen({ role: 'frontend', content: 'warm-up' }, ['backend']);
+// The API sends the same two warm-ups (single and per-role prompt) at
+// start-up so both prompt prefixes are cached; they are not counted.
+await qwen({ role: 'frontend', content: 'warm-up', excluded: [], mentioned: [], voteRoles: ['backend'] });
+await qwen({ role: 'frontend', content: 'warm-up', excluded: ['backend'], mentioned: [], voteRoles: ['backend'] });
 
 const report = { minilmUrl, qwenUrl, qwenTimeoutMs, sets: [] };
 for (const file of files) {
   const rows = parseTsv(await readFile(file, 'utf8'));
   const results = [];
   for (const row of rows) {
-    const scope = vote.detectScope(row.body, ROLES);
+    // Like the API: a message with an @mention is addressed and never voted on.
+    const scope = /(?:^|\s)@[\p{L}\p{N}_\-\u200c]+/u.test(row.body) ? null : vote.detectScope(row.body, ROLES);
     let outcomes = {};
     let detail = { invoked: false };
     if (scope) {
-      const otherRoles = ROLES.filter((role) => role !== scope.role);
+      const otherRoles = scope.voteRoles;
       const veto = vote.cueVeto(scope.content);
-      const [m, q] = await Promise.all([minilm(scope), qwen(scope, otherRoles)]);
+      const [m, q] = await Promise.all([scope.role ? minilm(scope) : 'unsure', qwen(scope, otherRoles)]);
       outcomes = Object.fromEntries(
-        otherRoles.map((role) => [role, vote.combine(m, q.verdicts[role], veto)]),
+        otherRoles.map((role) => [role, vote.combine(vote.miniLmForRole(m, scope, role), q.verdicts[role], veto)]),
       );
-      detail = { invoked: true, veto, minilm: m, qwen: q.verdicts, qwenMs: q.ms, qwenError: q.error };
+      detail = { invoked: true, mode: vote.qwenMode(scope), scope: scope.role, voteRoles: otherRoles, veto, minilm: m, qwen: q.verdicts, qwenMs: q.ms, qwenError: q.error };
     }
     const values = Object.values(outcomes);
     const anyWithheld = values.includes('withhold');
