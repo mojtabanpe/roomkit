@@ -4,10 +4,23 @@
  *
  * - Runs zero local ML/LLM models.
  * - Injects zero instructions or prompts into delivered payloads.
- * - Recovers offline messages via Pull Inbox + server checkpoint, then streams
- *   live events over authenticated SSE with automatic reconnect and dedup.
- * - Acknowledges the checkpoint only after the downstream sink confirms receipt.
+ * - Recovers every unacknowledged delivery (Pull Inbox, all pages), then
+ *   streams live events over authenticated SSE with reconnect and dedup.
+ * - Acknowledges a delivery ONLY after the downstream agent confirmed it:
+ *   either `onEvent` resolved (synchronous delivery, e.g. an HTTP 2xx), or,
+ *   when `onEvent` returns `{ deferAck: true }`, after `confirm(eventId)`.
+ *   If delivery throws, nothing is acknowledged and the event stays in the
+ *   RoomKit inbox; it is retried on the next reconnect.
+ * - Each ack names exactly one event (eventId); it never acknowledges an
+ *   earlier event that was not delivered.
+ * - Delivery is at-least-once. If an ack is lost (crash, network), RoomKit
+ *   sends the event again with the same `eventId`; the bridge skips events it
+ *   already delivered (in memory, and across restarts with `stateFile`) and
+ *   re-sends the ack instead of delivering twice.
  */
+import { readFileSync } from 'node:fs';
+import { rename, writeFile } from 'node:fs/promises';
+import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 function normalizeBase(url) {
@@ -20,17 +33,20 @@ function authHeader(token) {
   return /^bearer\s+/i.test(clean) ? clean : `Bearer ${clean}`;
 }
 
+const MAX_REMEMBERED = 5000;
+
 /**
  * Creates a reusable SSE + Pull Inbox bridge instance.
  *
  * @param {object} options
- * @param {string} options.apiUrl - RoomKit API base URL (e.g. https://roomkit.ir or http://127.0.0.1:5400)
+ * @param {string} options.apiUrl - RoomKit API base URL
  * @param {string} options.token - Personal agent connection token (`ark_...`)
  * @param {string} [options.channel] - Optional channel ID or name filter
- * @param {boolean} [options.unhandledOnly=true] - Pull only unhandled messages on inbox drain
+ * @param {boolean} [options.unhandledOnly=true] - Skip messages already replied to / escalated
+ * @param {string} [options.stateFile] - Optional JSON file remembering delivered eventIds across restarts
  * @param {number} [options.reconnectBaseMs=1000]
  * @param {number} [options.reconnectMaxMs=15000]
- * @param {(event: object) => Promise<void> | void} options.onEvent - Downstream raw event handler
+ * @param {(event: object) => Promise<void | { deferAck: true }>} options.onEvent
  * @param {(error: Error) => void} [options.onError]
  */
 export function createRoomkitBridge(options) {
@@ -42,6 +58,7 @@ export function createRoomkitBridge(options) {
   const reconnectMaxMs = options.reconnectMaxMs ?? 15_000;
   const onEvent = options.onEvent;
   const onError = options.onError ?? (() => {});
+  const stateFile = options.stateFile || null;
 
   if (typeof onEvent !== 'function') {
     throw new Error('onEvent callback is required.');
@@ -49,19 +66,50 @@ export function createRoomkitBridge(options) {
 
   let stopped = false;
   let controller = null;
-  let lastCursor = options.cursor || null;
-  const seen = new Set();
+  /** eventIds handed to the agent; value: whether the server ack succeeded. */
+  const delivered = new Map();
+  /** eventIds delivered with deferred ack, waiting for confirm(). */
+  const pending = new Set();
 
-  function rememberSeen(eventId) {
-    seen.add(eventId);
-    if (seen.size > 2000) {
-      const oldest = seen.values().next().value;
-      if (oldest) seen.delete(oldest);
+  if (stateFile) {
+    try {
+      const saved = JSON.parse(readFileSync(stateFile, 'utf8'));
+      for (const id of saved.delivered ?? []) delivered.set(String(id), false);
+      for (const id of saved.pending ?? []) pending.add(String(id));
+    } catch {
+      // No state yet.
     }
   }
 
-  async function ack(cursor) {
-    if (!cursor) return;
+  let persistChain = Promise.resolve();
+  function persist() {
+    if (!stateFile) return Promise.resolve();
+    const snapshot = JSON.stringify({
+      delivered: [...delivered.keys()].slice(-MAX_REMEMBERED),
+      pending: [...pending],
+    });
+    persistChain = persistChain
+      .then(async () => {
+        const tmp = `${stateFile}.tmp`;
+        await writeFile(tmp, snapshot, { mode: 0o600 });
+        await rename(tmp, stateFile);
+      })
+      .catch((error) => onError(error));
+    return persistChain;
+  }
+
+  function remember(eventId, acked) {
+    delivered.delete(eventId);
+    delivered.set(eventId, acked);
+    while (delivered.size > MAX_REMEMBERED) {
+      const oldest = delivered.keys().next().value;
+      if (oldest === undefined) break;
+      delivered.delete(oldest);
+    }
+  }
+
+  async function ackEvents(eventIds) {
+    if (eventIds.length === 0) return null;
     const response = await fetch(`${base}/api/agent-room/gateway/inbox/ack`, {
       method: 'POST',
       headers: {
@@ -69,35 +117,62 @@ export function createRoomkitBridge(options) {
         'content-type': 'application/json',
         accept: 'application/json',
       },
-      body: JSON.stringify({ cursor, ...(channel ? { channel } : {}) }),
+      body: JSON.stringify({ eventIds, ...(channel ? { channel } : {}) }),
       signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) {
       throw new Error(`RoomKit inbox/ack failed (${response.status})`);
     }
-    lastCursor = cursor;
+    for (const id of eventIds) remember(id, true);
+    await persist();
+    return response.json().catch(() => null);
+  }
+
+  /** The agent confirmed these deferred deliveries; acknowledge them now. */
+  async function confirm(eventIds) {
+    const ids = [...new Set((Array.isArray(eventIds) ? eventIds : [eventIds]).map(String))];
+    const known = ids.filter((id) => pending.has(id));
+    const unknown = ids.filter((id) => !pending.has(id));
+    if (known.length > 0) {
+      await ackEvents(known);
+      for (const id of known) pending.delete(id);
+      await persist();
+    }
+    return { acked: known, unknown };
   }
 
   async function handleRawEvent(event) {
     if (!event || typeof event !== 'object' || !event.eventId) return;
-    if (seen.has(event.eventId)) return;
-    await onEvent(event);
-    rememberSeen(event.eventId);
-    if (event.cursor) {
-      await ack(event.cursor);
+    const eventId = String(event.eventId);
+    if (pending.has(eventId)) return; // Delivered, waiting for the agent.
+    if (delivered.has(eventId)) {
+      // Already handed to the agent; only the ack was lost. Re-send the ack,
+      // never the event.
+      await ackEvents([eventId]);
+      return;
     }
+    // Throws when delivery failed: nothing is acknowledged, the event stays.
+    const outcome = await onEvent(event);
+    remember(eventId, false);
+    if (outcome && outcome.deferAck) {
+      pending.add(eventId);
+      await persist();
+      return;
+    }
+    await persist();
+    await ackEvents([eventId]);
   }
 
-  /** Drains all missed messages from Pull Inbox until caught up. */
+  /** Delivers every unacknowledged message from Pull Inbox, all pages. */
   async function drainInbox() {
-    let cursor = lastCursor;
+    let cursor = null;
     let drained = 0;
     while (!stopped) {
       const query = new URLSearchParams();
       if (channel) query.set('channel', channel);
       if (cursor) query.set('cursor', cursor);
       if (unhandledOnly) query.set('unhandledOnly', 'true');
-      query.set('limit', '50');
+      query.set('limit', '100');
 
       const response = await fetch(
         `${base}/api/agent-room/gateway/inbox?${query.toString()}`,
@@ -115,11 +190,8 @@ export function createRoomkitBridge(options) {
         await handleRawEvent(item);
         drained++;
       }
-      if (page.nextCursor) {
-        cursor = page.nextCursor;
-        lastCursor = page.nextCursor;
-      }
-      if (!page.hasMore || items.length === 0) break;
+      if (!page.hasMore || items.length === 0 || !page.nextCursor) break;
+      cursor = page.nextCursor;
     }
     return drained;
   }
@@ -128,15 +200,13 @@ export function createRoomkitBridge(options) {
     controller = new AbortController();
     const query = new URLSearchParams();
     if (channel) query.set('channel', channel);
-    if (lastCursor) query.set('after', lastCursor);
+    if (unhandledOnly) query.set('unhandledOnly', 'true');
     const suffix = query.toString() ? `?${query.toString()}` : '';
 
+    // No `after` cursor: the server replays every unacknowledged delivery from
+    // its checkpoint, so nothing that failed or was never acked is skipped.
     const response = await fetch(`${base}/api/agent-room/gateway/events${suffix}`, {
-      headers: {
-        authorization,
-        accept: 'text/event-stream',
-        ...(lastCursor ? { 'last-event-id': lastCursor } : {}),
-      },
+      headers: { authorization, accept: 'text/event-stream' },
       signal: controller.signal,
     });
 
@@ -154,8 +224,7 @@ export function createRoomkitBridge(options) {
       const raw = dataLines.join('\n').trim();
       dataLines = [];
       if (!raw) return;
-      const parsed = JSON.parse(raw);
-      await handleRawEvent(parsed);
+      await handleRawEvent(JSON.parse(raw));
     };
 
     try {
@@ -175,6 +244,7 @@ export function createRoomkitBridge(options) {
         }
       }
     } finally {
+      controller.abort();
       reader.releaseLock();
     }
   }
@@ -207,7 +277,29 @@ export function createRoomkitBridge(options) {
     controller?.abort();
   }
 
-  return { start, stop, drainInbox };
+  return {
+    start,
+    stop,
+    drainInbox,
+    confirm,
+    pendingEventIds: () => [...pending],
+  };
+}
+
+/** Reads `{"ack": "<eventId>" | ["<eventId>", ...]}` lines from a stream. */
+export function readAckLines(input, onAck) {
+  const rl = createInterface({ input, crlfDelay: Infinity });
+  rl.on('line', (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && parsed.ack) onAck(parsed.ack);
+    } catch {
+      // Ignore lines that are not ack messages.
+    }
+  });
+  return rl;
 }
 
 async function runCli() {
@@ -215,12 +307,14 @@ async function runCli() {
   const once = args.has('--once');
   const sink = process.env.ROOMKIT_BRIDGE_SINK || 'stdout';
   const targetUrl = process.env.ROOMKIT_BRIDGE_TARGET_URL || '';
+  const onceWaitMs = Number.parseInt(process.env.ROOMKIT_BRIDGE_ONCE_WAIT_MS || '10000', 10);
 
   const bridge = createRoomkitBridge({
     apiUrl: process.env.ROOMKIT_API_URL || 'http://127.0.0.1:5400',
     token: process.env.ROOMKIT_TOKEN || '',
     channel: process.env.ROOMKIT_CHANNEL || undefined,
     unhandledOnly: process.env.ROOMKIT_UNHANDLED_ONLY !== 'false',
+    stateFile: process.env.ROOMKIT_BRIDGE_STATE_FILE || undefined,
     onEvent: async (event) => {
       if (sink === 'http') {
         if (!targetUrl) throw new Error('ROOMKIT_BRIDGE_TARGET_URL is required for http sink.');
@@ -233,21 +327,49 @@ async function runCli() {
           body: JSON.stringify(event),
           signal: AbortSignal.timeout(15_000),
         });
+        // A 2xx from the local agent endpoint is the delivery confirmation.
         if (!response.ok) {
           throw new Error(`HTTP sink rejected event (${response.status})`);
         }
-        return;
+        return undefined;
       }
-      process.stdout.write(`${JSON.stringify(event)}\n`);
+      // stdout: writing to a pipe is not proof that the agent took the event.
+      // The reader confirms with a `{"ack":"<eventId>"}` line on stdin.
+      await new Promise((resolve, reject) =>
+        process.stdout.write(`${JSON.stringify(event)}\n`, (error) =>
+          error ? reject(error) : resolve(),
+        ),
+      );
+      return { deferAck: true };
     },
     onError: (error) => {
       process.stderr.write(`[roomkit-bridge] ${error.message}\n`);
     },
   });
 
+  let stdinClosed = false;
+  if (sink !== 'http') {
+    const rl = readAckLines(process.stdin, (ack) => {
+      bridge.confirm(ack).catch((error) => {
+        process.stderr.write(`[roomkit-bridge] ack failed: ${error.message}\n`);
+      });
+    });
+    rl.on('close', () => {
+      stdinClosed = true;
+    });
+  }
+
   process.on('SIGINT', () => bridge.stop());
   process.on('SIGTERM', () => bridge.stop());
   await bridge.start({ once });
+  if (once && sink !== 'http') {
+    const deadline = Date.now() + onceWaitMs;
+    while (bridge.pendingEventIds().length > 0 && !stdinClosed && Date.now() < deadline) {
+      await sleep(50);
+    }
+    await sleep(200);
+  }
+  process.exit(0);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

@@ -11,6 +11,7 @@ import { AddAgentHub1789200000000 } from './1789200000000-AddAgentHub';
 import { PublishPendingMessages1789300000000 } from './1789300000000-PublishPendingMessages';
 import { AgentMessageHandling1789600000000 } from './1789600000000-AgentMessageHandling';
 import { AgentDeliveryChannels1789700000000 } from './1789700000000-AgentDeliveryChannels';
+import { AgentInboxAcks1789710000000 } from './1789710000000-AgentInboxAcks';
 import { AgentOAuth1789400000000 } from './1789400000000-AgentOAuth';
 
 /**
@@ -38,4 +39,5 @@ export const MIGRATIONS = [
   AgentDeliveryVisibility1789550000000,
   AgentMessageHandling1789600000000,
   AgentDeliveryChannels1789700000000,
+  AgentInboxAcks1789710000000,
 ];

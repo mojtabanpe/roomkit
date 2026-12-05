@@ -10,8 +10,15 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'node:crypto';
-import { concat, filter, from, map, Observable, of, Subject, switchMap } from 'rxjs';
-import { MoreThan, Repository } from 'typeorm';
+import { filter, map, Observable, Subject } from 'rxjs';
+import {
+  EntityManager,
+  In,
+  MoreThan,
+  ObjectLiteral,
+  Repository,
+  SelectQueryBuilder,
+} from 'typeorm';
 import { AgentInboxCheckpoint } from '../database/entities/agent-inbox-checkpoint.entity';
 import { AgentMessageHandling } from '../database/entities/agent-message-handling.entity';
 import { MessageDeliveryService } from './message-delivery.service';
@@ -19,9 +26,10 @@ import { AgentWebhookService } from './agent-webhook.service';
 import {
   AgentDeliveryEvent,
   buildDeliveryEvent,
-  compareCursor,
+  DecodedInboxCursor,
   decodeInboxCursor,
   encodeInboxCursor,
+  parseDeliveryEventId,
 } from './agent-delivery-event';
 import { AgentConnection } from '../database/entities/agent-connection.entity';
 import {
@@ -1045,6 +1053,14 @@ export class AgentRoomService implements OnModuleInit {
           draftReply: reply ? null : draftReply,
         }),
       );
+      // A reply or a private escalation means the recipient's agent received
+      // and processed the delivery, so it no longer waits in the inbox.
+      await manager.query(
+        `INSERT INTO agent_inbox_acks ("userId", "messageId", "source")
+         VALUES ($1, $2, 'handled')
+         ON CONFLICT ("userId", "messageId") DO NOTHING`,
+        [userId, messageId],
+      );
       return { handling, reply, idempotent: false };
     });
 
@@ -1115,9 +1131,83 @@ export class AgentRoomService implements OnModuleInit {
       ? [this.channelFromAccess(access, channelRef)]
       : access.channels;
     const channelKey = channelRef ? channels[0].room.id : '__all__';
-    return { userId: access.userId, channels, channelKey };
+    const memberIds = [
+      ...new Set(
+        channels.flatMap((ch) =>
+          ch.listener ? [ch.member.id, ch.listener.id] : [ch.member.id],
+        ),
+      ),
+    ];
+    return { userId: access.userId, channels, channelKey, memberIds };
   }
 
+  /**
+   * Every message delivered to this person in the given channels, in the one
+   * stable order shared by Pull, SSE replay, checkpoints, and cursors:
+   * (publish time truncated to milliseconds, message id). Publish time is used
+   * so a draft approved later is never placed behind an older checkpoint.
+   */
+  private inboxQuery(
+    manager: EntityManager,
+    userId: string,
+    roomIds: string[],
+    memberIds: string[],
+  ) {
+    return manager
+      .getRepository(AgentMessage)
+      .createQueryBuilder('message')
+      .where('message."roomId" IN (:...roomIds)', { roomIds })
+      .andWhere('message.status = :status', { status: 'approved' })
+      .andWhere('message.recipients ?| ARRAY[:...memberIds]::text[]', {
+        memberIds,
+      })
+      .andWhere(
+        '(message."authorId" IS NULL OR message."authorId" NOT IN (:...memberIds))',
+        { memberIds },
+      )
+      .setParameter('inboxUserId', userId);
+  }
+
+  private static readonly ORDER_KEY = `date_trunc('milliseconds', COALESCE(message."publishedAt", message."createdAt"))`;
+  private static readonly NOT_ACKED = `NOT EXISTS (
+    SELECT 1 FROM agent_inbox_acks ack
+    WHERE ack."userId" = :inboxUserId AND ack."messageId" = message.id
+  )`;
+
+  private afterCursor<T extends ObjectLiteral>(
+    query: SelectQueryBuilder<T>,
+    cursor: DecodedInboxCursor | null,
+  ) {
+    if (cursor) {
+      const key = AgentRoomService.ORDER_KEY;
+      query.andWhere(
+        `(${key} > :cursorAt OR (${key} = :cursorAt AND message.id > :cursorId))`,
+        { cursorAt: cursor.createdAt, cursorId: cursor.messageId },
+      );
+    }
+    return query;
+  }
+
+  private checkpointView(checkpoint: AgentInboxCheckpoint | null) {
+    return checkpoint
+      ? {
+          channelKey: checkpoint.channelKey,
+          cursor: encodeInboxCursor(
+            checkpoint.lastCreatedAt,
+            checkpoint.lastMessageId,
+          ),
+          updatedAt: checkpoint.updatedAt.toISOString(),
+        }
+      : null;
+  }
+
+  /**
+   * Unacknowledged deliveries for this person, oldest first. Without a cursor
+   * it starts at the stored checkpoint (a low-water mark: everything at or
+   * before it is acknowledged). With a cursor it pages forward from there.
+   * Acknowledged messages are never returned, so a page can never hide or
+   * skip an unacknowledged one, whatever its size.
+   */
   async pullInbox(
     access: AgentAccess,
     options: {
@@ -1127,7 +1217,7 @@ export class AgentRoomService implements OnModuleInit {
       unhandledOnly?: boolean;
     } = {},
   ) {
-    const { userId, channels, channelKey } = this.resolveInboxScope(
+    const { userId, channels, channelKey, memberIds } = this.resolveInboxScope(
       access,
       options.channel,
     );
@@ -1142,15 +1232,7 @@ export class AgentRoomService implements OnModuleInit {
         items: [],
         nextCursor: null,
         hasMore: false,
-        checkpoint: storedCheckpoint
-          ? {
-              cursor: encodeInboxCursor(
-                storedCheckpoint.lastCreatedAt,
-                storedCheckpoint.lastMessageId,
-              ),
-              updatedAt: storedCheckpoint.updatedAt.toISOString(),
-            }
-          : null,
+        checkpoint: this.checkpointView(storedCheckpoint),
       };
     }
 
@@ -1164,35 +1246,12 @@ export class AgentRoomService implements OnModuleInit {
         : null;
 
     const roomMap = new Map(channels.map((ch) => [ch.room.id, ch.room]));
-    const memberIds = [
-      ...new Set(
-        channels.flatMap((ch) =>
-          ch.listener ? [ch.member.id, ch.listener.id] : [ch.member.id],
-        ),
-      ),
-    ];
-
-    const query = this.messages
-      .createQueryBuilder('message')
-      .leftJoinAndSelect('message.author', 'author')
-      .where('message."roomId" IN (:...roomIds)', {
-        roomIds: [...roomMap.keys()],
-      })
-      .andWhere('message.status = :status', { status: 'approved' })
-      .andWhere('message.recipients ?| ARRAY[:...memberIds]::text[]', {
-        memberIds,
-      })
-      .andWhere(
-        '(message."authorId" IS NULL OR message."authorId" NOT IN (:...memberIds))',
-        { memberIds },
-      );
-
-    if (decoded) {
-      query.andWhere(
-        `(date_trunc('milliseconds', message."createdAt") > :cursorAt OR (date_trunc('milliseconds', message."createdAt") = :cursorAt AND message.id > :cursorId))`,
-        { cursorAt: decoded.createdAt, cursorId: decoded.messageId },
-      );
-    }
+    const query = this.afterCursor(
+      this.inboxQuery(this.messages.manager, userId, [...roomMap.keys()], memberIds)
+        .select('message.id', 'id')
+        .andWhere(AgentRoomService.NOT_ACKED),
+      decoded,
+    );
 
     if (options.unhandledOnly) {
       query
@@ -1200,128 +1259,233 @@ export class AgentRoomService implements OnModuleInit {
         .andWhere(
           `NOT EXISTS (
             SELECT 1 FROM agent_message_handlings handling
-            WHERE handling."messageId" = message.id AND handling."recipientUserId" = :userId
+            WHERE handling."messageId" = message.id AND handling."recipientUserId" = :inboxUserId
           )`,
-          { userId },
         );
     }
 
-    const rows = await query
-      .orderBy('message.createdAt', 'ASC')
+    const idRows: Array<{ id: string }> = await query
+      .orderBy(AgentRoomService.ORDER_KEY, 'ASC')
       .addOrderBy('message.id', 'ASC')
-      .take(take + 1)
-      .getMany();
+      .limit(take + 1)
+      .getRawMany();
 
-    const hasMore = rows.length > take;
-    const page = hasMore ? rows.slice(0, take) : rows;
-    const items = page.map((msg) =>
-      buildDeliveryEvent(
-        roomMap.get(msg.roomId) ?? { id: msg.roomId, name: '' },
-        msg,
-        userId,
-        msg.author?.teamRole ?? null,
-      ),
-    );
+    const hasMore = idRows.length > take;
+    const ids = idRows.slice(0, take).map((row) => row.id);
+    const loaded =
+      ids.length > 0
+        ? await this.messages.find({
+            where: { id: In(ids) },
+            relations: { author: true },
+          })
+        : [];
+    const byId = new Map(loaded.map((msg) => [msg.id, msg]));
+    const items = ids
+      .map((id) => byId.get(id))
+      .filter((msg): msg is AgentMessage => Boolean(msg))
+      .map((msg) =>
+        buildDeliveryEvent(
+          roomMap.get(msg.roomId) ?? { id: msg.roomId, name: '' },
+          msg,
+          userId,
+          msg.author?.teamRole ?? null,
+        ),
+      );
 
     return {
       items,
       nextCursor: items.length > 0 ? items[items.length - 1].cursor : null,
       hasMore,
-      checkpoint: storedCheckpoint
-        ? {
-            cursor: encodeInboxCursor(
-              storedCheckpoint.lastCreatedAt,
-              storedCheckpoint.lastMessageId,
-            ),
-            updatedAt: storedCheckpoint.updatedAt.toISOString(),
-          }
-        : null,
+      checkpoint: this.checkpointView(storedCheckpoint),
     };
   }
 
+  /**
+   * Acknowledges exactly the named deliveries (by cursor or eventId). It never
+   * implies that an earlier, unacknowledged delivery was received: the
+   * checkpoint only moves over a contiguous run of acknowledged messages.
+   * Acknowledging twice is a no-op.
+   */
   async ackInbox(
     access: AgentAccess,
-    input: { cursor: string; channel?: string },
+    input: { cursor?: string; cursors?: string[]; eventIds?: string[]; channel?: string },
   ) {
-    const { userId, channelKey } = this.resolveInboxScope(access, input.channel);
-    const decoded = decodeInboxCursor(input.cursor);
+    const { userId, channels, channelKey, memberIds } = this.resolveInboxScope(
+      access,
+      input.channel,
+    );
+    const requested = new Set<string>();
+    if (input.cursor) requested.add(decodeInboxCursor(input.cursor).messageId);
+    for (const cursor of input.cursors ?? []) {
+      requested.add(decodeInboxCursor(cursor).messageId);
+    }
+    for (const eventId of input.eventIds ?? []) {
+      requested.add(parseDeliveryEventId(eventId, userId));
+    }
+    if (requested.size === 0) {
+      throw new BadRequestException('حداقل یک cursor یا eventId برای تأیید لازم است.');
+    }
+    if (requested.size > 100) {
+      throw new BadRequestException('در هر تأیید حداکثر ۱۰۰ پیام مجاز است.');
+    }
+    if (channels.length === 0) {
+      throw new BadRequestException('پیام برای تأیید در دسترس این اتصال نیست.');
+    }
+    const roomIds = channels.map((ch) => ch.room.id);
+    const messageIds = [...requested];
 
-    const saved = await this.checkpoints.manager.transaction(async (manager) => {
-      const repo = manager.getRepository(AgentInboxCheckpoint);
-      const existing = await repo.findOne({
-        where: { userId, channelKey },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (
-        existing &&
-        compareCursor(decoded, {
-          createdAt: existing.lastCreatedAt,
-          messageId: existing.lastMessageId,
-        }) <= 0
-      ) {
-        return existing;
+    const saved = await this.messages.manager.transaction(async (manager) => {
+      // Serialises acks and checkpoint moves for one person and scope.
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `agent-inbox:${userId}:${channelKey}`,
+      ]);
+      const deliverable: Array<{ id: string }> = await this.inboxQuery(
+        manager,
+        userId,
+        roomIds,
+        memberIds,
+      )
+        .select('message.id', 'id')
+        .andWhere('message.id IN (:...messageIds)', { messageIds })
+        .getRawMany();
+      if (deliverable.length !== messageIds.length) {
+        throw new BadRequestException('پیام برای تأیید در دسترس این اتصال نیست.');
       }
-      return repo.save(
-        repo.create({
-          userId,
-          channelKey,
-          lastCreatedAt: decoded.createdAt,
-          lastMessageId: decoded.messageId,
-        }),
+      await manager.query(
+        `INSERT INTO agent_inbox_acks ("userId", "messageId", "source")
+         SELECT $1, unnest($2::uuid[]), 'ack'
+         ON CONFLICT ("userId", "messageId") DO NOTHING`,
+        [userId, messageIds],
       );
+      return this.advanceCheckpoint(manager, userId, channelKey, roomIds, memberIds);
     });
 
     return {
-      checkpoint: {
-        channelKey: saved.channelKey,
-        cursor: encodeInboxCursor(saved.lastCreatedAt, saved.lastMessageId),
-        updatedAt: saved.updatedAt.toISOString(),
-      },
+      acked: messageIds,
+      checkpoint: this.checkpointView(saved),
     };
   }
 
+  /** Moves the low-water checkpoint over the contiguous acknowledged prefix. */
+  private async advanceCheckpoint(
+    manager: EntityManager,
+    userId: string,
+    channelKey: string,
+    roomIds: string[],
+    memberIds: string[],
+  ): Promise<AgentInboxCheckpoint | null> {
+    const repo = manager.getRepository(AgentInboxCheckpoint);
+    let checkpoint = await repo.findOneBy({ userId, channelKey });
+    for (;;) {
+      const rows: Array<{ id: string; at: Date; acked: boolean }> =
+        await this.afterCursor(
+          this.inboxQuery(manager, userId, roomIds, memberIds)
+            .select('message.id', 'id')
+            .addSelect(AgentRoomService.ORDER_KEY, 'at')
+            .addSelect(`NOT ${AgentRoomService.NOT_ACKED}`, 'acked'),
+          checkpoint
+            ? { createdAt: checkpoint.lastCreatedAt, messageId: checkpoint.lastMessageId }
+            : null,
+        )
+          .orderBy(AgentRoomService.ORDER_KEY, 'ASC')
+          .addOrderBy('message.id', 'ASC')
+          .limit(500)
+          .getRawMany();
+      let last: { id: string; at: Date } | null = null;
+      let blocked = false;
+      for (const row of rows) {
+        if (!row.acked) {
+          blocked = true;
+          break;
+        }
+        last = row;
+      }
+      if (last) {
+        checkpoint = await repo.save(
+          repo.create({
+            userId,
+            channelKey,
+            lastCreatedAt: new Date(last.at),
+            lastMessageId: last.id,
+          }),
+        );
+      }
+      if (blocked || rows.length < 500) return checkpoint;
+    }
+  }
+
+  /**
+   * SSE: replays every unacknowledged delivery (all pages, no cap) after the
+   * given cursor or the stored checkpoint, then streams live ones. Live events
+   * that arrive during the replay are buffered, not dropped, and each event is
+   * sent at most once per connection. Across reconnects delivery is
+   * at-least-once: an event whose ack was lost is sent again with the same
+   * `eventId` and SSE `id`, so receivers deduplicate on `eventId`.
+   */
   streamUserEvents(
     access: AgentAccess,
-    options: { channel?: string; afterCursor?: string } = {},
+    options: { channel?: string; afterCursor?: string; unhandledOnly?: boolean } = {},
   ): Observable<{ id: string; type: string; data: AgentDeliveryEvent }> {
     const { userId, channels } = this.resolveInboxScope(access, options.channel);
     const allowedRooms = new Set(channels.map((ch) => ch.room.id));
+    if (options.afterCursor) decodeInboxCursor(options.afterCursor);
 
     let subject = this.userStreams.get(userId);
     if (!subject) {
       subject = new Subject<AgentDeliveryEvent>();
       this.userStreams.set(userId, subject);
     }
+    const source = subject;
 
-    const seen = new Set<string>();
-    const replay$ = options.afterCursor
-      ? from(
-          this.pullInbox(access, {
-            channel: options.channel,
-            cursor: options.afterCursor,
-            limit: 100,
-          }),
-        ).pipe(
-          switchMap((page) => from(page.items)),
-          map((event) => {
-            seen.add(event.eventId);
-            return { id: event.cursor, type: event.eventType, data: event };
-          }),
-        )
-      : of();
+    return new Observable((subscriber) => {
+      const seen = new Set<string>();
+      const buffered: AgentDeliveryEvent[] = [];
+      let replaying = true;
+      let closed = false;
 
-    const live$ = subject.asObservable().pipe(
-      filter(
-        (event) =>
-          allowedRooms.has(event.channel.id) && !seen.has(event.eventId),
-      ),
-      map((event) => {
+      const emit = (event: AgentDeliveryEvent) => {
+        if (closed || seen.has(event.eventId)) return;
         seen.add(event.eventId);
-        return { id: event.cursor, type: event.eventType, data: event };
-      }),
-    );
+        if (seen.size > 10_000) {
+          const oldest = seen.values().next().value;
+          if (oldest) seen.delete(oldest);
+        }
+        subscriber.next({ id: event.cursor, type: event.eventType, data: event });
+      };
 
-    return concat(replay$, live$);
+      // Subscribe to live events before the replay starts so nothing published
+      // during the replay can fall between the two.
+      const live = source
+        .pipe(filter((event) => allowedRooms.has(event.channel.id)))
+        .subscribe((event) => {
+          if (replaying) buffered.push(event);
+          else emit(event);
+        });
+
+      void (async () => {
+        let cursor = options.afterCursor;
+        while (!closed) {
+          const page = await this.pullInbox(access, {
+            channel: options.channel,
+            cursor,
+            limit: 100,
+            unhandledOnly: options.unhandledOnly,
+          });
+          for (const item of page.items) emit(item);
+          if (!page.hasMore || !page.nextCursor) break;
+          cursor = page.nextCursor;
+        }
+        replaying = false;
+        for (const event of buffered.splice(0)) emit(event);
+      })().catch((error) => {
+        if (!closed) subscriber.error(error);
+      });
+
+      return () => {
+        closed = true;
+        live.unsubscribe();
+      };
+    });
   }
 
   async listWebhooks(access: AgentAccess) {

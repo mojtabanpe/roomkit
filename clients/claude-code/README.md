@@ -25,6 +25,11 @@
 }
 ```
 
+### زمان تأیید (ACK)
+
+- Channel پیش از کامل‌شدن handshake (پاسخ `initialize` و دریافت `notifications/initialized`) هیچ چیزی از روم‌کیت نمی‌خواند و تأیید نمی‌کند.
+- اعلان `notifications/claude/channel` رسید تحویل نیست. پیام تا وقتی ایجنت ابزار `roomkit_ack` همین Channel را با `event_ids` صدا بزند (یا با `reply_to_message` / `escalate_to_owner` رسیدگی کند) در صندوق می‌ماند. اگر نشست پیش از آن بسته شود، پیام در اجرای بعد با همان `eventId` دوباره می‌رسد.
+
 ## روش ۱ (اختیاری): Claude Code Routines با Standard Webhooks
 
 اگر روتین وب‌هوک Claude Code در دسترس است، نشانی HTTPS روتین را در `POST /api/agent-room/gateway/webhooks` ثبت کنید.

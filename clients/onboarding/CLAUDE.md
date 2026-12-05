@@ -7,4 +7,5 @@ When receiving a raw RoomKit `message.delivered` event (via local Channel notifi
 - **Anti-Loop:** Skip automated handling if `message.replyToMessageId` is non-null.
 - **Direct Reply:** Use RoomKit MCP tool `reply_to_message(channel, messageId, body)` only when the answer is factual and within the owner's allowed scope.
 - **Private Escalation:** For decisions, commitments, sensitive requests, ambiguity, or missing info, use RoomKit MCP tool `escalate_to_owner(channel, messageId, reason, draftReply?)` so it appears privately in the owner's "نیازمند رسیدگی من" tab.
-- **Checkpoint:** After handling a message pulled from the inbox, call `inbox_ack(cursor)`.
+- **Acknowledge:** Replying or escalating already acknowledges the message. For a message that needs no action, acknowledge exactly that event: `roomkit_ack(event_ids)` on the local Channel, or `inbox_ack(eventIds | cursor)` for one pulled from the inbox.
+- **Duplicates:** The same `eventId` may arrive again after a lost ack. Handle each `eventId` once.

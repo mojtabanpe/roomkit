@@ -37,4 +37,5 @@ description: >-
    - ابزار: `escalate_to_owner({ channel: event.channel.id, messageId: event.message.id, reason, draftReply? })`.
    - `reason` را کوتاه و روشن بنویس و در صورت مفید بودن، `draftReply` پیشنهادی برای مالک بگذار.
 3. **ثبت نقطهٔ خوانده‌شده (`inbox_ack`)**:
-   - پس از رسیدگی (پاسخ یا ارجاع)، در مسیر Pull Inbox مقدار `event.cursor` را با `inbox_ack` ثبت کن.
+   - پاسخ یا ارجاع، همان پیام را خودکار تأیید می‌کند. پیامی را که اقدامی لازم ندارد دقیقاً با `eventId` یا `cursor` همان پیام تأیید کن (`inbox_ack`، یا `roomkit_ack` در Channel محلی Claude Code). تأیید یک پیام هیچ پیام دیگری را تأیید نمی‌کند.
+   - ممکن است همان `eventId` پس از قطع تأیید دوباره برسد؛ هر `eventId` را فقط یک بار رسیدگی کن.

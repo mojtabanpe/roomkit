@@ -7,8 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHmac, randomBytes } from 'node:crypto';
-import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
+import type { LookupAddress } from 'node:dns';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { In, Repository } from 'typeorm';
 import { AgentMessage } from '../database/entities/agent-message.entity';
@@ -19,6 +18,11 @@ import {
   AgentWebhookKind,
 } from '../database/entities/agent-webhook.entity';
 import { buildDeliveryEvent } from './agent-delivery-event';
+import {
+  resolvePublicAddress,
+  safeWebhookPost,
+  WebhookBlockedError,
+} from './webhook-http';
 
 const SUPPORTED_EVENT_TYPES = ['message.delivered'] as const;
 const MAX_WEBHOOKS_PER_USER = 20;
@@ -42,43 +46,12 @@ export function signStandardWebhook(
   return `v1,${mac}`;
 }
 
-export function isPrivateOrReservedIp(ip: string): boolean {
-  const clean = ip.replace(/^::ffff:/i, '');
-  const family = isIP(clean);
-  if (family === 4) {
-    const parts = clean.split('.').map((n) => Number.parseInt(n, 10));
-    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
-    const [a, b] = parts;
-    if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-    if (a >= 224) return true;
-    return false;
-  }
-  if (family === 6) {
-    const lower = clean.toLowerCase();
-    if (lower === '::' || lower === '::1') return true;
-    if (
-      lower.startsWith('fc') ||
-      lower.startsWith('fd') ||
-      lower.startsWith('fe8') ||
-      lower.startsWith('fe9') ||
-      lower.startsWith('fea') ||
-      lower.startsWith('feb') ||
-      lower.startsWith('ff')
-    ) {
-      return true;
-    }
-    return false;
-  }
-  return true;
-}
+export { isPrivateOrReservedIp } from './webhook-http';
 
 export async function assertSafeWebhookUrl(
   rawUrl: string,
   allowPrivate: boolean,
+  resolver?: (hostname: string) => Promise<LookupAddress[]>,
 ): Promise<URL> {
   let parsed: URL;
   try {
@@ -102,28 +75,12 @@ export async function assertSafeWebhookUrl(
   }
 
   if (!allowPrivate) {
-    if (
-      hostname === 'localhost' ||
-      hostname.endsWith('.localhost') ||
-      hostname.endsWith('.local') ||
-      hostname.endsWith('.internal')
-    ) {
-      throw new BadRequestException('نشانی خصوصی یا داخلی برای وب‌هوک مجاز نیست.');
-    }
-    if (isIP(hostname)) {
-      if (isPrivateOrReservedIp(hostname)) {
-        throw new BadRequestException('نشانی IP خصوصی یا لوپ‌بک برای وب‌هوک مجاز نیست.');
-      }
-      return parsed;
-    }
-    let addresses: Array<{ address: string }>;
+    // Registration-time check for a clear error. The same check runs again,
+    // pinned to the connected address, on every delivery (safeWebhookPost).
     try {
-      addresses = await lookup(hostname, { all: true, verbatim: true });
+      await resolvePublicAddress(hostname, resolver);
     } catch {
-      throw new BadRequestException('نام دامنهٔ وب‌هوک قابل ترجمه نیست.');
-    }
-    if (addresses.length === 0 || addresses.some((entry) => isPrivateOrReservedIp(entry.address))) {
-      throw new BadRequestException('نشانی وب‌هوک به IP خصوصی یا نامجاز اشاره دارد.');
+      throw new BadRequestException('نشانی وب‌هوک به IP خصوصی، داخلی یا نامجاز اشاره دارد.');
     }
   }
 
@@ -141,6 +98,9 @@ export class AgentWebhookService {
     private readonly deliveries: Repository<AgentWebhookDelivery>,
     private readonly config: ConfigService,
   ) {}
+
+  /** Test seam for DNS answers (e.g. rebinding); production uses the OS resolver. */
+  resolver?: (hostname: string) => Promise<LookupAddress[]>;
 
   private get allowPrivate(): boolean {
     return this.config.get('AGENT_ROOM_WEBHOOK_ALLOW_PRIVATE') === 'true';
@@ -202,7 +162,7 @@ export class AgentWebhookService {
       throw new BadRequestException('تعداد وب‌هوک‌های ثبت‌شده به سقف مجاز رسیده است.');
     }
 
-    const parsed = await assertSafeWebhookUrl(input.url, this.allowPrivate);
+    const parsed = await assertSafeWebhookUrl(input.url, this.allowPrivate, this.resolver);
     const eventTypes =
       input.eventTypes && input.eventTypes.length > 0
         ? input.eventTypes
@@ -261,11 +221,9 @@ export class AgentWebhookService {
     });
     const signature = signStandardWebhook(secret, webhookId, timestamp, rawBody);
 
-    let response: Response;
+    let response: { status: number; body: string };
     try {
-      response = await fetch(url, {
-        method: 'POST',
-        redirect: 'error',
+      response = await safeWebhookPost(url, {
         headers: {
           'content-type': 'application/json',
           'webhook-id': webhookId,
@@ -274,17 +232,22 @@ export class AgentWebhookService {
           'idempotency-key': webhookId,
         },
         body: rawBody,
-        signal: AbortSignal.timeout(this.timeoutMs),
+        timeoutMs: this.timeoutMs,
+        allowPrivate: this.allowPrivate,
+        resolver: this.resolver,
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof WebhookBlockedError) {
+        throw new BadRequestException('نشانی وب‌هوک به IP خصوصی، داخلی یا نامجاز اشاره دارد.');
+      }
       throw new BadRequestException('بررسی challenge وب‌هوک با خطای اتصال مواجه شد.');
     }
 
-    if (!response.ok) {
+    if (response.status < 200 || response.status >= 300) {
       throw new BadRequestException(`بررسی challenge وب‌هوک با کد ${response.status} رد شد.`);
     }
 
-    const text = (await response.text()).trim();
+    const text = response.body.trim();
     let matched = text === challenge;
     if (!matched) {
       try {
@@ -359,31 +322,20 @@ export class AgentWebhookService {
     const rawBody = JSON.stringify(event);
     const webhookId = `msg_${message.id}_${hook.id.slice(0, 8)}`;
 
-    // Re-check SSRF at delivery time to mitigate DNS rebinding.
-    try {
-      await assertSafeWebhookUrl(hook.url, this.allowPrivate);
-    } catch (error) {
-      await this.recordDelivery(hook, message.id, webhookId, {
-        status: 'failed',
-        attempts: 1,
-        statusCode: null,
-        error: error instanceof Error ? error.message.slice(0, 280) : 'SSRF blocked',
-      });
-      return;
-    }
-
     const delays = this.retryDelaysMs;
     const maxAttempts = 1 + delays.length;
     let lastStatusCode: number | null = null;
     let lastError: string | null = null;
+    let attemptsMade = 0;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const timestamp = String(Math.floor(Date.now() / 1000));
       const signature = signStandardWebhook(hook.secret, webhookId, timestamp, rawBody);
       try {
-        const response = await fetch(hook.url, {
-          method: 'POST',
-          redirect: 'error',
+        // Resolution, address check, and connect happen together per attempt
+        // and the socket is pinned to the checked address (no rebinding,
+        // no redirects).
+        const response = await safeWebhookPost(hook.url, {
           headers: {
             'content-type': 'application/json',
             'webhook-id': webhookId,
@@ -392,10 +344,12 @@ export class AgentWebhookService {
             'idempotency-key': webhookId,
           },
           body: rawBody,
-          signal: AbortSignal.timeout(this.timeoutMs),
+          timeoutMs: this.timeoutMs,
+          allowPrivate: this.allowPrivate,
+          resolver: this.resolver,
         });
         lastStatusCode = response.status;
-        if (response.ok) {
+        if (response.status >= 200 && response.status < 300) {
           await this.recordDelivery(hook, message.id, webhookId, {
             status: 'delivered',
             attempts: attempt,
@@ -405,13 +359,27 @@ export class AgentWebhookService {
           return;
         }
         lastError = `HTTP ${response.status}`;
-        // Do not retry non-429 4xx client errors.
-        if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+        // Redirects are never followed, and non-429 4xx are not retried.
+        if (
+          (response.status >= 300 && response.status < 400) ||
+          (response.status >= 400 && response.status < 500 && response.status !== 429)
+        ) {
+          attemptsMade = attempt;
           break;
         }
       } catch (error) {
+        if (error instanceof WebhookBlockedError) {
+          await this.recordDelivery(hook, message.id, webhookId, {
+            status: 'failed',
+            attempts: attempt,
+            statusCode: null,
+            error: `SSRF blocked: ${error.message}`.slice(0, 280),
+          });
+          return;
+        }
         lastError = error instanceof Error ? error.message.slice(0, 280) : 'network error';
       }
+      attemptsMade = attempt;
 
       if (attempt < maxAttempts) {
         await sleep(delays[attempt - 1]);
@@ -420,7 +388,7 @@ export class AgentWebhookService {
 
     await this.recordDelivery(hook, message.id, webhookId, {
       status: 'failed',
-      attempts: maxAttempts,
+      attempts: attemptsMade || maxAttempts,
       statusCode: lastStatusCode,
       error: lastError,
     });

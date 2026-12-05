@@ -48,10 +48,22 @@ export async function forwardToAntigravity(event, options = {}) {
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(15_000),
   });
+  // Delivery counts only when ConversationService accepted the conversation:
+  // a 2xx with a JSON body. Anything else throws, so the bridge does not ack
+  // and the event stays in the RoomKit inbox for the next attempt.
   if (!response.ok) {
     throw new Error(`Antigravity ConversationService returned ${response.status}`);
   }
-  return response.json().catch(() => ({}));
+  let body;
+  try {
+    body = await response.json();
+  } catch {
+    throw new Error('Antigravity ConversationService returned a non-JSON body');
+  }
+  if (!body || typeof body !== 'object') {
+    throw new Error('Antigravity ConversationService returned an empty body');
+  }
+  return body;
 }
 
 async function main() {
@@ -61,7 +73,9 @@ async function main() {
     token: process.env.ROOMKIT_TOKEN || '',
     channel: process.env.ROOMKIT_CHANNEL || undefined,
     unhandledOnly: process.env.ROOMKIT_UNHANDLED_ONLY !== 'false',
+    stateFile: process.env.ROOMKIT_BRIDGE_STATE_FILE || undefined,
     onEvent: async (event) => {
+      // Resolves only after ConversationService accepted it; then the bridge acks.
       await forwardToAntigravity(event);
     },
     onError: (error) => {
@@ -72,6 +86,7 @@ async function main() {
   process.on('SIGINT', () => bridge.stop());
   process.on('SIGTERM', () => bridge.stop());
   await bridge.start({ once });
+  process.exit(0);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

@@ -51,12 +51,15 @@ export class AgentRoomGatewayController {
     @Res() response: Response,
     @Query('channel') channel?: string,
     @Query('after') after?: string,
+    @Query('unhandledOnly') unhandledOnly?: string,
     @Headers('last-event-id') lastEventId?: string,
   ) {
     const afterCursor = after || lastEventId || undefined;
+    // Validates the scope and cursor before the 200 status is committed.
     const stream$ = this.service.streamUserEvents(request.agentAccess!, {
       channel,
       afterCursor,
+      unhandledOnly: unhandledOnly === 'true' || unhandledOnly === '1',
     });
 
     response.status(200);

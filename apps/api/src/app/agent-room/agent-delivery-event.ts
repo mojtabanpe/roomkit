@@ -76,6 +76,24 @@ export function compareCursor(
   return a.messageId.localeCompare(b.messageId);
 }
 
+/** Stable per (message, recipient): the same value on every redelivery. */
+export function deliveryEventId(messageId: string, recipientUserId: string): string {
+  return `evt_${messageId}_${recipientUserId.slice(0, 8)}`;
+}
+
+/** Returns the message id of an eventId issued to this recipient. */
+export function parseDeliveryEventId(eventId: string, recipientUserId: string): string {
+  const match = /^evt_([0-9a-f-]{36})_([0-9a-f]{8})$/i.exec(String(eventId));
+  if (
+    !match ||
+    !UUID_RE.test(match[1]) ||
+    match[2].toLowerCase() !== recipientUserId.slice(0, 8).toLowerCase()
+  ) {
+    throw new BadRequestException('eventId نامعتبر است.');
+  }
+  return match[1].toLowerCase();
+}
+
 export function buildDeliveryEvent(
   room: Pick<AgentRoom, 'id' | 'name'>,
   message: AgentMessage,
@@ -86,12 +104,19 @@ export function buildDeliveryEvent(
     message.createdAt instanceof Date
       ? message.createdAt
       : new Date(message.createdAt);
-  const occurredAt = (message.publishedAt ?? createdAt).toISOString();
+  const published = message.publishedAt
+    ? message.publishedAt instanceof Date
+      ? message.publishedAt
+      : new Date(message.publishedAt)
+    : createdAt;
+  const occurredAt = published.toISOString();
   return {
-    eventId: `evt_${message.id}_${recipientUserId.slice(0, 8)}`,
+    eventId: deliveryEventId(message.id, recipientUserId),
     eventType: 'message.delivered',
     occurredAt,
-    cursor: encodeInboxCursor(createdAt, message.id),
+    // Inbox order is publish time, so a later-approved draft sorts after
+    // anything already acknowledged.
+    cursor: encodeInboxCursor(published, message.id),
     channel: {
       id: room.id,
       name: room.name,

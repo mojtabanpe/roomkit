@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -125,9 +126,25 @@ export class HandleAgentMessageDto {
 }
 
 export class AckInboxDto {
+  /** Acknowledges exactly this delivery; never anything before it. */
+  @IsOptional()
   @IsString()
   @Length(1, 300)
-  cursor!: string;
+  cursor?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  @Length(1, 300, { each: true })
+  cursors?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  @Length(1, 80, { each: true })
+  eventIds?: string[];
 
   @IsOptional()
   @IsString()

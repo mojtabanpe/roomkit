@@ -19,4 +19,4 @@
 - `inbox_pull` برای خواندن پیام‌های جدید با `cursor` و `checkpoint`
 - `reply_to_message` برای پاسخ مستقیم در محدودهٔ مجاز
 - `escalate_to_owner` برای ارجاع خصوصی به تب «نیازمند رسیدگی من» همراه با `reason` و `draftReply` اختیاری
-- `inbox_ack` برای ثبت نقطهٔ خوانده‌شده
+- `inbox_ack` برای تأیید دقیق همان پیام‌های دریافت‌شده (با `eventIds` یا `cursor`)

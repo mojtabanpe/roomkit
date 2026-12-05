@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
@@ -39,6 +39,8 @@ const brokenWebhookHits = [];
 const mcpEventHits = [];
 const agyConversationHits = [];
 const genericHttpBridgeHits = [];
+const agyFailedHits = [];
+const genericFailedHits = [];
 
 function verifyStandardSignature(secret, headers, rawBody) {
   const id = headers['webhook-id'];
@@ -115,6 +117,24 @@ const mockServer = createServer(async (req, res) => {
     agyConversationHits.push({ headers: req.headers, body: input });
     res.setHeader('content-type', 'application/json');
     res.writeHead(200).end(JSON.stringify({ conversation: { id: 'conv-test-1' } }));
+    return;
+  }
+
+  if (req.url === '/agy-fail/product.v1.ConversationService/CreateConversation') {
+    agyFailedHits.push({ headers: req.headers, body: input });
+    res.writeHead(503).end('unavailable');
+    return;
+  }
+
+  if (req.url === '/agy-nonjson/product.v1.ConversationService/CreateConversation') {
+    agyFailedHits.push({ headers: req.headers, body: input });
+    res.writeHead(200).end('accepted?');
+    return;
+  }
+
+  if (req.url === '/generic-http-fail') {
+    genericFailedHits.push({ headers: req.headers, body: input });
+    res.writeHead(500).end('down');
     return;
   }
 
@@ -384,7 +404,18 @@ try {
     assert.notEqual(item.message.id, irrelevant.id);
   }
   assert(initialInbox.nextCursor);
-  const acked = await call(b, 'inbox_ack', { channel, cursor: initialInbox.nextCursor });
+  // Acking only the LAST item must not acknowledge the earlier ones.
+  const lastOnly = await call(b, 'inbox_ack', { channel, cursor: initialInbox.nextCursor });
+  assert.equal(lastOnly.checkpoint, null);
+  const stillThere = await call(b, 'inbox_pull', { channel, limit: 50 });
+  assert.deepEqual(
+    stillThere.items.map((item) => item.eventId),
+    initialInbox.items.slice(0, -1).map((item) => item.eventId),
+  );
+  const acked = await call(b, 'inbox_ack', {
+    channel,
+    cursors: initialInbox.items.map((item) => item.cursor),
+  });
   assert.equal(acked.checkpoint.cursor, initialInbox.nextCursor);
   // After ack, inbox_pull with no explicit cursor returns empty (no duplicates).
   const afterAck = await call(b, 'inbox_pull', { channel, limit: 50 });
@@ -603,19 +634,44 @@ try {
   assert.equal(sidecarConfig.command, 'node');
   assert.deepEqual(sidecarConfig.args, ['bridge.mjs']);
 
-  // Create fresh offline message for third (frontend) and test Antigravity Sidecar --once
+  const gatewayInbox = async (key, extra = {}) => {
+    const items = [];
+    let cursor;
+    for (;;) {
+      const query = new URLSearchParams({ channel, limit: '100', ...extra, ...(cursor ? { cursor } : {}) });
+      const page = await rpc('/api/agent-room/gateway/inbox?' + query, { token: key });
+      items.push(...page.items);
+      if (!page.hasMore) return { items, checkpoint: page.checkpoint };
+      cursor = page.nextCursor;
+    }
+  };
+  const inInbox = async (key, message) =>
+    (await gatewayInbox(key)).items.some((item) => item.message.id === message.id);
+
+  // Bridges acknowledge only after the agent confirmed delivery.
+  // 8a. Antigravity: failed or unconfirmed ConversationService -> no ack.
   const agyMsg = await send('@گاما وضعیت بیلد فرانت‌اند چیست؟');
-  const agyRun = launch(
-    ['clients/antigravity/sidecar/bridge.mjs', '--once'],
-    {
-      ROOMKIT_API_URL: api,
-      ROOMKIT_TOKEN: thirdKey,
-      ROOMKIT_CHANNEL: channel,
+  const agyEnv = {
+    ROOMKIT_API_URL: api,
+    ROOMKIT_TOKEN: thirdKey,
+    ROOMKIT_CHANNEL: channel,
+    ANTIGRAVITY_CSRF_TOKEN: 'csrf-test-token',
+  };
+  for (const prefix of ['/agy-fail', '/agy-nonjson']) {
+    const failed = launch(['clients/antigravity/sidecar/bridge.mjs', '--once'], {
+      ...agyEnv,
       ROOMKIT_AGY_CONVERSATION_URL:
-        fixture + '/product.v1.ConversationService/CreateConversation',
-      ANTIGRAVITY_CSRF_TOKEN: 'csrf-test-token',
-    },
-  );
+        fixture + prefix + '/product.v1.ConversationService/CreateConversation',
+    });
+    assert.notEqual(await failed.done, 0, 'A failed Antigravity delivery must not succeed');
+    assert(await inInbox(thirdKey, agyMsg), `${prefix}: event must stay in the inbox`);
+  }
+  assert(agyFailedHits.length >= 2);
+  const agyRun = launch(['clients/antigravity/sidecar/bridge.mjs', '--once'], {
+    ...agyEnv,
+    ROOMKIT_AGY_CONVERSATION_URL:
+      fixture + '/product.v1.ConversationService/CreateConversation',
+  });
   assert.equal(await agyRun.done, 0, agyRun.diagnostic());
   const agyHit = agyConversationHits.find(
     (h) => JSON.parse(h.body.prompt[0].text).message.id === agyMsg.id,
@@ -624,69 +680,143 @@ try {
   assert.equal(agyHit.headers['connect-protocol-version'], '1');
   assert.equal(agyHit.headers['x-antigravity-csrf-token'], 'csrf-test-token');
   assertStrictlyRawEvent(JSON.parse(agyHit.body.prompt[0].text));
+  assert.equal(await inInbox(thirdKey, agyMsg), false, 'Confirmed delivery is acknowledged');
+  console.log('PASS Antigravity sidecar acks only after ConversationService accepted the event');
 
-  // Create fresh message for third and test Claude Code Channel stdio subprocess!
-  const claudeMsg = await send('@گاما لطفاً وضعیت تست صفحه ورود را بگو');
-  const claudeChild = spawn(
-    process.execPath,
-    ['clients/claude-code/channel/roomkit-channel.mjs', '--once'],
-    {
+  // 8b. Claude Code Channel: nothing before the handshake; ack only via roomkit_ack.
+  async function runClaudeChannel({ handshake, ackMessage, waitFor: target }) {
+    const child = spawn(process.execPath, ['clients/claude-code/channel/roomkit-channel.mjs', '--once'], {
       env: {
         PATH: process.env.PATH,
         ROOMKIT_API_URL: api,
         ROOMKIT_TOKEN: thirdKey,
         ROOMKIT_CHANNEL: channel,
+        ROOMKIT_CHANNEL_ONCE_WAIT_MS: '4000',
       },
       stdio: ['pipe', 'pipe', 'pipe'],
-    },
-  );
-  let claudeOut = '';
-  claudeChild.stdout.on('data', (d) => {
-    claudeOut += d.toString('utf8');
-  });
-  claudeChild.stdin.write(
-    JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'initialize',
-      params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1' } },
-    }) + '\n',
-  );
-  const claudeExit = await new Promise((resolve) => claudeChild.once('close', resolve));
-  assert.equal(claudeExit, 0);
-  const claudeMessages = claudeOut
-    .trim()
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => JSON.parse(line));
-  const initResp = claudeMessages.find((m) => m.id === 1);
-  assert(initResp?.result?.capabilities?.experimental?.['claude/channel']);
-  const channelNotif = claudeMessages.find(
-    (m) => m.method === 'notifications/claude/channel',
-  );
-  assert(channelNotif, 'Claude Code channel must emit notifications/claude/channel');
-  const claudeRawEvent = JSON.parse(channelNotif.params.content);
-  assert.equal(claudeRawEvent.message.id, claudeMsg.id);
-  assertStrictlyRawEvent(claudeRawEvent);
+    });
+    const lines = [];
+    let partial = '';
+    let stderr = '';
+    child.stderr.on('data', (d) => (stderr += d));
+    child.stdout.on('data', (d) => {
+      partial += d.toString('utf8');
+      const parts = partial.split('\n');
+      partial = parts.pop();
+      for (const line of parts) if (line.trim()) lines.push(JSON.parse(line));
+    });
+    const exit = new Promise((resolve) => child.once('close', resolve));
+    const send = (msg) => child.stdin.write(JSON.stringify(msg) + '\n');
+    if (handshake !== 'none') {
+      send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1' } },
+      });
+      await waitFor(() => lines.some((m) => m.id === 1));
+    }
+    if (handshake === 'full') {
+      send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+      await waitFor(() =>
+        lines.some(
+          (m) =>
+            m.method === 'notifications/claude/channel' &&
+            JSON.parse(m.params.content).message.id === target.id,
+        ),
+      );
+      send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+      await waitFor(() => lines.some((m) => m.id === 2));
+      if (ackMessage) {
+        const notif = lines.find(
+          (m) =>
+            m.method === 'notifications/claude/channel' &&
+            JSON.parse(m.params.content).message.id === ackMessage.id,
+        );
+        send({
+          jsonrpc: '2.0',
+          id: 3,
+          method: 'tools/call',
+          params: { name: 'roomkit_ack', arguments: { event_ids: [notif.params.meta.event_id] } },
+        });
+        await waitFor(() => lines.some((m) => m.id === 3));
+      }
+    } else {
+      await sleep(400);
+    }
+    child.stdin.end();
+    assert.equal(await exit, 0, stderr);
+    return lines;
+  }
 
-  // Generic HTTP bridge --once (OpenBot Method 2 fallback)
-  const genericMsg = await send('@گاما بررسی نهایی مسیر پشتیبان');
-  const genericRun = launch(
-    ['clients/bridge/roomkit-bridge.mjs', '--once'],
-    {
-      ROOMKIT_API_URL: api,
-      ROOMKIT_TOKEN: thirdKey,
-      ROOMKIT_CHANNEL: channel,
-      ROOMKIT_BRIDGE_SINK: 'http',
-      ROOMKIT_BRIDGE_TARGET_URL: fixture + '/generic-http-sink',
-    },
+  const claudeMsg = await send('@گاما لطفاً وضعیت تست صفحه ورود را بگو');
+  for (const handshake of ['none', 'initializeOnly']) {
+    const lines = await runClaudeChannel({ handshake });
+    assert(!lines.some((m) => m.method === 'notifications/claude/channel'), `${handshake}: no event before handshake`);
+    assert(await inInbox(thirdKey, claudeMsg), `${handshake}: event stays in the inbox`);
+  }
+  const notAcked = await runClaudeChannel({ handshake: 'full', waitFor: claudeMsg });
+  assert(notAcked.find((m) => m.id === 1)?.result?.capabilities?.experimental?.['claude/channel']);
+  assert(notAcked.find((m) => m.id === 2).result.tools.some((t) => t.name === 'roomkit_ack'));
+  const channelNotif = notAcked.find(
+    (m) => m.method === 'notifications/claude/channel' && JSON.parse(m.params.content).message.id === claudeMsg.id,
   );
+  const claudeRawEvent = JSON.parse(channelNotif.params.content);
+  assertStrictlyRawEvent(claudeRawEvent);
+  assert(await inInbox(thirdKey, claudeMsg), 'A notification alone is not an ack');
+  const acked3 = await runClaudeChannel({ handshake: 'full', waitFor: claudeMsg, ackMessage: claudeMsg });
+  const ackResult = JSON.parse(acked3.find((m) => m.id === 3).result.content[0].text);
+  assert.deepEqual(ackResult.acked, [claudeRawEvent.eventId]);
+  const redelivered = acked3.find(
+    (m) => m.method === 'notifications/claude/channel' && JSON.parse(m.params.content).message.id === claudeMsg.id,
+  );
+  assert.equal(redelivered.params.meta.event_id, claudeRawEvent.eventId, 'Redelivery keeps the same eventId');
+  assert.equal(await inInbox(thirdKey, claudeMsg), false);
+  console.log('PASS Claude Code channel: no read before handshake, ack only after roomkit_ack');
+
+  // 8c. Generic / OpenBot HTTP bridge: non-2xx sink -> no ack; 2xx -> ack.
+  const genericMsg = await send('@گاما بررسی نهایی مسیر پشتیبان');
+  const genericEnv = {
+    ROOMKIT_API_URL: api,
+    ROOMKIT_TOKEN: thirdKey,
+    ROOMKIT_CHANNEL: channel,
+    ROOMKIT_BRIDGE_SINK: 'http',
+  };
+  const genericFail = launch(['clients/bridge/roomkit-bridge.mjs', '--once'], {
+    ...genericEnv,
+    ROOMKIT_BRIDGE_TARGET_URL: fixture + '/generic-http-fail',
+  });
+  assert.notEqual(await genericFail.done, 0);
+  assert(genericFailedHits.some((h) => h.body.message.id === genericMsg.id));
+  assert(await inInbox(thirdKey, genericMsg), 'Rejected HTTP delivery must not be acked');
+  const genericRun = launch(['clients/bridge/roomkit-bridge.mjs', '--once'], {
+    ...genericEnv,
+    ROOMKIT_BRIDGE_TARGET_URL: fixture + '/generic-http-sink',
+  });
   assert.equal(await genericRun.done, 0, genericRun.diagnostic());
   assert(
     genericHttpBridgeHits.some((h) => h.body.message.id === genericMsg.id),
     'Generic HTTP bridge must deliver raw event',
   );
   assertStrictlyRawEvent(genericHttpBridgeHits[genericHttpBridgeHits.length - 1].body);
+  assert.equal(await inInbox(thirdKey, genericMsg), false);
+
+  // 8d. Lost ack after delivery: the bridge state remembers the eventId, so the
+  // redelivered event is acked again but NOT handed to the agent twice.
+  const lostAckMsg = await send('@گاما پیام آزمون قطع تأیید');
+  const lostAckEvent = (await gatewayInbox(thirdKey)).items.find((i) => i.message.id === lostAckMsg.id);
+  const stateFile = join(dir, 'bridge-state.json');
+  await writeFile(stateFile, JSON.stringify({ delivered: [lostAckEvent.eventId], pending: [] }));
+  const hitsBefore = genericHttpBridgeHits.length;
+  const dedupRun = launch(['clients/bridge/roomkit-bridge.mjs', '--once'], {
+    ...genericEnv,
+    ROOMKIT_BRIDGE_TARGET_URL: fixture + '/generic-http-sink',
+    ROOMKIT_BRIDGE_STATE_FILE: stateFile,
+  });
+  assert.equal(await dedupRun.done, 0, dedupRun.diagnostic());
+  assert(!genericHttpBridgeHits.slice(hitsBefore).some((h) => h.body.message.id === lostAckMsg.id));
+  assert.equal(await inInbox(thirdKey, lostAckMsg), false);
+  console.log('PASS generic/OpenBot HTTP bridge: ack only after 2xx, lost-ack redelivery deduplicated by eventId');
 
   // 9. Compatible Rollback Test (37d3f30952b05099bd4233fab2034bd0b3f90bc2)
   if (rollbackRepo) {
@@ -734,9 +864,139 @@ try {
     );
   }
 
+  // 10. (after the rollback round trip, on the re-upgraded build) SSE/Pull/ACK: 101 offline messages, exact acks, interrupted acks.
+  async function ackEverything(client) {
+    for (;;) {
+      const page = await call(client, 'inbox_pull', { channel, limit: 100 });
+      if (page.items.length === 0) return page;
+      await call(client, 'inbox_ack', { channel, cursors: page.items.map((i) => i.cursor) });
+    }
+  }
+  function openSse(key, params = {}) {
+    const abort = new AbortController();
+    const items = [];
+    const ids = [];
+    const query = new URLSearchParams({ channel, ...params });
+    return fetch(api + '/api/agent-room/gateway/events?' + query, {
+      signal: abort.signal,
+      headers: { authorization: 'Bearer ' + key },
+    }).then((response) => {
+      assert.equal(response.status, 200);
+      const consume = (async () => {
+        try {
+          let buffer = '';
+          for await (const part of response.body.pipeThrough(new TextDecoderStream())) {
+            buffer += part;
+            const frames = buffer.split('\n\n');
+            buffer = frames.pop();
+            for (const frame of frames) {
+              const lines = frame.split('\n');
+              const data = lines.find((l) => l.startsWith('data:'));
+              const id = lines.find((l) => l.startsWith('id:'));
+              if (data) {
+                items.push(JSON.parse(data.slice(5)));
+                ids.push(id ? id.slice(3).trim() : null);
+              }
+            }
+          }
+        } catch {
+          // aborted
+        }
+      })();
+      return { items, ids, abort, consume };
+    });
+  }
+
+  const baseline = await ackEverything(b);
+  const start = baseline.checkpoint?.cursor;
+  assert(start, 'baseline checkpoint must exist');
+  const { Client: Pg } = await import('pg');
+  const db = new Pg({ connectionString: database.href });
+  await db.connect();
+  let seeded;
+  try {
+    seeded = await db.query(
+      `INSERT INTO agent_messages ("roomId","authorId","authorName",type,status,body,recipients,"createdAt","publishedAt")
+       SELECT p."roomId",p."authorId",p."authorName",'status','approved','offline fixture '||i,p.recipients,
+              now()-interval '200 milliseconds'+i*interval '1 millisecond', now()-interval '200 milliseconds'+i*interval '1 millisecond'
+       FROM agent_messages p CROSS JOIN generate_series(1,101) i WHERE p.id=$1 RETURNING id,body`,
+      [liveMsg.id],
+    );
+  } finally {
+    await db.end();
+  }
+  assert.equal(seeded.rowCount, 101);
+  const offlineIds = new Set(seeded.rows.map((r) => r.id));
+  const lastOffline = seeded.rows.find((r) => r.body === 'offline fixture 101');
+
+  const resumed = await openSse(recipientKey, { after: start });
+  await waitFor(() => resumed.items.filter((e) => offlineIds.has(e.message.id)).length >= 101, 15000);
+  const later = await send('@بتا synthetic live after backlog', { type: 'status' });
+  await waitFor(() => resumed.items.some((e) => e.message.id === later.id));
+  await sleep(200);
+  const offlineSeen = resumed.items.filter((e) => offlineIds.has(e.message.id));
+  assert.equal(offlineSeen.length, 101, 'SSE replays every offline message, past 100');
+  assert.equal(new Set(resumed.items.map((e) => e.eventId)).size, resumed.items.length, 'no duplicate in one stream');
+  assert(offlineSeen.some((e) => e.message.id === lastOffline.id));
+  resumed.items.forEach((e, i) => assert.equal(resumed.ids[i], e.cursor));
+  resumed.abort.abort();
+  await resumed.consume;
+
+  // ACK of the next live event must not skip offline message 101 (or any other).
+  const laterEvent = resumed.items.find((e) => e.message.id === later.id);
+  await call(b, 'inbox_ack', { channel, cursor: laterEvent.cursor });
+  const afterLiveAck = await gatewayInbox(recipientKey);
+  assert.equal(afterLiveAck.items.filter((e) => offlineIds.has(e.message.id)).length, 101);
+  assert(afterLiveAck.items.some((e) => e.message.id === lastOffline.id));
+  assert(!afterLiveAck.items.some((e) => e.message.id === later.id));
+  const cursorAt = (cursor) => JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')).c;
+  const firstOffline = afterLiveAck.items.find((e) => offlineIds.has(e.message.id));
+  assert(
+    cursorAt(afterLiveAck.checkpoint.cursor) < cursorAt(firstOffline.cursor),
+    'checkpoint stays below the first unacked message',
+  );
+
+  // Interrupted ACK: received but never acked -> the reconnect replays it with
+  // the same eventId and SSE id, so receivers drop it by eventId.
+  const reconnect = await openSse(recipientKey);
+  await waitFor(() => reconnect.items.filter((e) => offlineIds.has(e.message.id)).length >= 101, 15000);
+  await sleep(200);
+  const firstById = new Map(offlineSeen.map((e) => [e.message.id, e]));
+  for (const event of reconnect.items) {
+    assert.equal(event.eventId, firstById.get(event.message.id).eventId);
+    assert.equal(event.cursor, firstById.get(event.message.id).cursor);
+  }
+  assert.equal(reconnect.items.length, 101, 'only unacked events are replayed (live ack honoured)');
+  reconnect.abort.abort();
+  await reconnect.consume;
+
+  // An ack cannot name a message that was not delivered to this person.
+  const recipientSuffix = laterEvent.eventId.split('_').pop();
+  const foreignAck = await b.callTool({
+    name: 'inbox_ack',
+    arguments: { channel, eventIds: [`evt_${irrelevant.id}_${recipientSuffix}`] },
+  });
+  assert.equal(foreignAck.isError, true);
+
+  // Concurrent exact acks of disjoint halves (by eventId and by cursor).
+  const ordered = afterLiveAck.items;
+  await Promise.all([
+    call(b, 'inbox_ack', { channel, eventIds: ordered.slice(0, 51).map((e) => e.eventId) }),
+    call(b, 'inbox_ack', { channel, cursors: ordered.slice(51).map((e) => e.cursor) }),
+  ]);
+  const drained = await gatewayInbox(recipientKey);
+  assert.deepEqual(drained.items, []);
+  assert.equal(drained.checkpoint.cursor, laterEvent.cursor);
+  const quiet = await openSse(recipientKey);
+  await sleep(500);
+  assert.deepEqual(quiet.items, [], 'nothing replays once everything is acked');
+  quiet.abort.abort();
+  await quiet.consume;
+  console.log('PASS SSE replays 101/101 offline, exact ACK never skips, interrupted ACK replays with the same eventId');
+
   if (realDelivery) assert.equal(deliveryEvaluations, 1);
   console.log(
-    'Passed: MiniLM delivery filter, raw payloads, SSE + Pull Inbox + checkpoint, Standard Webhooks (HMAC/retry/fallback), MCP Events (list/subscribe/challenge/push/unsubscribe), MCP tools (reply/escalate/anti-loop/race/isolation), and all local client bridges (Antigravity, Claude Code, OpenBot/Generic)',
+    'Passed: MiniLM delivery filter, raw payloads, SSE + Pull Inbox + exact ACK (101 offline, interrupted ACK), Standard Webhooks (HMAC/retry/fallback), MCP Events (list/subscribe/challenge/push/unsubscribe), MCP tools (reply/escalate/anti-loop/race/isolation), and all local client bridges (Antigravity, Claude Code, OpenBot/Generic)',
   );
 } catch (error) {
   for (const proc of processes) {

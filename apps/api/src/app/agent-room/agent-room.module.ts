@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from '../auth/auth.module';
 import { AgentConnection } from '../database/entities/agent-connection.entity';
+import { AgentInboxAck } from '../database/entities/agent-inbox-ack.entity';
 import { AgentInboxCheckpoint } from '../database/entities/agent-inbox-checkpoint.entity';
 import { AgentMember } from '../database/entities/agent-member.entity';
 import { AgentMessageHandling } from '../database/entities/agent-message-handling.entity';
@@ -39,6 +40,7 @@ import { CoordinatorService } from './coordinator.service';
       AgentMessage,
       AgentMessageHandling,
       AgentInboxCheckpoint,
+      AgentInboxAck,
       AgentWebhook,
       AgentWebhookDelivery,
       AgentConnection,

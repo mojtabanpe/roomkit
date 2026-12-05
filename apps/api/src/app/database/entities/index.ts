@@ -6,6 +6,7 @@ import {
   AgentOAuthPending,
   AgentOAuthToken,
 } from './agent-oauth.entity';
+import { AgentInboxAck } from './agent-inbox-ack.entity';
 import { AgentInboxCheckpoint } from './agent-inbox-checkpoint.entity';
 import { AgentMember } from './agent-member.entity';
 import { AgentMessageHandling } from './agent-message-handling.entity';
@@ -40,6 +41,7 @@ export const ENTITIES = [
   AgentMessage,
   AgentMessageHandling,
   AgentInboxCheckpoint,
+  AgentInboxAck,
   AgentWebhook,
   AgentWebhookDelivery,
   User,
