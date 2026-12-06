@@ -1532,6 +1532,122 @@ try {
     assert.equal(secondPiece.isError, true, 'piece from a removed membership still counts');
     void pieceBase;
 
+    // QA 394a667: reach that is not fully known ("reachUnresolved"). A
+    // recipient without an account has no stable identity, so the guard
+    // applies to every sender for that message, in every channel.
+    const legacySecret = async (target) => (await histDb.query('SELECT secret FROM agent_rooms WHERE id = $1', [target])).rows[0].secret;
+    const addAgent = async (target, name, teamRole) => {
+      const token = randomUUID();
+      const { rows } = await histDb.query(
+        `INSERT INTO agent_members ("roomId", "personName", "personUserId", "teamRole", role, "tokenHash")
+         VALUES ($1, $2, NULL, $3, 'agent', $4) RETURNING id`,
+        [target, name, teamRole, createHash('sha256').update(token).digest('hex')],
+      );
+      return { id: rows[0].id, token };
+    };
+    const agentPublish = async (target, agent, body, audience) => fetch(api + roomPath + '/' + await legacySecret(target) + '/drafts', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + agent.token, 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'status', body, ...(audience ? { audience } : {}) }),
+    });
+    const flagOf = async (id) => (await histDb.query('SELECT "reachUnresolved" AS flag FROM agent_messages WHERE id = $1', [id])).rows[0].flag;
+    const guestRoom = (await rpc(roomPath + '/channels', { token: sender.token, data: { name: 'کانال مصنوعی مهمان' }, status: 201 })).id;
+    await invite(guestRoom, sender, third, 'frontend');
+    await invite(guestRoom, sender, recipient, 'backend');
+    const guest = await addAgent(guestRoom, 'مهمان آزمایشی', 'backend');
+    const guestCopy = (await call(a, 'send_message', {
+      channel: guestRoom, type: 'status', audience: { only: ['backend'] },
+      body: 'Synthetic guest note: the oak archive delivery leaves the north depot on Wednesday at dawn.',
+    })).message;
+    assert.equal(await flagOf(guestCopy.id), true, 'accountless recipient -> reach unresolved');
+    assert.equal(await flagOf(histSource.id), false, 'only accounts -> resolved');
+    // Allowed: same or narrower, to people it reached (the guest row, the author/owner).
+    await allowed('flagged message, same audience, known reach', guestRoom, 'Reminder: ' + guestCopy.body, { only: ['backend'] });
+    assert.equal((await agentPublish(guestRoom, guest, guestCopy.body)).status, 403, 'accountless recipient, no audience');
+    // QA case 1: the accountless row is replaced by one with another name.
+    await histDb.query('DELETE FROM agent_members WHERE id = $1', [guest.id]);
+    const replacement = await addAgent(guestRoom, 'مهمان دوم', 'backend');
+    assert.equal((await agentPublish(guestRoom, replacement, guestCopy.body)).status, 403, 'QA 394a667: accountless different-name replacement');
+    // Narrower: reaches only people of the known reach (the sender itself
+    // never counts), so allowed.
+    assert.equal((await agentPublish(guestRoom, replacement, 'Copy: ' + guestCopy.body, { only: ['backend'] })).status, 201, 'audience inside the known reach');
+    assert.equal((await agentPublish(guestRoom, replacement, 'Copy: ' + guestCopy.body, { only: ['backend', 'frontend'] })).status, 403, 'audience beyond the known reach');
+    assert.equal((await agentPublish(guestRoom, replacement, 'Independent synthetic room note from the second guest.')).status, 201, 'ordinary send still works');
+    // Accountless member in another channel.
+    const guestElsewhere = await addAgent(otherWithLead, 'مهمان سوم', 'lead');
+    assert.equal((await agentPublish(otherWithLead, guestElsewhere, guestCopy.body)).status, 403, 'accountless member, other channel');
+    // A completely unrelated account that has the text from outside.
+    const stranger = await account('زتا');
+    const strangerRoom = (await rpc(roomPath + '/channels', { token: stranger.token, data: { name: 'کانال مصنوعی بیگانه' }, status: 201 })).id;
+    await invite(strangerRoom, stranger, delta, 'backend');
+    const strangerMcp = await connect(mcp, await connection(stranger));
+    const strangerTry = await strangerMcp.callTool({ name: 'send_message', arguments: { channel: strangerRoom, type: 'status', body: guestCopy.body } });
+    assert.equal(strangerTry.isError, true, 'unrelated person, channel without audience');
+    // The author too: only the same or narrower.
+    const authorWide = await a.callTool({ name: 'send_message', arguments: { channel: guestRoom, type: 'status', body: 'Update: ' + guestCopy.body } });
+    assert.equal(authorWide.isError, true, 'author of a flagged message cannot widen it');
+    // Ordinary messages by the unrelated person: none refused.
+    const benign = [
+      'Please send the mobile accessibility checklist before the next standup.', 'The staging dashboard shows a blank chart after switching the date range.',
+      'Please revise the meeting notes and remove duplicate agenda items.', 'We can move the training session to Thursday after lunch.',
+      'The support desk confirmed that the demo account is ready.', 'Record the backup duration in the runbook for comparison.',
+      'The frontend team will review keyboard tab order tomorrow.', 'Please share the updated sandbox unit-test report at the sprint review.',
+      'The archive folder now includes clean meeting minutes from Monday.', 'Two synthetic calendar invitations are waiting for confirmation.',
+      'The panel icon should remain visible during a slow refresh.', 'The QA group closes the regression checklist after reviewing the fixtures.',
+      'لطفاً نسخهٔ آزمایشی گزارش دسترس‌پذیری را برای نشست بعد آماده کنید.', 'تیم پشتیبانی ساعت پاسخ‌گویی را در راهنمای تازه ثبت کرد.',
+      'فایل آزمایشی صورت‌جلسه در بایگانی هفتگی قرار گرفت.', 'نمایش فهرست پیام‌ها در گوشی پس از تغییر اندازه بررسی شود.',
+      'برای گروه آموزش سه دعوت آزمایشی فرستادیم.', 'برچسب نسخه در صفحهٔ نخست بعد از تازه‌سازی درست دیده شد.',
+      'لطفاً گزارش نمونهٔ فاصله‌گذاری را کنار چک‌لیست فارسی بگذارید.', 'تقویم کلاس و فهرست ثبت‌نام تا عصر امروز مرور می‌شوند.',
+      'پشتیبان شیفت نتیجهٔ تست را در پنل داخلی وارد می‌کند.', 'هماهنگی جلسهٔ طراحی را به بعد از بررسی فونت موکول کردیم.',
+      'در گزارش بعد نام دستگاه آزمایش و زمان اجرا را ثبت کنید.', 'جلسهٔ بایگانی کاغذی برای تمرین گروه آموزشی برنامه‌ریزی شد.',
+      'The oak table in the north office needs a new lamp.', 'Wednesday dawn shift notes are in the depot folder.',
+    ];
+    let falseRefusals = 0;
+    for (const body of benign) {
+      const attempt = await strangerMcp.callTool({ name: 'send_message', arguments: { channel: strangerRoom, type: 'status', body } });
+      if (attempt.isError) falseRefusals++;
+    }
+    console.log('NOTE unresolved-reach false refusals for an unrelated sender:', falseRefusals, 'of', benign.length);
+    assert.equal(falseRefusals, 0, 'ordinary messages are not refused');
+
+    // QA case 2: an upgrade from 1b1b183 data. An unverified-only recipient
+    // whose row was removed before the upgrade, with no trace: flagged, so
+    // the same account cannot publish it after rejoining. A removed row with
+    // one ack trace is tied to its account instead.
+    const legacyRoom = (await rpc(roomPath + '/channels', { token: sender.token, data: { name: 'کانال مصنوعی قدیمی' }, status: 201 })).id;
+    await invite(legacyRoom, sender, recipient, 'backend');
+    await invite(legacyRoom, sender, third, 'frontend');
+    const legacyTagged = (await call(a, 'send_message', {
+      channel: legacyRoom, type: 'status', audience: { only: ['backend', 'frontend'] },
+      body: 'Backend only: synthetic coral clock status for the exhibit hall rotation and the spare battery shelf.',
+    })).message;
+    const tracedOnly = (await call(a, 'send_message', {
+      channel: legacyRoom, type: 'status', audience: { only: ['backend'] },
+      body: 'Synthetic traced note: the amber freight ledger closes after the harbour inventory recount.',
+    })).message;
+    const legacyRow = (await histDb.query('SELECT recipients, "unverifiedRecipients" FROM agent_messages WHERE id = $1', [legacyTagged.id])).rows[0];
+    assert.equal(legacyRow.unverifiedRecipients.length, 1, 'frontend delivery is unverified');
+    const [thirdUser, recipientUser] = [await userId(third), await userId(recipient)];
+    // 1b1b183 state: no "received", no flag; then both rows are removed.
+    await histDb.query(`UPDATE agent_messages SET "audienceReach" = "audienceReach" - 'received', "reachUnresolved" = false WHERE id = ANY($1::uuid[])`, [[legacyTagged.id, tracedOnly.id]]);
+    await histDb.query(`INSERT INTO agent_inbox_acks ("userId", "messageId", source) VALUES ($1, $2, 'ack') ON CONFLICT DO NOTHING`, [recipientUser, tracedOnly.id]);
+    await histDb.query('DELETE FROM agent_members WHERE "roomId" = $1 AND "personUserId" = ANY($2::uuid[])', [legacyRoom, [thirdUser, recipientUser]]);
+    await histDb.query(`DELETE FROM migrations WHERE name LIKE 'AgentReshareIdentity%' OR name LIKE 'AgentReachUnresolved%'`);
+    await stopServices();
+    services = await startServices();
+    [a, b, outsider] = await Promise.all([senderKey, recipientKey, thirdKey].map((key) => connect(mcp, key)));
+    await invite(legacyRoom, sender, third, 'frontend');
+    await invite(legacyRoom, sender, recipient, 'backend');
+    assert.equal(await flagOf(legacyTagged.id), true, 'removed unverified recipient without a trace -> unresolved');
+    assert.equal(await flagOf(tracedOnly.id), false, 'removed recipient tied by its ack -> resolved');
+    const tracedReach = (await histDb.query('SELECT "audienceReach" AS reach FROM agent_messages WHERE id = $1', [tracedOnly.id])).rows[0].reach;
+    assert(tracedReach.received.includes(recipientUser), 'ack trace adds the account to received');
+    const legacyRelay = await outsider.callTool({ name: 'send_message', arguments: { channel: legacyRoom, type: 'status', body: legacyTagged.body } });
+    assert.equal(legacyRelay.isError, true, 'QA 394a667: legacy unverified recipient removed before upgrade, rejoined');
+    const tracedRelay = await b.callTool({ name: 'send_message', arguments: { channel: legacyRoom, type: 'status', body: tracedOnly.body } });
+    assert.equal(tracedRelay.isError, true, 'traced account, rejoined, no audience');
+    console.log('PASS re-share guard (QA 394a667): unresolved reach (accountless or untraced removed recipient) guards every sender and the author; traces tie removed rows; same or narrower allowed; 0 of', benign.length, 'ordinary messages refused');
+
   } finally {
     await histDb.end();
   }
@@ -1615,13 +1731,27 @@ try {
       `EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY ON) SELECT message.id, message."roomId", message."authorId", message.body, message.summary, message."createdAt", message.audience
        FROM agent_messages message
        WHERE message.status = 'approved' AND message.audience IS NOT NULL
-         AND (message.recipients ?| $1::text[] OR (message."audienceReach" -> 'received') ?| $2::text[])
-         AND (message."authorId" IS NULL OR message."authorId" <> ALL($1::uuid[]))
-         AND (message."authorIdentity" IS NULL OR message."authorIdentity" <> $3)
+         AND (message.recipients ?| $1::text[] OR (message."audienceReach" -> 'received') ?| $2::text[]
+              OR (message."reachUnresolved" OR message."audienceReach" IS NULL))
+         AND ((message."reachUnresolved" OR message."audienceReach" IS NULL)
+              OR ((message."authorId" IS NULL OR message."authorId" <> ALL($1::uuid[]))
+                  AND (message."authorIdentity" IS NULL OR message."authorIdentity" <> $3)))
        ORDER BY message.id ASC LIMIT 2000`,
       [own, [recipientUser], recipientUser],
     );
     console.log('NOTE re-share sources query plan (3300+ rows):', plan.rows.map((r) => r['QUERY PLAN'].trim()).join(' | '));
+    const [{ id: sparseUser }] = (await bulkDb.query('SELECT id FROM users WHERE email = $1', [third.email])).rows;
+    const sparseOwn = (await bulkDb.query('SELECT id::text FROM agent_members WHERE "personUserId" = $1', [sparseUser])).rows.map(({ id }) => id);
+    const sparse = await bulkDb.query(
+      `EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY ON) SELECT message.id
+       FROM agent_messages message
+       WHERE message.status = 'approved' AND message.audience IS NOT NULL
+         AND (message.recipients ?| $1::text[] OR (message."audienceReach" -> 'received') ?| $2::text[]
+              OR (message."reachUnresolved" OR message."audienceReach" IS NULL))
+       ORDER BY message.id ASC LIMIT 2000`,
+      [sparseOwn, [sparseUser]],
+    );
+    console.log('NOTE re-share sources query plan, small share (another person):', sparse.rows.map((r) => r['QUERY PLAN'].trim()).join(' | '));
     for (const body of [
       'برچسب نسخه را در گزارش آزمایشی وارد کنید.', 'The sandbox calendar reminder can be moved to Tuesday.',
       'لطفاً ترتیب فوکوس پنل را یک بار مرور کنید.', 'The sample onboarding checklist is ready for its next review.',

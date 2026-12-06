@@ -169,6 +169,15 @@ export class AgentMessage {
   @Column({ type: 'varchar', length: 160, nullable: true, select: false })
   authorIdentity!: string | null;
 
+  /**
+   * A recipient of this audience message has no stable identity (a member
+   * without an account, or a removed row no trace could tie to an account).
+   * The re-share guard then applies to every sender, in every channel, not
+   * only to known recipients. Internal, never returned.
+   */
+  @Column({ type: 'boolean', default: false, select: false })
+  reachUnresolved!: boolean;
+
   @Column({ type: 'uuid', nullable: true, select: false })
   idempotencyKey!: string | null;
 

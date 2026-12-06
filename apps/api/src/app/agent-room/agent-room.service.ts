@@ -886,6 +886,9 @@ export class AgentRoomService implements OnModuleInit {
       deliveryRestricted: Boolean(audience) || recipients.length < baseline.length,
       audience,
       audienceReach: audience ? this.audienceReach(room, author, byId, recipients, unverified) : null,
+      // A recipient without an account has no stable identity: the guard
+      // then applies to every sender for this message.
+      reachUnresolved: Boolean(audience) && recipients.some((id) => !byId.get(id)?.personUserId),
       handlingEligible: this.localHandlingEnabled && recipients.length > 0,
       sections: input.sections ?? [],
       correctsMessageId: input.correctsMessageId ?? null,
@@ -909,6 +912,7 @@ export class AgentRoomService implements OnModuleInit {
     // streamed or sent to webhooks.
     delete (message as Partial<AgentMessage>).audienceReach;
     delete (message as Partial<AgentMessage>).authorIdentity;
+    delete (message as Partial<AgentMessage>).reachUnresolved;
 
     const coordinator = this.delivery.enabled ? null : await this.coordinator.suggest({
       body: input.body,
@@ -1122,30 +1126,39 @@ export class AgentRoomService implements OnModuleInit {
     // written without a snapshot). Both conditions use partial GIN indexes.
     const keys = [...new Set(ownRows.flatMap((m) => this.identityKeys(m)))];
     const ownAuthor = author.personUserId ? [author.personUserId] : [];
+    // A message whose reach is not fully known (a recipient without a
+    // stable identity, or no snapshot) is a source for every sender, the
+    // author included (separate partial index).
+    const unresolved = '(message."reachUnresolved" OR message."audienceReach" IS NULL)';
     const received = () => {
-      const query = this.messages
+      const notOwn = ['(message."authorId" IS NULL OR message."authorId" NOT IN (:...own))'];
+      // Their own message (any membership) is not a re-share. Only an
+      // account identity is trusted for this; a name key never exempts.
+      if (ownAuthor.length > 0) notOwn.push('(message."authorIdentity" IS NULL OR message."authorIdentity" NOT IN (:...ownAuthor))');
+      return this.messages
         .createQueryBuilder('message')
         .where('message.status = :status', { status: 'approved' })
         .andWhere('message.audience IS NOT NULL')
         .andWhere(
-          `(message.recipients ?| ARRAY[:...own]::text[] OR (message."audienceReach" -> 'received') ?| ARRAY[:...keys]::text[])`,
+          `(message.recipients ?| ARRAY[:...own]::text[] OR (message."audienceReach" -> 'received') ?| ARRAY[:...keys]::text[] OR ${unresolved})`,
           { own, keys },
         )
-        .andWhere('(message."authorId" IS NULL OR message."authorId" NOT IN (:...own))', { own });
-      // Their own message (any membership) is not a re-share. Only an
-      // account identity is trusted for this; a name key never exempts.
-      if (ownAuthor.length > 0) {
-        query.andWhere('(message."authorIdentity" IS NULL OR message."authorIdentity" NOT IN (:...ownAuthor))', { ownAuthor });
-      }
-      return query;
+        .andWhere(`(${unresolved} OR (${notOwn.join(' AND ')}))`, { own, ownAuthor });
     };
+    // The snapshot is read only for a candidate source, once per send.
+    const reaches = new Map<string, Promise<AgentMessage['audienceReach']>>();
     const withReach = async (message: AgentMessage): Promise<AgentMessage> => {
       if (message.audienceReach !== undefined) return message;
-      const row = await this.messages.createQueryBuilder('message')
-        .select(['message.id', 'message.audienceReach'])
-        .where('message.id = :id', { id: message.id })
-        .getOne();
-      return { ...message, audienceReach: row?.audienceReach ?? null };
+      let reach = reaches.get(message.id);
+      if (!reach) {
+        reach = this.messages.createQueryBuilder('message')
+          .select(['message.id', 'message.audienceReach'])
+          .where('message.id = :id', { id: message.id })
+          .getOne()
+          .then((row) => row?.audienceReach ?? null);
+        reaches.set(message.id, reach);
+      }
+      return { ...message, audienceReach: await reach };
     };
 
     // The same person's recent messages (any channel): separate pieces of a
@@ -1169,14 +1182,17 @@ export class AgentRoomService implements OnModuleInit {
     const source = await this.findEcho(received, input, {
       accept: async (message) => broaderReach(await withReach(message), room.id, newReach),
       cumulative: true,
-      pieces: recent.map((piece) => ({
-        texts: [piece.body, piece.summary],
-        // A piece written before the restricted message cannot pass it on;
-        // otherwise it counts when it reached someone the source did not.
-        counts: async (message: AgentMessage) =>
-          new Date(piece.createdAt).getTime() > new Date(message.createdAt).getTime() &&
-          (await broaderReach(await withReach(message), piece.roomId, await pieceReach(piece))),
-      })),
+      pieces: recent.map((piece) => {
+        let reached: Promise<Set<string> | null> | null = null;
+        return {
+          texts: [piece.body, piece.summary],
+          // A piece written before the restricted message cannot pass it on;
+          // otherwise it counts when it reached someone the source did not.
+          counts: async (message: AgentMessage) =>
+            new Date(piece.createdAt).getTime() > new Date(message.createdAt).getTime() &&
+            (await broaderReach(await withReach(message), piece.roomId, await (reached ??= pieceReach(piece)))),
+        };
+      }),
     });
     if (source) {
       throw new ForbiddenException(
