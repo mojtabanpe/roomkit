@@ -1704,7 +1704,7 @@ try {
     // no inbox_ack) + leave and rejoin of the outside person.
     await call(a, 'send_message', {
       channel: guestRoom, type: 'status', audience: { only: ['backend'] },
-      body: 'Quartz beacons line pebble harbors near linen sails and cedar crates overnight.',
+      body: 'Quartz beacons line pebble harbors near linen sails and cedar crates.',
     });
     const thirdPrompt = (await call(outsider, 'send_message', {
       channel: guestRoom, type: 'question', body: 'Quick status question for the backend team?',
@@ -1721,7 +1721,7 @@ try {
     await invite(guestRoom, sender, third, 'frontend');
     const afterPrivRejoin = await deltaNow.callTool({
       name: 'send_message',
-      arguments: { channel: otherWithFrontend, type: 'status', body: 'Linen sails and cedar crates overnight.' },
+      arguments: { channel: otherWithFrontend, type: 'status', body: 'Linen sails and cedar crates.' },
     });
     assert.equal(afterPrivRejoin.isError, true, 'QA 70190a6 (1): private reply piece still counts after leave and rejoin without inbox_ack');
 
@@ -1733,7 +1733,7 @@ try {
     await invite(openExitRoom, sender, third, 'frontend');
     await call(a, 'send_message', {
       channel: openExitRoom, type: 'status', audience: { only: ['backend'] },
-      body: 'Cobalt ferries cross mossy canals near brass pulleys and willow docks at dusk.',
+      body: 'Cobalt ferries cross mossy canals near brass pulleys and willow docks.',
     });
     const openPiece = (await call(b, 'send_message', {
       channel: openExitRoom, type: 'status', body: 'Cobalt ferries cross mossy canals.',
@@ -1742,9 +1742,44 @@ try {
     await histDb.query('DELETE FROM agent_members WHERE "roomId" = $1 AND "personUserId" = $2', [openExitRoom, await userId(third)]);
     const afterOpenLeave = await deltaNow.callTool({
       name: 'send_message',
-      arguments: { channel: otherWithFrontend, type: 'status', body: 'Brass pulleys and willow docks at dusk.' },
+      arguments: { channel: otherWithFrontend, type: 'status', body: 'Brass pulleys and willow docks.' },
     });
     assert.equal(afterOpenLeave.isError, true, 'QA 70190a6 (2): open piece still counts after leaving the first channel without returning');
+
+    // QA 97b0dd0: leaving an open channel BEFORE piece 1 is posted must NOT
+    // count piece 1 (no false refusal on piece 2). Rejoining covers later pieces.
+    const openPreExitRoom = (await rpc(roomPath + '/channels', { token: sender.token, data: { name: 'کانال باز پیش‌خروج' }, status: 201 })).id;
+    await invite(openPreExitRoom, sender, recipient, 'backend');
+    await invite(openPreExitRoom, sender, delta, 'backend');
+    await invite(openPreExitRoom, sender, third, 'frontend');
+    await call(a, 'send_message', {
+      channel: openPreExitRoom, type: 'status', audience: { only: ['backend'] },
+      body: 'Saffron lanterns warm plaster arches near basalt fountains and cypress terraces.',
+    });
+    // Outside person leaves BEFORE piece 1 is sent in openPreExitRoom.
+    await histDb.query('DELETE FROM agent_members WHERE "roomId" = $1 AND "personUserId" = $2', [openPreExitRoom, await userId(third)]);
+    await call(b, 'send_message', {
+      channel: openPreExitRoom, type: 'status', body: 'Saffron lanterns warm plaster arches.',
+    });
+    const afterPreExit = await deltaNow.callTool({
+      name: 'send_message',
+      arguments: { channel: otherWithFrontend, type: 'status', body: 'Basalt fountains and cypress terraces.' },
+    });
+    assert.notEqual(afterPreExit.isError, true, 'QA 97b0dd0: open piece sent AFTER outside person left must not cause false refusal');
+    // Rejoining openPreExitRoom makes current membership cover open pieces again.
+    await invite(openPreExitRoom, sender, third, 'frontend');
+    await call(a, 'send_message', {
+      channel: openPreExitRoom, type: 'status', audience: { only: ['backend'] },
+      body: 'Crimson awnings shade timber stalls near marble cisterns and olive courtyards.',
+    });
+    await call(b, 'send_message', {
+      channel: openPreExitRoom, type: 'status', body: 'Crimson awnings shade timber stalls.',
+    });
+    const afterRejoinOpen = await deltaNow.callTool({
+      name: 'send_message',
+      arguments: { channel: otherWithFrontend, type: 'status', body: 'Marble cisterns and olive courtyards.' },
+    });
+    assert.equal(afterRejoinOpen.isError, true, 'QA 97b0dd0: rejoined member sees open piece, so piece 2 is refused');
 
     // QA case 2: an upgrade from 1b1b183 data. An unverified-only recipient
     // whose row was removed before the upgrade, with no trace: flagged, so

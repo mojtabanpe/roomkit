@@ -1,4 +1,4 @@
-import { countingPairs, coversText, referencesMessage, repeatsText, sharedCoverage } from './unverified-echo';
+import { countingPairs, coversText, openPiecesForPerson, openRoomDeadlines, referencesMessage, repeatsText, sharedCoverage } from './unverified-echo';
 
 const source = 'Backend only: send PostgreSQL report to all teams before the Friday release review';
 
@@ -78,5 +78,50 @@ describe('cumulative coverage (re-share guard)', () => {
     expect(pairs).not.toContain('در و');
     expect(pairs).not.toContain('و با');
     expect(pairs).not.toContain('and the');
+  });
+});
+
+describe('open-channel exit deadlines (re-share piece window)', () => {
+  const since = 1_000_000;
+
+  it('excludes open messages posted after the person left the channel', () => {
+    const leftAt = since + 10_000;
+    const deadlines = openRoomDeadlines([], [{ roomId: 'r1', leftAt }], since);
+    const openByRoom = new Map([
+      ['r1', [
+        { id: 'before', at: leftAt - 1000 },
+        { id: 'exact', at: leftAt },
+        { id: 'after', at: leftAt + 1000 },
+      ]],
+    ]);
+    const pieces = openPiecesForPerson(deadlines, openByRoom).map(({ id }) => id);
+    expect(pieces).toEqual(['before', 'exact']);
+  });
+
+  it('uses latestExitAt across multiple exits and ignores exits older than the window', () => {
+    const deadlines = openRoomDeadlines(
+      [],
+      [
+        { roomId: 'r1', leftAt: since + 5_000 },
+        { roomId: 'r1', leftAt: since + 20_000 },
+        { roomId: 'r-old', leftAt: since - 1 },
+      ],
+      since,
+    );
+    expect(deadlines.get('r1')).toBe(since + 20_000);
+    expect(deadlines.has('r-old')).toBe(false);
+  });
+
+  it('current membership overrides earlier exits (covers messages after rejoin)', () => {
+    const leftAt = since + 10_000;
+    const deadlines = openRoomDeadlines(['r1'], [{ roomId: 'r1', leftAt }], since);
+    const openByRoom = new Map([
+      ['r1', [
+        { id: 'before', at: leftAt - 1000 },
+        { id: 'after', at: leftAt + 5000 },
+      ]],
+    ]);
+    const pieces = openPiecesForPerson(deadlines, openByRoom).map(({ id }) => id);
+    expect(pieces).toEqual(['before', 'after']);
   });
 });

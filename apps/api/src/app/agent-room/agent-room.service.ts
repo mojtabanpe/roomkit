@@ -32,7 +32,7 @@ import {
   isUnverifiedFor,
   parseDeliveryEventId,
 } from './agent-delivery-event';
-import { countingPairs, coversText, normalize, repeatsText, wordPairs } from './unverified-echo';
+import { countingPairs, coversText, normalize, openPiecesForPerson, openRoomDeadlines, repeatsText, wordPairs } from './unverified-echo';
 import {
   audienceKey,
   AudienceInput,
@@ -1250,34 +1250,49 @@ export class AgentRoomService implements OnModuleInit {
       const accounts = people.filter((key) => !key.startsWith('member:'));
       const accountless = people.filter((key) => key.startsWith('member:')).map((key) => key.slice(7));
       const [rows, owned, exits] = await Promise.all([
-        this.members.createQueryBuilder('member')
-          .select(['member.id', 'member.roomId', 'member.personUserId', 'member.personName'])
-          .where('member."personUserId" IN (:...accounts)', { accounts: accounts.length ? accounts : [NO_ID] })
-          .orWhere('member.id IN (:...rowIds)', { rowIds: [NO_ID, ...accountless] })
-          .getMany(),
-        this.rooms.find({ where: { ownerUserId: In(accounts.length ? accounts : [NO_ID]) }, select: { id: true, ownerUserId: true } }),
+        this.messages.query(
+          `SELECT id, "roomId", "personUserId", "personName" FROM agent_members
+           WHERE "personUserId" = ANY($1::uuid[]) OR id = ANY($2::uuid[])`,
+          [accounts.length ? accounts : [NO_ID], accountless.length ? accountless : [NO_ID]],
+        ) as Promise<Array<Pick<AgentMember, 'id' | 'roomId' | 'personUserId' | 'personName'>>>,
+        accounts.length === 0 ? [] : this.messages.query(
+          'SELECT id, "ownerUserId" FROM agent_rooms WHERE "ownerUserId" = ANY($1::uuid[])',
+          [accounts],
+        ) as Promise<Array<{ id: string; ownerUserId: string | null }>>,
         this.exitsOf(accounts),
       ]);
-      const persons = new Map(people.map((key) => [key, { key, members: [] as string[], idents: new Set<string>(), rooms: new Set<string>(), owned: [] as string[] }]));
+      const persons = new Map(people.map((key) => [key, {
+        key,
+        members: [] as string[],
+        idents: new Set<string>(),
+        currentRooms: new Set<string>(),
+        exits: [] as Array<{ roomId: string; leftAt: Date }>,
+        owned: [] as string[],
+      }]));
       for (const m of rows) {
         const person = persons.get(this.personKey(m));
         if (!person) continue;
         person.members.push(m.id);
-        person.rooms.add(m.roomId);
+        person.currentRooms.add(m.roomId);
         for (const key of this.identityKeys(m)) person.idents.add(key);
       }
       // Removed rows: their id still names this person in old recipients;
-      // a channel left in the last hour still showed them its open messages.
+      // a channel left in the last hour still showed them its open messages
+      // sent at or before their latest exit (createdAt <= latestExitAt).
       for (const exit of exits) {
         const person = persons.get(exit.personUserId);
         if (!person) continue;
         person.members.push(exit.memberId);
-        if (new Date(exit.leftAt).getTime() > since.getTime()) person.rooms.add(exit.roomId);
+        person.exits.push({ roomId: exit.roomId, leftAt: exit.leftAt });
       }
       for (const key of accounts) persons.get(key)?.idents.add(key);
       for (const r of owned) if (r.ownerUserId) persons.get(r.ownerUserId)?.owned.push(r.id);
-      const list = [...persons.values()].map((p) => ({ ...p, idents: [...p.idents], rooms: [...p.rooms] }));
-      const roomIds = [...new Set(list.flatMap((p) => p.rooms))];
+      const sinceMs = since.getTime();
+      const list = [...persons.values()].map((p) => {
+        const roomUntil = openRoomDeadlines(p.currentRooms, p.exits, sinceMs);
+        return { key: p.key, members: p.members, idents: [...p.idents], roomUntil, owned: p.owned };
+      });
+      const roomIds = [...new Set(list.flatMap((p) => [...p.roomUntil.keys()]))];
       const shares = '(x."wordPairs" && $PAIRS::text[] OR x."wordPairs" IS NULL)';
       const hitList = list.map(({ key, members, idents, owned }) => ({ key, members, idents, owned }));
       const [open, restricted] = await Promise.all([
@@ -1324,21 +1339,33 @@ export class AgentRoomService implements OnModuleInit {
           [JSON.stringify(hitList), since, RECIPIENT_PIECES, accounts.length ? accounts : [NO_ID], windowPairs],
         ) as Promise<Array<{ key: string; id: string; createdAt: Date }>>,
       ]);
-      // Per person: merge their channels' open windows with their own
-      // restricted hits, newest RECIPIENT_PIECES.
+      // Per person: merge their channels' open windows (bounded by latest exit
+      // when no longer a member) with their own restricted hits, newest RECIPIENT_PIECES.
       const openByRoom = new Map<string, Array<{ id: string; at: number }>>();
-      for (const row of open) openByRoom.set(row.room, [...(openByRoom.get(row.room) ?? []), { id: row.id, at: new Date(row.createdAt).getTime() }]);
+      for (const row of open) {
+        let bucket = openByRoom.get(row.room);
+        if (!bucket) { bucket = []; openByRoom.set(row.room, bucket); }
+        bucket.push({ id: row.id, at: new Date(row.createdAt).getTime() });
+      }
       const hitsByPerson = new Map<string, Array<{ id: string; at: number }>>();
-      for (const row of restricted) hitsByPerson.set(row.key, [...(hitsByPerson.get(row.key) ?? []), { id: row.id, at: new Date(row.createdAt).getTime() }]);
+      for (const row of restricted) {
+        let bucket = hitsByPerson.get(row.key);
+        if (!bucket) { bucket = []; hitsByPerson.set(row.key, bucket); }
+        bucket.push({ id: row.id, at: new Date(row.createdAt).getTime() });
+      }
       const byPerson = new Map<string, string[]>();
       const merged = new Map<string, string[]>();
       for (const p of list) {
-        const parts = [...p.rooms.map((room) => openByRoom.get(room) ?? []), hitsByPerson.get(p.key) ?? []];
-        const signature = p.rooms.slice().sort().join(',') + '|' + (hitsByPerson.get(p.key) ?? []).map(({ id }) => id).join(',');
+        const roomSig = [...p.roomUntil.entries()]
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([r, u]) => (u === Number.POSITIVE_INFINITY ? r : `${r}@${u}`))
+          .join(',');
+        const signature = roomSig + '|' + (hitsByPerson.get(p.key) ?? []).map(({ id }) => id).join(',');
         let ids = merged.get(signature);
         if (!ids) {
           const seen = new Map<string, number>();
-          for (const part of parts) for (const { id, at } of part) seen.set(id, at);
+          for (const { id, at } of openPiecesForPerson(p.roomUntil, openByRoom)) seen.set(id, at);
+          for (const { id, at } of hitsByPerson.get(p.key) ?? []) seen.set(id, at);
           ids = [...seen].sort((x, y) => y[1] - x[1]).slice(0, RECIPIENT_PIECES).map(([id]) => id);
           merged.set(signature, ids);
         }
@@ -1554,9 +1581,13 @@ export class AgentRoomService implements OnModuleInit {
     if (recipientIds.size === 0) return;
 
     const userIds = new Set<string>();
+    const memberIdsByUser = new Map<string, string[]>();
     for (const member of members) {
-      if (!member.personUserId || member.personUserId === authorUserId) continue;
-      if (recipientIds.has(member.id)) {
+      if (!member.personUserId) continue;
+      let own = memberIdsByUser.get(member.personUserId);
+      if (!own) { own = []; memberIdsByUser.set(member.personUserId, own); }
+      own.push(member.id);
+      if (member.personUserId !== authorUserId && recipientIds.has(member.id)) {
         userIds.add(member.personUserId);
       }
     }
@@ -1564,7 +1595,7 @@ export class AgentRoomService implements OnModuleInit {
 
     const unverifiedUsers = new Set<string>();
     for (const userId of userIds) {
-      const own = members.filter((member) => member.personUserId === userId).map(({ id }) => id);
+      const own = memberIdsByUser.get(userId) ?? [];
       const unverified = isUnverifiedFor(message, own);
       if (unverified) unverifiedUsers.add(userId);
       const subject = this.userStreams.get(userId);

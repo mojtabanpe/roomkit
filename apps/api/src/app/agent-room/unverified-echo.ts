@@ -151,3 +151,45 @@ export function coversText(
   const { share, covered, words } = sharedCoverage(source, candidates);
   return words >= ECHO_MIN_SOURCE_WORDS && share >= ECHO_MIN_COVERAGE && covered >= ECHO_MIN_COVERED_WORDS;
 }
+
+/**
+ * Per-person upper bound (`createdAt <= until`) for open messages in each
+ * channel of the re-share piece window. A current membership covers all open
+ * messages up to now (`Infinity`); a channel only known through
+ * `agent_member_exits` covers only messages sent at or before the person's
+ * latest exit within the window, so messages posted after leaving never cause
+ * false refusals.
+ */
+export function openRoomDeadlines(
+  currentRooms: Iterable<string>,
+  exits: Iterable<{ roomId: string; leftAt: Date | number | string }>,
+  sinceMs: number,
+): Map<string, number> {
+  const until = new Map<string, number>();
+  for (const roomId of currentRooms) until.set(roomId, Number.POSITIVE_INFINITY);
+  for (const exit of exits) {
+    const leftMs = typeof exit.leftAt === 'number' ? exit.leftAt : new Date(exit.leftAt).getTime();
+    if (leftMs <= sinceMs) continue;
+    const prev = until.get(exit.roomId);
+    if (prev === undefined || leftMs > prev) until.set(exit.roomId, leftMs);
+  }
+  return until;
+}
+
+/** Open-channel pieces visible to one person given their per-room deadlines. */
+export function openPiecesForPerson(
+  roomUntil: Map<string, number>,
+  openByRoom: Map<string, Array<{ id: string; at: number }>>,
+): Array<{ id: string; at: number }> {
+  const out: Array<{ id: string; at: number }> = [];
+  for (const [room, until] of roomUntil) {
+    const items = openByRoom.get(room);
+    if (!items || items.length === 0) continue;
+    if (until === Number.POSITIVE_INFINITY) {
+      for (const item of items) out.push(item);
+    } else {
+      for (const item of items) if (item.at <= until) out.push(item);
+    }
+  }
+  return out;
+}
