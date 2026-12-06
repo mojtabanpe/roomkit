@@ -50,6 +50,12 @@ export interface AgentMessageAudienceReach {
   people: string[];
   author: string | null;
   owner: string | null;
+  /**
+   * Identities of every recipient, also `unverified` ones (user id; for a
+   * member without an account `member:<id>` and `name:<roomId>:<name>`), so
+   * the re-share guard finds what a person received with any membership.
+   */
+  received?: string[];
 }
 
 @Entity('agent_messages')
@@ -154,6 +160,14 @@ export class AgentMessage {
    */
   @Column({ type: 'jsonb', nullable: true, select: false })
   audienceReach!: AgentMessageAudienceReach | null;
+
+  /**
+   * Stable identity of the author for the re-share guard: RoomKit user id,
+   * or `name:<roomId>:<lower-case name>` for a member without an account.
+   * Survives a removed member row. Internal, never returned.
+   */
+  @Column({ type: 'varchar', length: 160, nullable: true, select: false })
+  authorIdentity!: string | null;
 
   @Column({ type: 'uuid', nullable: true, select: false })
   idempotencyKey!: string | null;

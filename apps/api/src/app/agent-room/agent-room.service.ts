@@ -32,7 +32,7 @@ import {
   isUnverifiedFor,
   parseDeliveryEventId,
 } from './agent-delivery-event';
-import { coversText, repeatsText, wordPairs } from './unverified-echo';
+import { coversText, normalize, repeatsText, wordPairs } from './unverified-echo';
 import {
   audienceKey,
   AudienceInput,
@@ -872,6 +872,7 @@ export class AgentRoomService implements OnModuleInit {
       roomId: room.id,
       authorId: author.id,
       authorName: author.personName,
+      authorIdentity: this.authorIdentityOf(author),
       type: input.type,
       status: 'approved',
       body: input.body,
@@ -907,6 +908,7 @@ export class AgentRoomService implements OnModuleInit {
     // Internal to the re-share guard (person and owner ids): never returned,
     // streamed or sent to webhooks.
     delete (message as Partial<AgentMessage>).audienceReach;
+    delete (message as Partial<AgentMessage>).authorIdentity;
 
     const coordinator = this.delivery.enabled ? null : await this.coordinator.suggest({
       body: input.body,
@@ -967,6 +969,29 @@ export class AgentRoomService implements OnModuleInit {
     return member.personUserId ?? 'member:' + member.id;
   }
 
+  /**
+   * Stable identities of a member for finding what a person received or
+   * wrote with any membership (current, earlier or removed): the RoomKit
+   * user id; a member without an account has no stable identity, so both
+   * its row (`member:<id>`) and its name in that channel count (safe side:
+   * a same-named member without an account in that channel is treated as
+   * the same person when looking for sources and pieces, never for reach).
+   */
+  private identityKeys(member: Pick<AgentMember, 'id' | 'roomId' | 'personUserId' | 'personName'>): string[] {
+    return member.personUserId
+      ? [member.personUserId]
+      : ['member:' + member.id, this.nameIdentity(member)];
+  }
+
+  private nameIdentity(member: Pick<AgentMember, 'roomId' | 'personName'>): string {
+    return 'name:' + member.roomId + ':' + member.personName.trim().toLowerCase();
+  }
+
+  /** Stored on every message as `authorIdentity`. */
+  private authorIdentityOf(member: Pick<AgentMember, 'roomId' | 'personUserId' | 'personName'>): string {
+    return member.personUserId ?? this.nameIdentity(member);
+  }
+
   /** Who an audience message reaches now, at send time (see `audienceReach`). */
   private audienceReach(
     room: AgentRoom,
@@ -978,7 +1003,11 @@ export class AgentRoomService implements OnModuleInit {
     const tagged = new Set(unverified);
     const members = recipients.filter((id) => !tagged.has(id));
     const people = [...new Set(members.map((id) => byId.get(id)).filter((m): m is AgentMember => Boolean(m)).map((m) => this.personKey(m)))];
-    return { members, people, author: this.personKey(author), owner: room.ownerUserId ?? null };
+    const received = [...new Set(recipients
+      .map((id) => byId.get(id))
+      .filter((m): m is AgentMember => Boolean(m))
+      .flatMap((m) => this.identityKeys(m)))];
+    return { members, people, author: this.personKey(author), owner: room.ownerUserId ?? null, received };
   }
 
   /**
@@ -1087,13 +1116,37 @@ export class AgentRoomService implements OnModuleInit {
       return keys;
     };
 
-    const received = () =>
-      this.messages
+    // Sources: every audience message this person received with any
+    // membership, current, earlier or removed (stable identities in
+    // audienceReach.received; current rows also by recipients for rows
+    // written without a snapshot). Both conditions use partial GIN indexes.
+    const keys = [...new Set(ownRows.flatMap((m) => this.identityKeys(m)))];
+    const ownAuthor = author.personUserId ? [author.personUserId] : [];
+    const received = () => {
+      const query = this.messages
         .createQueryBuilder('message')
         .where('message.status = :status', { status: 'approved' })
         .andWhere('message.audience IS NOT NULL')
-        .andWhere('message.recipients ?| ARRAY[:...own]::text[]', { own })
+        .andWhere(
+          `(message.recipients ?| ARRAY[:...own]::text[] OR (message."audienceReach" -> 'received') ?| ARRAY[:...keys]::text[])`,
+          { own, keys },
+        )
         .andWhere('(message."authorId" IS NULL OR message."authorId" NOT IN (:...own))', { own });
+      // Their own message (any membership) is not a re-share. Only an
+      // account identity is trusted for this; a name key never exempts.
+      if (ownAuthor.length > 0) {
+        query.andWhere('(message."authorIdentity" IS NULL OR message."authorIdentity" NOT IN (:...ownAuthor))', { ownAuthor });
+      }
+      return query;
+    };
+    const withReach = async (message: AgentMessage): Promise<AgentMessage> => {
+      if (message.audienceReach !== undefined) return message;
+      const row = await this.messages.createQueryBuilder('message')
+        .select(['message.id', 'message.audienceReach'])
+        .where('message.id = :id', { id: message.id })
+        .getOne();
+      return { ...message, audienceReach: row?.audienceReach ?? null };
+    };
 
     // The same person's recent messages (any channel): separate pieces of a
     // restricted text are added up with the new message.
@@ -1103,7 +1156,10 @@ export class AgentRoomService implements OnModuleInit {
         'message.id', 'message.roomId', 'message.audience', 'message.audienceReach',
         'message.recipients', 'message.body', 'message.summary', 'message.createdAt',
       ])
-      .where('message."authorId" IN (:...own)', { own })
+      // Any membership of this person (also a removed one) by identity.
+      .where('(message."authorIdentity" IN (:...authorKeys) OR message."authorId" IN (:...own))', {
+        authorKeys: [this.authorIdentityOf(author), ...ownAuthor], own,
+      })
       .andWhere('message.status = :status', { status: 'approved' })
       .andWhere('message."createdAt" > :since', { since: new Date(Date.now() - 60 * 60 * 1000) })
       .orderBy('message.createdAt', 'DESC')
@@ -1111,7 +1167,7 @@ export class AgentRoomService implements OnModuleInit {
       .getMany();
 
     const source = await this.findEcho(received, input, {
-      accept: (message) => broaderReach(message, room.id, newReach),
+      accept: async (message) => broaderReach(await withReach(message), room.id, newReach),
       cumulative: true,
       pieces: recent.map((piece) => ({
         texts: [piece.body, piece.summary],
@@ -1119,7 +1175,7 @@ export class AgentRoomService implements OnModuleInit {
         // otherwise it counts when it reached someone the source did not.
         counts: async (message: AgentMessage) =>
           new Date(piece.createdAt).getTime() > new Date(message.createdAt).getTime() &&
-          (await broaderReach(message, piece.roomId, await pieceReach(piece))),
+          (await broaderReach(await withReach(message), piece.roomId, await pieceReach(piece))),
       })),
     });
     if (source) {
@@ -1188,25 +1244,33 @@ export class AgentRoomService implements OnModuleInit {
       return coversText(sourceText, [...texts, ...earlier]) && !coversText(sourceText, earlier);
     };
 
-    // 2. Text: every source message, read in keyset pages (no cap).
-    let after: { createdAt: Date; id: string } | null = null;
+    const candidatePairs = allPairs ?? wordPairs(texts);
+    const sharesPair = (sourceText: string) => {
+      const words = normalize(sourceText);
+      for (let i = 0; i + 1 < words.length; i++) if (candidatePairs.has(words[i] + ' ' + words[i + 1])) return true;
+      return false;
+    };
+
+    // 2. Text: every source message, read in keyset pages by primary key
+    //    (no sort, no cap), as raw rows (no entity hydration).
+    const pageSize = 2000;
+    let afterId: string | null = null;
     for (;;) {
       const page = base()
         .select([
-          'message.id', 'message.roomId', 'message.authorId', 'message.body',
-          'message.summary', 'message.createdAt', 'message.audience', 'message.audienceReach',
+          'message.id AS id', 'message.roomId AS "roomId"', 'message.authorId AS "authorId"',
+          'message.body AS body', 'message.summary AS summary', 'message.createdAt AS "createdAt"',
+          'message.audience AS audience',
         ])
-        .orderBy('message.createdAt', 'ASC')
-        .addOrderBy('message.id', 'ASC')
-        .take(500);
-      if (after) {
-        page.andWhere(
-          '(message."createdAt" > :afterAt OR (message."createdAt" = :afterAt AND message.id > :afterId))',
-          { afterAt: after.createdAt, afterId: after.id },
-        );
-      }
-      const rows = await page.getMany();
-      for (const message of rows) {
+        .orderBy('message.id', 'ASC')
+        .limit(pageSize);
+      if (afterId) page.andWhere('message.id > :afterId', { afterId });
+      const rows = await page.getRawMany<Pick<AgentMessage, 'id' | 'roomId' | 'authorId' | 'body' | 'summary' | 'createdAt' | 'audience'>>();
+      for (const row of rows) {
+        const message = row as AgentMessage;
+        // Exact pre-filter: every match (a run, trigrams, a whole short
+        // source, or coverage) needs at least one shared word pair.
+        if (!sharesPair(message.body) && !(message.summary && sharesPair(message.summary))) continue;
         const repeated = texts.some(
           (text) =>
             typeof text === 'string' &&
@@ -1217,9 +1281,8 @@ export class AgentRoomService implements OnModuleInit {
           (message.summary ? await covers(message, message.summary) : false);
         if (matched && (await accept(message))) return message;
       }
-      if (rows.length < 500) return null;
-      const last = rows[rows.length - 1];
-      after = { createdAt: last.createdAt, id: last.id };
+      if (rows.length < pageSize) return null;
+      afterId = rows[rows.length - 1].id;
     }
   }
 
@@ -1442,6 +1505,7 @@ export class AgentRoomService implements OnModuleInit {
                 roomId: channel.room.id,
                 authorId: channel.member.id,
                 authorName: channel.member.personName,
+                authorIdentity: this.authorIdentityOf(channel.member),
                 approvedByUserId: userId,
                 type: 'answer',
                 status: 'approved',

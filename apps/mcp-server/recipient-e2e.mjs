@@ -1482,8 +1482,14 @@ try {
     await allowed('rejoined person, other channel', otherWithLead, 'Copy: ' + histSource.body, { only: ['lead'] });
 
     // The snapshot is internal: never in tool or panel output.
-    assert(!JSON.stringify(await call(b, 'read_messages', { channel: history, limit: 100 })).includes('audienceReach'));
-    assert(!JSON.stringify(await rpc(roomPath + '/channels/' + history + '/dashboard', { token: sender.token })).includes('audienceReach'));
+    const plainSend = JSON.stringify(await call(a, 'send_message', { channel: history, type: 'status', body: 'Plain status check after the drills.' }));
+    const readOut = JSON.stringify(await call(b, 'read_messages', { channel: history, limit: 100 }));
+    for (const field of ['audienceReach', 'authorIdentity']) {
+      assert(!plainSend.includes(field), 'send output: ' + field);
+      assert(!readOut.includes(field), 'read output: ' + field);
+    }
+    const dashOut = JSON.stringify(await rpc(roomPath + '/channels/' + history + '/dashboard', { token: sender.token }));
+    assert(!dashOut.includes('audienceReach') && !dashOut.includes('authorIdentity'), 'panel output');
     // Backfill for audience rows stored before the column existed.
     const stored = (await histDb.query('SELECT "audienceReach" FROM agent_messages WHERE id = $1', [ownerSource.id])).rows[0].audienceReach;
     assert.deepEqual(stored.members, [(await histDb.query(
@@ -1498,10 +1504,38 @@ try {
     assert.deepEqual(backfilled.members, stored.members, 'backfill: verified recipients');
     assert.deepEqual(backfilled.people, stored.people, 'backfill: person keys');
     assert.equal(backfilled.owner, stored.owner, 'backfill: owner (unchanged since)');
+
+    // QA 1b1b183: the re-sharer itself (a verified recipient) leaves the
+    // origin and rejoins with a new member row: what it received with the
+    // old row is still a source (by account), in the origin and elsewhere.
+    const recipientRow = async (target) => (await histDb.query(
+      'SELECT id FROM agent_members WHERE "roomId" = $1 AND "personUserId" = $2', [target, await userId(recipient)])).rows[0]?.id;
+    const oldRow = await recipientRow(history);
+    await histDb.query('DELETE FROM agent_members WHERE id = $1', [oldRow]);
+    await invite(history, sender, recipient, 'backend');
+    assert.notEqual(await recipientRow(history), oldRow, 'rejoined with a new member row');
+    assert(!(await seen(b, history, histSource.id)), 'rejoined re-sharer no longer sees the original');
+    for (const [label, target] of [['origin', history], ['other channel', otherWithLead]]) {
+      const attempt = await reshare(target, histSource.body);
+      assert.equal(attempt.isError, true, 'QA 1b1b183: rejoined re-sharer, no audience, ' + label);
+    }
+    // Pieces written with the removed row still add up (author identity).
+    const pieceBase = (await call(a, 'send_message', {
+      channel: history, type: 'status', audience: { only: ['backend'] },
+      body: 'Synthetic rejoin drill: the indigo parcel tracker exports nightly totals into the cedar reporting vault.',
+    })).message;
+    const before = await recipientRow(history);
+    await call(b, 'send_message', { channel: history, type: 'status', body: 'Side note: indigo parcel tracker exports soon.' });
+    await histDb.query('DELETE FROM agent_members WHERE id = $1', [before]);
+    await invite(history, sender, recipient, 'backend');
+    const secondPiece = await reshare(history, 'Nightly totals go into the cedar reporting vault.');
+    assert.equal(secondPiece.isError, true, 'piece from a removed membership still counts');
+    void pieceBase;
+
   } finally {
     await histDb.end();
   }
-  console.log('PASS re-share guard (QA c9fce7b): reach fixed at send time: late member, role up/down, owner change, unverified recipient, leave and rejoin; snapshot internal and backfilled');
+  console.log('PASS re-share guard (QA c9fce7b): reach fixed at send time: late member, role up/down, owner change, unverified recipient, leave and rejoin (recipient and re-sharer, also pieces); snapshot internal and backfilled');
 
   // Load: 400 newer audience messages to the same person; the oldest is still
   // found by reference and by text, with no recency window.
@@ -1544,6 +1578,72 @@ try {
   assert((await call(b, 'send_message', { channel, type: 'status', body: 'Independent status after the load: deployment checklist done.' })).message.id);
   reshareTimes.push(Date.now() - reshareUnrelated);
   console.log('PASS re-share guard with 401 audience messages: oldest and crowd items refused (id, text); ms', JSON.stringify(reshareTimes));
+
+  // QA 1b1b183 load: 3300 restricted messages to the same person in three
+  // channels (with snapshots), then ordinary sends; median under 200 ms.
+  const bulkDb = new pg.Client({ connectionString: database.href });
+  await bulkDb.connect();
+  const bulkTimes = [];
+  try {
+    const [{ id: recipientUser }] = (await bulkDb.query('SELECT id FROM users WHERE email = $1', [recipient.email])).rows;
+    const [{ id: senderUser }] = (await bulkDb.query('SELECT id FROM users WHERE email = $1', [sender.email])).rows;
+    const rooms = (await bulkDb.query(
+      `SELECT s."roomId" FROM agent_members s JOIN agent_members r ON r."roomId" = s."roomId"
+       WHERE s."personUserId" = $1 AND r."personUserId" = $2 GROUP BY s."roomId" HAVING count(*) = 1 ORDER BY s."roomId" LIMIT 3`,
+      [senderUser, recipientUser],
+    )).rows.map(({ roomId }) => roomId);
+    assert.equal(rooms.length, 3);
+    for (const room of rooms) {
+      const inserted = await bulkDb.query(
+        `INSERT INTO agent_messages ("roomId","authorId","authorName","authorIdentity",type,status,body,recipients,"deliveryRestricted",audience,"audienceReach","createdAt","publishedAt")
+         SELECT s."roomId", s.id, s."personName", s."personUserId"::text, 'status', 'approved',
+                'bulk restricted sample ' || n || ' key' || md5(n::text), jsonb_build_array(r.id), true,
+                jsonb_build_object('only', jsonb_build_array(r."teamRole")),
+                jsonb_build_object('members', jsonb_build_array(r.id), 'people', jsonb_build_array(r."personUserId"),
+                  'author', s."personUserId", 'owner', room."ownerUserId", 'received', jsonb_build_array(r."personUserId")),
+                now() + n * interval '1 millisecond', now() + n * interval '1 millisecond'
+         FROM agent_members s JOIN agent_members r ON r."roomId" = s."roomId" JOIN agent_rooms room ON room.id = s."roomId"
+         CROSS JOIN generate_series(1, 1100) n
+         WHERE s."roomId" = $1 AND s."personUserId" = $2 AND r."personUserId" = $3 RETURNING id`,
+        [room, senderUser, recipientUser],
+      );
+      assert.equal(inserted.rowCount, 1100);
+    }
+    await bulkDb.query('ANALYZE agent_messages');
+    const own = (await bulkDb.query('SELECT id::text FROM agent_members WHERE "personUserId" = $1', [recipientUser])).rows.map(({ id }) => id);
+    const plan = await bulkDb.query(
+      `EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY ON) SELECT message.id, message."roomId", message."authorId", message.body, message.summary, message."createdAt", message.audience
+       FROM agent_messages message
+       WHERE message.status = 'approved' AND message.audience IS NOT NULL
+         AND (message.recipients ?| $1::text[] OR (message."audienceReach" -> 'received') ?| $2::text[])
+         AND (message."authorId" IS NULL OR message."authorId" <> ALL($1::uuid[]))
+         AND (message."authorIdentity" IS NULL OR message."authorIdentity" <> $3)
+       ORDER BY message.id ASC LIMIT 2000`,
+      [own, [recipientUser], recipientUser],
+    );
+    console.log('NOTE re-share sources query plan (3300+ rows):', plan.rows.map((r) => r['QUERY PLAN'].trim()).join(' | '));
+    for (const body of [
+      'برچسب نسخه را در گزارش آزمایشی وارد کنید.', 'The sandbox calendar reminder can be moved to Tuesday.',
+      'لطفاً ترتیب فوکوس پنل را یک بار مرور کنید.', 'The sample onboarding checklist is ready for its next review.',
+      'تنظیمات آزمایشی آموزش چک شد.', 'Save the accessibility review notes in the synthetic workspace.',
+      'Load check seven: the queue dashboard is green.', 'Load check eight: retro notes are filed.',
+      'Load check nine: the design review moved to Friday.',
+    ]) {
+      const started = Date.now();
+      assert((await call(b, 'send_message', { channel, type: 'status', body })).message.id, body);
+      bulkTimes.push(Date.now() - started);
+    }
+    const started = Date.now();
+    const crowdRefused = await b.callTool({ name: 'send_message', arguments: { channel, type: 'status', body: 'Forward: bulk restricted sample 777 key' + createHash('md5').update('777').digest('hex') } });
+    bulkTimes.push(Date.now() - started);
+    assert.equal(crowdRefused.isError, true, 'bulk item re-share refused under load');
+  } finally {
+    await bulkDb.end();
+  }
+  const sortedBulk = bulkTimes.slice(0, -1).sort((x, y) => x - y);
+  const bulkMedian = sortedBulk[Math.floor(sortedBulk.length / 2)];
+  console.log('PASS re-share guard with 3300 more audience messages in three channels: ordinary send median', bulkMedian, 'ms, p95', sortedBulk[Math.ceil(sortedBulk.length * 0.95) - 1], 'ms; all', JSON.stringify(bulkTimes));
+  assert(bulkMedian < 200, 'median send under 200 ms with 3300 restricted rows: ' + bulkMedian);
 
   // 8. Local Client Bridges against simulated endpoints (Antigravity, Claude Code Channel, Generic HTTP)
   const sidecarConfig = JSON.parse(
