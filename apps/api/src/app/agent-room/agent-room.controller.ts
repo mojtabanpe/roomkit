@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Post,
@@ -128,6 +129,7 @@ export class AgentRoomController {
 
   /** Full hidden dashboard: queue, history, members, and live counters. */
   @Get('dashboard')
+  @Header('Cache-Control', 'private, no-store')
   @UseGuards(RoomSecretGuard, JwtAuthGuard)
   dashboard(@Req() request: AgentRoomRequest & RequestWithUser) {
     return this.service.dashboard(request.agentRoom!, request.user!.id);

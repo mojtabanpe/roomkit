@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# One-time TLS bootstrap on the VPS. Run from /opt/roomkit, once, before the
-# first `docker compose up -d`:
+# One-time TLS bootstrap on a new VPS. The operator supplies approved
+# ROOMKIT_RELEASE_*_IMAGE values. This starts only the web service.
 #
 #   ./init-letsencrypt.sh you@example.com
 #
@@ -54,4 +54,4 @@ echo "==> requesting the real certificate"
 echo "==> reloading nginx with the issued certificate"
 "${COMPOSE[@]}" exec web nginx -s reload
 
-echo "done — now bring the rest up: ${COMPOSE[*]} up -d"
+echo "done — start application services through the managed roomkit-release entrypoint"

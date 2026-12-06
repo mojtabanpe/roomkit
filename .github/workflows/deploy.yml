@@ -1,18 +1,29 @@
 name: Deploy
 
-# Runs only after CI went green on master, so a red build never reaches
-# roomkit.ir. workflow_dispatch is the manual escape hatch (also used to
-# re-deploy the current master without pushing a commit).
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [master]
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Publish images for review, release an approved master revision, or roll back the approved API and MCP pair
+        type: choice
+        options: [publish, publish_rollback, release, rollback]
+        default: publish
+        required: true
+      rollback_revision:
+        description: Full compatible rollback SHA, required for the rollback operation
+        type: string
+        required: false
 
 permissions:
   contents: read
-  packages: write
+
+defaults:
+  run:
+    shell: bash
 
 concurrency:
   group: deploy-production
@@ -20,18 +31,18 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io
+  ROLLBACK_REVISION: 37d3f30952b05099bd4233fab2034bd0b3f90bc2
 
 jobs:
   build:
-    # For workflow_run, github.sha is already the tested commit, but be explicit
-    # so the manual path and the automatic path build the same thing.
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' &&
+      (inputs.operation == 'publish' || inputs.operation == 'publish_rollback')
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     strategy:
-      # The web image is the edge and contains all three Angular bundles:
-      # web, dashboard and tenant. The api and the stateless MCP adapter are
-      # separate runtime images; the adapter lives in apps/mcp-server but
-      # publishes as roomkit-mcp.
       matrix:
         include:
           - app: api
@@ -43,7 +54,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ inputs.operation == 'publish_rollback' && env.ROLLBACK_REVISION || github.sha }}
+
+      - id: source
+        run: echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v3
 
@@ -57,11 +71,11 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/${{ github.repository }}-${{ matrix.app }}
-          tags: |
-            type=raw,value=latest
-            type=raw,value=${{ github.event.workflow_run.head_sha || github.sha }}
+          tags: type=raw,value=${{ steps.source.outputs.revision }}
+          labels: org.opencontainers.image.revision=${{ steps.source.outputs.revision }}
 
-      - uses: docker/build-push-action@v6
+      - id: image
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: ${{ matrix.dockerfile }}
@@ -71,160 +85,100 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,scope=${{ matrix.app }},mode=max
 
+      - name: Record built digest
+        env:
+          SERVICE: ${{ matrix.app }}
+          SHA: ${{ steps.source.outputs.revision }}
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          printf '%s %s %s\n' "$SHA" "$SERVICE" "$IMAGE_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$SERVICE" = web ]; then
+            bundle=$(git archive --format=tar "$SHA" deploy/ | sha256sum | cut -d ' ' -f1)
+            printf '%s bundle sha256:%s\n' "$SHA" "$bundle" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   deploy:
-    needs: build
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' &&
+       (inputs.operation == 'release' || inputs.operation == 'rollback'))
     runs-on: ubuntu-latest
-    # Add required reviewers to this environment in repo settings if you want a
-    # manual gate before production.
     environment: production
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Select managed request
+        id: request
+        env:
+          OPERATION: ${{ inputs.operation || 'release' }}
+          REQUESTED_ROLLBACK: ${{ inputs.rollback_revision }}
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          case "$OPERATION" in
+            release) sha=$RELEASE_SHA ;;
+            rollback)
+              sha=$REQUESTED_ROLLBACK
+              if [ "$sha" != "$ROLLBACK_REVISION" ]; then
+                echo "::error::Not the compatible rollback revision" >&2
+                exit 1
+              fi
+              ;;
+            *) exit 1 ;;
+          esac
+          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Expected a full commit SHA" >&2
+            exit 1
+          fi
+          printf 'operation=%s\nrevision=%s\n' "$OPERATION" "$sha" >> "$GITHUB_OUTPUT"
 
       - name: Configure SSH
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
         run: |
-          # Named explicitly, because an unset secret is an empty string and
-          # every later step then fails with something unrelated-looking.
-          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY; do
+          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS; do
             if [ -z "${!name}" ]; then
               echo "::error::repository secret $name is not set" >&2
               exit 1
             fi
           done
-
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
 
-          if ! ssh-keyscan -p "$SSH_PORT" "$SSH_HOST" >> ~/.ssh/known_hosts; then
-            echo "::error::could not reach $SSH_HOST:$SSH_PORT over SSH" >&2
-            exit 1
+      - name: Check server approval before deployment
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          OPERATION: ${{ steps.request.outputs.operation }}
+          SHA: ${{ steps.request.outputs.revision }}
+        run: |
+          ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/id_deploy -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+            "roomkit-release check $OPERATION $SHA"
+
+      - uses: actions/checkout@v4
+        if: steps.request.outputs.operation == 'release'
+        with:
+          ref: ${{ steps.request.outputs.revision }}
+
+      - name: Apply approved deployment
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          OPERATION: ${{ steps.request.outputs.operation }}
+          SHA: ${{ steps.request.outputs.revision }}
+        run: |
+          ssh_args=(-T -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/id_deploy -p "$SSH_PORT" "$SSH_USER@$SSH_HOST")
+          if [ "$OPERATION" = release ]; then
+            git archive --format=tar "$SHA" deploy/ | \
+              ssh "${ssh_args[@]}" "roomkit-release release $SHA"
+          else
+            ssh "${ssh_args[@]}" "roomkit-release rollback $SHA"
           fi
-
-      - name: Sync deploy files
-        env:
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_USER: ${{ secrets.SSH_USER }}
-          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
-        run: |
-          rsync -az --delete \
-            -e "ssh -i ~/.ssh/id_deploy -p $SSH_PORT" \
-            --exclude '.env' \
-            --exclude '.env.bak.*' \
-            --exclude 'monitoring/file_sd/gam*.json' \
-            --exclude 'monitoring/grafana/dashboards/gam/*' \
-            deploy/ "$SSH_USER@$SSH_HOST:/opt/roomkit/"
-
-      - name: Pull images and restart the stack
-        env:
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_USER: ${{ secrets.SSH_USER }}
-          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
-          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-          REPO: ${{ github.repository }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GHCR_USER: ${{ github.actor }}
-        run: |
-          ssh -i ~/.ssh/id_deploy -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
-            REGISTRY="$REGISTRY" REPO="$REPO" SHA="$SHA" \
-            GHCR_USER="$GHCR_USER" GHCR_TOKEN="$GHCR_TOKEN" \
-            'bash -euo pipefail -s' <<'REMOTE'
-            cd /opt/roomkit
-
-            echo "$GHCR_TOKEN" | docker login "$REGISTRY" -u "$GHCR_USER" --password-stdin
-
-            # Pin this deploy to the exact commit; .env keeps every other
-            # setting. The image lines are rewritten in place so a rollback is
-            # just editing SHA here and re-running.
-            sed -i -e "/^API_IMAGE=/d" -e "/^WEB_IMAGE=/d" -e "/^MCP_IMAGE=/d" .env
-            {
-              echo "API_IMAGE=$REGISTRY/$REPO-api:$SHA"
-              echo "WEB_IMAGE=$REGISTRY/$REPO-web:$SHA"
-              echo "MCP_IMAGE=$REGISTRY/$REPO-mcp:$SHA"
-            } >> .env
-
-            # Pull only our GHCR-hosted app images; Docker Hub images (postgres,
-            # livekit, certbot) are already present on the VPS and Docker Hub
-            # returns 403 from this host.
-            docker compose -f compose.prod.yaml pull api web mcp
-            docker compose -f compose.prod.yaml up -d --remove-orphans
-
-            # Monitoring stack (Prometheus + Grafana + exporters). Runs on its
-            # own compose file so LiveKit/api/web are never restarted by it.
-            if [ -f /opt/roomkit/monitoring/compose.monitoring.yaml ]; then
-              docker compose -f /opt/roomkit/monitoring/compose.monitoring.yaml \
-                --env-file /opt/roomkit/.env up -d
-              # prometheus.yml / rules.yml are bind mounts: `up -d` does not
-              # notice edits, so ask Prometheus to re-read them.
-              curl -fsS -X POST http://127.0.0.1:9090/-/reload \
-                || echo "::warning::prometheus reload failed"
-            fi
-
-            # Existing installations may have a certificate issued before the
-            # dashboard and tenant subdomains existed. Expand it automatically
-            # once both DNS records resolve; missing DNS is reported without
-            # taking the already-running public site down.
-            domains_ready=true
-            for domain in dashboard.roomkit.ir tenant.roomkit.ir turn.roomkit.ir grafana.roomkit.ir; do
-              if ! getent ahostsv4 "$domain" >/dev/null 2>&1; then
-                echo "TLS expansion skipped: $domain has no DNS record yet"
-                domains_ready=false
-              fi
-            done
-
-            if [ "$domains_ready" = true ]; then
-              docker compose -f compose.prod.yaml run --rm \
-                --entrypoint certbot certbot certonly \
-                --webroot -w /var/www/certbot \
-                --cert-name roomkit.ir --expand --keep-until-expiring \
-                --non-interactive --agree-tos \
-                -d roomkit.ir \
-                -d www.roomkit.ir \
-                -d dashboard.roomkit.ir \
-                -d tenant.roomkit.ir \
-                -d livekit.roomkit.ir \
-                -d turn.roomkit.ir \
-                -d grafana.roomkit.ir
-              docker compose -f compose.prod.yaml exec -T web nginx -s reload
-            fi
-
-            docker image prune -f
-          REMOTE
-
-      - name: Verify the site answers
-        env:
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_USER: ${{ secrets.SSH_USER }}
-          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
-        run: |
-          ssh -i ~/.ssh/id_deploy -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
-            'for i in $(seq 1 20); do
-               healthy=true
-               # GET /mcp/probe reaches the adapter without a token and must
-               # answer 405; a 404/502 means nginx is not proxying it yet.
-               for target in \
-                 "roomkit.ir /api/ 200 api" \
-                 "roomkit.ir / 200 public-web" \
-                 "roomkit.ir /mcp/probe 405 mcp" \
-                 "roomkit.ir /mcp 405 mcp-fixed" \
-                 "dashboard.roomkit.ir / 200 dashboard" \
-                 "tenant.roomkit.ir / 200 tenant"; do
-                 set -- $target
-                 code=$(curl -sk -o /dev/null -w "%{http_code}" -H "Host: $1" "https://localhost$2" || true)
-                 if [ "$code" != "$3" ]; then
-                   healthy=false
-                   echo "$4 is not ready yet (HTTP $code, expected $3)"
-                 fi
-               done
-               [ "$healthy" = true ] && echo "api, mcp and all frontends are up" && exit 0
-               sleep 3
-             done
-             echo "production health check failed" >&2
-             docker compose -f /opt/roomkit/compose.prod.yaml logs --tail=50 api web mcp >&2
-             exit 1'

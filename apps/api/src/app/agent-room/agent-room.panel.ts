@@ -159,6 +159,18 @@ export function renderAgentRoomPanel(roomName: string): string {
     border: 1px solid rgba(59,116,255,.25); padding: 4px 9px; border-radius: 8px;
   }
   .chip.rec { color: #9ef0c9; background: rgba(25,195,177,.08); border-color: rgba(25,195,177,.25); }
+  .chip.warn { color: #ffd59e; background: rgba(255,170,60,.08); border-color: rgba(255,170,60,.3); }
+  .chip.aud { color: #e5ccff; background: rgba(160,90,255,.1); border-color: rgba(160,90,255,.3); }
+  .compose { margin-bottom: 16px; }
+  .compose textarea, .compose select {
+    width: 100%; box-sizing: border-box; background: rgba(255,255,255,.03); color: inherit;
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px; font: inherit;
+  }
+  .compose textarea { min-height: 90px; resize: vertical; }
+  .compose .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  .compose label { font-size: 13px; display: inline-flex; gap: 6px; align-items: center; }
+  .compose .roles { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+  .compose .roles[hidden] { display: none; }
   .actions { margin-top: 16px; display: flex; gap: 10px; justify-content: flex-start; }
   .empty {
     margin-top: 8px; text-align: center; padding: 44px 20px; color: var(--muted);
@@ -253,13 +265,37 @@ export function renderAgentRoomPanel(roomName: string): string {
   <main id="main" hidden>
     <div class="tabs" id="tabs">
       <button class="tab active" data-tab="messages">پیام‌ها <span class="count" id="count-messages">۰</span></button>
+      <button class="tab" data-tab="escalations">نیازمند رسیدگی من <span class="count" id="count-escalations">۰</span></button>
       <button class="tab" data-tab="members">اعضا <span class="count" id="count-members">۰</span></button>
       <button class="tab" data-tab="connect">اتصال ایجنت</button>
       <button class="tab" data-tab="guide">راهنمای اتصال</button>
     </div>
 
-    <section class="section active" id="tab-messages"></section>
+    <section class="section active" id="tab-messages">
+      <div class="card compose" id="compose">
+        <h2>ارسال پیام</h2>
+        <textarea id="compose-body" maxlength="8000" placeholder="متن پیام…"></textarea>
+        <div class="row">
+          <select id="compose-type" style="width:auto">
+            <option value="status">وضعیت</option>
+            <option value="question">پرسش</option>
+            <option value="announcement">اطلاعیه</option>
+            <option value="change">تغییر</option>
+            <option value="blocker">مانع</option>
+            <option value="decision">تصمیم</option>
+          </select>
+          <label><input type="radio" name="compose-mode" value="all" checked> همهٔ اعضا</label>
+          <label><input type="radio" name="compose-mode" value="only"> فقط این نقش‌ها</label>
+          <label><input type="radio" name="compose-mode" value="exclude"> به‌جز این نقش‌ها</label>
+        </div>
+        <div class="roles" id="compose-roles" hidden></div>
+        <p class="muted" id="compose-hint" hidden>نقش‌هایی که بیرون از انتخاب شما هستند پیام را در هیچ مسیری نمی‌گیرند.</p>
+        <div class="row"><button class="primary" id="compose-send">ارسال</button><span class="muted" id="compose-result"></span></div>
+      </div>
+      <div id="message-list"></div>
+    </section>
     <section class="section" id="tab-members"></section>
+    <section class="section" id="tab-escalations"></section>
     <section class="section" id="tab-connect"></section>
     <section class="section" id="tab-guide">
       <div class="guide">
@@ -322,6 +358,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
   var sections = {
     messages: document.getElementById('tab-messages'),
     members: document.getElementById('tab-members'),
+    escalations: document.getElementById('tab-escalations'),
     connect: document.getElementById('tab-connect'),
     guide: document.getElementById('tab-guide')
   };
@@ -396,6 +433,87 @@ node apps/mcp-server/listener-demo.mjs</pre>
     accountChip.textContent = email ? 'خروج — ' + email : 'ورود';
     accountChip.title = email ? 'خروج از حساب' : 'ورود به حساب';
   }
+  var statusLabels = { delivered: 'تحویل شد', unverified: 'تحویل تأییدنشده', replied: 'پاسخ داد' };
+  function audienceChip(audience) {
+    var only = (audience.only || []).map(teamLabel).join('، ');
+    var exclude = (audience.exclude || []).map(teamLabel).join('، ');
+    var text = only ? 'فقط: ' + only : '';
+    if (exclude) text += (text ? ' — ' : '') + 'به‌جز: ' + exclude;
+    return '<span class="chip aud">مخاطبان انتخابی: ' + esc(text) + '</span>';
+  }
+  function channelRoles(data) {
+    var seen = {};
+    (data.members || []).forEach(function (member) {
+      if (member.teamRole) seen[String(member.teamRole).toLowerCase()] = true;
+    });
+    return Object.keys(seen).sort();
+  }
+  function renderCompose(data) {
+    var box = document.getElementById('compose-roles');
+    var roleList = channelRoles(data);
+    var key = roleList.join(',');
+    if (box.dataset.roles === key) return;
+    var checked = {};
+    var inputs = box.querySelectorAll('input');
+    for (var i = 0; i < inputs.length; i++) if (inputs[i].checked) checked[inputs[i].value] = true;
+    box.dataset.roles = key;
+    box.innerHTML = roleList.map(function (role) {
+      return '<label><input type="checkbox" value="' + esc(role) + '"' + (checked[role] ? ' checked' : '') + '> ' + esc(teamLabel(role)) + '</label>';
+    }).join('');
+  }
+  function composeMode() {
+    var picked = document.querySelector('input[name="compose-mode"]:checked');
+    return picked ? picked.value : 'all';
+  }
+  function syncCompose() {
+    var mode = composeMode();
+    document.getElementById('compose-roles').hidden = mode === 'all';
+    document.getElementById('compose-hint').hidden = mode === 'all';
+  }
+  function sendCompose() {
+    var bodyEl = document.getElementById('compose-body');
+    var resultEl = document.getElementById('compose-result');
+    var body = bodyEl.value.trim();
+    if (!body) { toast('متن پیام خالی است.', true); return; }
+    var payload = { type: document.getElementById('compose-type').value, body: body };
+    var mode = composeMode();
+    if (mode !== 'all') {
+      var roles = [];
+      var inputs = document.getElementById('compose-roles').querySelectorAll('input:checked');
+      for (var i = 0; i < inputs.length; i++) roles.push(inputs[i].value);
+      if (!roles.length) { toast('دست‌کم یک نقش انتخاب کنید.', true); return; }
+      payload.audience = {};
+      payload.audience[mode] = roles;
+    }
+    var button = document.getElementById('compose-send');
+    button.disabled = true;
+    fetch(base + '/messages', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
+      body: JSON.stringify(payload)
+    })
+      .then(function (response) {
+        return response.json().then(function (data) {
+          if (!response.ok) {
+            var text = Array.isArray(data.message) ? data.message.join(' ') : data.message;
+            throw new Error(text || 'ارسال ناموفق بود.');
+          }
+          return data;
+        });
+      })
+      .then(function (data) {
+        bodyEl.value = '';
+        var count = (data.message && data.message.recipients || []).length;
+        var unverified = (data.message && data.message.unverifiedRecipients || []).length;
+        resultEl.textContent = 'ارسال شد به ' + count + ' گیرنده' + (unverified ? ' (' + unverified + ' تأییدنشده)' : '') + '. وضعیت هر گیرنده روی کارت پیام است.';
+        toast('پیام ارسال شد.');
+        load();
+      })
+      .catch(function (error) {
+        toast(typeof error.message === 'string' ? error.message : 'ارسال ناموفق بود.', true);
+      })
+      .then(function () { button.disabled = false; });
+  }
   function typeLabel(type) { return types[type] || type; }
   function teamLabel(role) { return roles[role] || role; }
 
@@ -405,11 +523,27 @@ node apps/mcp-server/listener-demo.mjs</pre>
     var mentions = (message.mentionNames || []).map(function (name) {
       return '<span class="chip">منشن: ' + esc(name) + '</span>';
     }).join('');
+    var unverifiedNames = message.unverifiedRecipientNames || [];
     var recipients = (message.recipientNames || []).map(function (name) {
-      return '<span class="chip rec">گیرنده: ' + esc(name) + '</span>';
+      var tag = unverifiedNames.indexOf(name) >= 0 ? ' (تأییدنشده)' : '';
+      return '<span class="chip rec">گیرنده: ' + esc(name) + esc(tag) + '</span>';
     }).join('');
+    if (unverifiedNames.length) {
+      recipients += '<span class="chip" title="دو مدل تحویل دربارهٔ این گیرنده‌ها هم‌نظر نبودند؛ ایجنت آن‌ها فقط پیام را به مالکش ارجاع می‌دهد.">تحویل تأییدنشده</span>';
+    }
+    if (message.audience) recipients = audienceChip(message.audience) + recipients;
+    if (message.recipientStatuses) {
+      recipients = (message.audience ? audienceChip(message.audience) : '') +
+        message.recipientStatuses.map(function (item) {
+          return '<span class="chip rec' + (item.status === 'unverified' ? ' warn' : '') + '">' +
+            esc(item.name || '—') + ' (' + esc(teamLabel(item.teamRole || '')) + '): ' + esc(statusLabels[item.status] || item.status) + '</span>';
+        }).join('');
+    }
+    if (message.ownerView) {
+      recipients += '<span class="chip warn" title="شما مالک کانال هستید؛ این پیام برای نقش شما ارسال نشده و ایجنت شما آن را دریافت نکرده است.">دید مالک کانال</span>';
+    }
     var team = message.authorTeamRole ? teamLabel(message.authorTeamRole) : '';
-    return '<div class="card">' +
+    return '<div class="card" id="message-' + esc(message.id) + '">' +
       '<div class="card-head">' +
         '<div class="avatar">' + esc(initial) + '</div>' +
         '<div><div class="who">' + esc(author) + '</div>' +
@@ -417,6 +551,8 @@ node apps/mcp-server/listener-demo.mjs</pre>
         '<span class="type approved">' + esc(typeLabel(message.type)) + '</span>' +
         '<span class="time">' + esc(when(message.createdAt)) + '</span>' +
       '</div>' +
+      (message.replyToMessageId ? '<a class="muted" href="#message-' +
+        esc(message.replyToMessageId) + '">پاسخ ایجنت به پیام اصلی</a>' : '') +
       (message.summary ? '<div class="summary">' + esc(message.summary) + '</div>' : '') +
       '<div class="body">' + esc(message.body) + '</div>' +
       '<div class="chips">' + mentions + recipients + '</div>' +
@@ -425,7 +561,7 @@ node apps/mcp-server/listener-demo.mjs</pre>
 
   function renderMessages(data) {
     var list = data.messages || [];
-    sections.messages.innerHTML = list.length
+    document.getElementById('message-list').innerHTML = list.length
       ? '<div class="cards">' + list.map(function (m) { return messageCard(m); }).join('') + '</div>'
       : '<div class="empty">هنوز پیامی در اتاق نیست.</div>';
   }
@@ -496,6 +632,26 @@ node apps/mcp-server/listener-demo.mjs</pre>
       sections[key].className = 'section' + (key === state.tab ? ' active' : '');
     });
 
+    var escalations = data.escalations || [];
+    document.getElementById('count-escalations').textContent = String(escalations.length);
+    if (state.tab === 'escalations') {
+      sections.escalations.innerHTML = escalations.length
+        ? '<p class="muted">ارجاع‌های ایجنت شما فقط در حساب شما نمایش داده می‌شوند.</p><div class="cards">' +
+          escalations.map(function (message) {
+            var reasonHtml = message.reason
+              ? '<div class="muted" style="margin-top:8px"><strong>دلیل ارجاع:</strong> ' + esc(message.reason) + '</div>'
+              : '';
+            var draftHtml = message.draftReply
+              ? '<div style="margin-top:8px;padding:10px;border-radius:10px;background:rgba(15,118,110,0.06);white-space:pre-wrap;overflow-wrap:anywhere"><strong>پیش‌نویس پیشنهادی ایجنت:</strong><br>' + esc(message.draftReply) + '</div>'
+              : '';
+            return '<article class="card"><strong>' + esc(message.authorName) +
+              '</strong><div class="muted">' + esc(when(message.createdAt)) +
+              '</div><p style="white-space:pre-wrap;overflow-wrap:anywhere">' +
+              esc(message.body) + '</p>' + reasonHtml + draftHtml + '</article>';
+          }).join('') + '</div>'
+        : '<div class="empty">ایجنت هنوز پیامی را برای رسیدگی به شما ارجاع نداده است.</div>';
+    }
+    renderCompose(data);
     if (state.tab === 'messages') renderMessages(data);
     if (state.tab === 'members') renderMembers(data);
     if (state.tab === 'connect') renderConnect(data);
@@ -666,6 +822,9 @@ node apps/mcp-server/listener-demo.mjs</pre>
     if (copyMcp) copyMcpUrl(copyMcp);
   });
 
+  document.getElementById('compose-send').addEventListener('click', sendCompose);
+  var modeInputs = document.querySelectorAll('input[name="compose-mode"]');
+  for (var m = 0; m < modeInputs.length; m++) modeInputs[m].addEventListener('change', syncCompose);
   document.getElementById('refresh').addEventListener('click', load);
   document.getElementById('save-token').addEventListener('click', function () {
     var value = document.getElementById('token').value.trim();

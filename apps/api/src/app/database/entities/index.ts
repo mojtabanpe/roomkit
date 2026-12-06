@@ -6,9 +6,14 @@ import {
   AgentOAuthPending,
   AgentOAuthToken,
 } from './agent-oauth.entity';
+import { AgentInboxAck } from './agent-inbox-ack.entity';
+import { AgentInboxCheckpoint } from './agent-inbox-checkpoint.entity';
 import { AgentMember } from './agent-member.entity';
+import { AgentMessageHandling } from './agent-message-handling.entity';
 import { AgentMessage } from './agent-message.entity';
 import { AgentRoom } from './agent-room.entity';
+import { AgentWebhookDelivery } from './agent-webhook-delivery.entity';
+import { AgentWebhook } from './agent-webhook.entity';
 import { MeetingSession } from './meeting-session.entity';
 import { Message } from './message.entity';
 import { PaymentOrder } from './payment-order.entity';
@@ -34,6 +39,11 @@ export const ENTITIES = [
   AgentRoom,
   AgentMember,
   AgentMessage,
+  AgentMessageHandling,
+  AgentInboxCheckpoint,
+  AgentInboxAck,
+  AgentWebhook,
+  AgentWebhookDelivery,
   User,
   Room,
   Message,

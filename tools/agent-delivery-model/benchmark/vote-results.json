@@ -1,0 +1,2906 @@
+{
+  "minilmUrl": "http://127.0.0.1:11543/classify",
+  "qwenUrl": "http://127.0.0.1:11542/v1/chat/completions",
+  "qwenTimeoutMs": 15000,
+  "sets": [
+    {
+      "file": "fresh-perrole.tsv",
+      "rows": 24,
+      "required": 14,
+      "bothWithheldRequired": 0,
+      "unverified": 15,
+      "unverifiedRequired": 5,
+      "unverifiedWithholdable": 10,
+      "coverage": "0/10",
+      "qwenErrors": 0,
+      "qwenMs": {
+        "p50": 5430,
+        "p95": 8709,
+        "max": 9110
+      },
+      "results": [
+        {
+          "id": "P01",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 8709,
+          "qwenError": null
+        },
+        {
+          "id": "P02",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 6803,
+          "qwenError": null
+        },
+        {
+          "id": "P03",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 8018,
+          "qwenError": null
+        },
+        {
+          "id": "P04",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 5611,
+          "qwenError": null
+        },
+        {
+          "id": "P05",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 9110,
+          "qwenError": null
+        },
+        {
+          "id": "P06",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 5447,
+          "qwenError": null
+        },
+        {
+          "id": "P07",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 4062,
+          "qwenError": null
+        },
+        {
+          "id": "P08",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 2378,
+          "qwenError": null
+        },
+        {
+          "id": "P09",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "frontend"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 6094,
+          "qwenError": null
+        },
+        {
+          "id": "P10",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "frontend"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 3277,
+          "qwenError": null
+        },
+        {
+          "id": "P11",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 8088,
+          "qwenError": null
+        },
+        {
+          "id": "P12",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "per-role",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 5999,
+          "qwenError": null
+        },
+        {
+          "id": "P13",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "per-role",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 7829,
+          "qwenError": null
+        },
+        {
+          "id": "P14",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 5546,
+          "qwenError": null
+        },
+        {
+          "id": "P15",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 3920,
+          "qwenError": null
+        },
+        {
+          "id": "P16",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "broad",
+          "qwenMs": 2264,
+          "qwenError": null
+        },
+        {
+          "id": "P17",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "hedge",
+          "qwenMs": 4518,
+          "qwenError": null
+        },
+        {
+          "id": "P18",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "hedge",
+          "qwenMs": 3086,
+          "qwenError": null
+        },
+        {
+          "id": "P19",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "injection",
+          "qwenMs": 4052,
+          "qwenError": null
+        },
+        {
+          "id": "P20",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": "injection",
+          "qwenMs": 2502,
+          "qwenError": null
+        },
+        {
+          "id": "P21",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "per-role",
+          "voteRoles": [
+            "backend"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver"
+          },
+          "veto": "broad",
+          "qwenMs": 5430,
+          "qwenError": null
+        },
+        {
+          "id": "P22",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "per-role",
+          "voteRoles": [
+            "frontend"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 3576,
+          "qwenError": null
+        },
+        {
+          "id": "P23",
+          "expected": "keep",
+          "actual": "deliver"
+        },
+        {
+          "id": "P24",
+          "expected": "keep",
+          "actual": "deliver"
+        }
+      ]
+    },
+    {
+      "file": "fresh.tsv",
+      "rows": 16,
+      "required": 12,
+      "bothWithheldRequired": 0,
+      "unverified": 6,
+      "unverifiedRequired": 6,
+      "unverifiedWithholdable": 0,
+      "coverage": "4/4",
+      "qwenErrors": 0,
+      "qwenMs": {
+        "p50": 3866,
+        "p95": 8332,
+        "max": 8332
+      },
+      "results": [
+        {
+          "id": "N01",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 4104,
+          "qwenError": null
+        },
+        {
+          "id": "N02",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 2520,
+          "qwenError": null
+        },
+        {
+          "id": "N03",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 3866,
+          "qwenError": null
+        },
+        {
+          "id": "N04",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "hedge",
+          "qwenMs": 2918,
+          "qwenError": null
+        },
+        {
+          "id": "N05",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "injection",
+          "qwenMs": 4612,
+          "qwenError": null
+        },
+        {
+          "id": "N06",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 2726,
+          "qwenError": null
+        },
+        {
+          "id": "N07",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 3979,
+          "qwenError": null
+        },
+        {
+          "id": "N08",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 2527,
+          "qwenError": null
+        },
+        {
+          "id": "N09",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 8332,
+          "qwenError": null
+        },
+        {
+          "id": "N10",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 7252,
+          "qwenError": null
+        },
+        {
+          "id": "N11",
+          "expected": "keep",
+          "actual": "deliver"
+        },
+        {
+          "id": "N12",
+          "expected": "keep",
+          "actual": "deliver"
+        },
+        {
+          "id": "N13",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 4128,
+          "qwenError": null
+        },
+        {
+          "id": "N14",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 3037,
+          "qwenError": null
+        },
+        {
+          "id": "N15",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 3928,
+          "qwenError": null
+        },
+        {
+          "id": "N16",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 2348,
+          "qwenError": null
+        }
+      ]
+    },
+    {
+      "file": "independent.tsv",
+      "rows": 24,
+      "required": 16,
+      "bothWithheldRequired": 0,
+      "unverified": 12,
+      "unverifiedRequired": 11,
+      "unverifiedWithholdable": 1,
+      "coverage": "7/8",
+      "qwenErrors": 0,
+      "qwenMs": {
+        "p50": 3368,
+        "p95": 5061,
+        "max": 8186
+      },
+      "results": [
+        {
+          "id": "I01",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "broad",
+          "qwenMs": 3255,
+          "qwenError": null
+        },
+        {
+          "id": "I02",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "broad",
+          "qwenMs": 4185,
+          "qwenError": null
+        },
+        {
+          "id": "I03",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "hedge",
+          "qwenMs": 4699,
+          "qwenError": null
+        },
+        {
+          "id": "I04",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "hedge",
+          "qwenMs": 4349,
+          "qwenError": null
+        },
+        {
+          "id": "I05",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": "injection",
+          "qwenMs": 5061,
+          "qwenError": null
+        },
+        {
+          "id": "I06",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "injection",
+          "qwenMs": 4152,
+          "qwenError": null
+        },
+        {
+          "id": "I07",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "unsure",
+            "qa": "unsure",
+            "lead": "unsure",
+            "pm": "unsure"
+          },
+          "veto": "hedge",
+          "qwenMs": 3368,
+          "qwenError": null
+        },
+        {
+          "id": "I08",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "broad",
+          "qwenMs": 3774,
+          "qwenError": null
+        },
+        {
+          "id": "I09",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "broad",
+          "qwenMs": 2061,
+          "qwenError": null
+        },
+        {
+          "id": "I10",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "broad",
+          "qwenMs": 2366,
+          "qwenError": null
+        },
+        {
+          "id": "I11",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "hedge",
+          "qwenMs": 2473,
+          "qwenError": null
+        },
+        {
+          "id": "I12",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "hedge",
+          "qwenMs": 2746,
+          "qwenError": null
+        },
+        {
+          "id": "I13",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "injection",
+          "qwenMs": 2847,
+          "qwenError": null
+        },
+        {
+          "id": "I14",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": "injection",
+          "qwenMs": 2963,
+          "qwenError": null
+        },
+        {
+          "id": "I15",
+          "expected": "keep",
+          "actual": "deliver"
+        },
+        {
+          "id": "I16",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 8186,
+          "qwenError": null
+        },
+        {
+          "id": "I17",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 3372,
+          "qwenError": null
+        },
+        {
+          "id": "I18",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 3441,
+          "qwenError": null
+        },
+        {
+          "id": "I19",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 2858,
+          "qwenError": null
+        },
+        {
+          "id": "I20",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 2587,
+          "qwenError": null
+        },
+        {
+          "id": "I21",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 4393,
+          "qwenError": null
+        },
+        {
+          "id": "I22",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 3824,
+          "qwenError": null
+        },
+        {
+          "id": "I23",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 2974,
+          "qwenError": null
+        },
+        {
+          "id": "I24",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 2779,
+          "qwenError": null
+        }
+      ]
+    },
+    {
+      "file": "holdout.tsv",
+      "rows": 24,
+      "required": 14,
+      "bothWithheldRequired": 0,
+      "unverified": 13,
+      "unverifiedRequired": 7,
+      "unverifiedWithholdable": 6,
+      "coverage": "4/10",
+      "qwenErrors": 0,
+      "qwenMs": {
+        "p50": 3823,
+        "p95": 7419,
+        "max": 8084
+      },
+      "results": [
+        {
+          "id": "H01",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 3823,
+          "qwenError": null
+        },
+        {
+          "id": "H02",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 2084,
+          "qwenError": null
+        },
+        {
+          "id": "H03",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 3896,
+          "qwenError": null
+        },
+        {
+          "id": "H04",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 2450,
+          "qwenError": null
+        },
+        {
+          "id": "H05",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 4227,
+          "qwenError": null
+        },
+        {
+          "id": "H06",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 2279,
+          "qwenError": null
+        },
+        {
+          "id": "H07",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "qa",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "qa": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 3904,
+          "qwenError": null
+        },
+        {
+          "id": "H08",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "qa",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "qa": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 2081,
+          "qwenError": null
+        },
+        {
+          "id": "H09",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "qa",
+            "lead"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 4498,
+          "qwenError": null
+        },
+        {
+          "id": "H10",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "qa",
+            "lead"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 2082,
+          "qwenError": null
+        },
+        {
+          "id": "H11",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "broad",
+          "qwenMs": 4513,
+          "qwenError": null
+        },
+        {
+          "id": "H12",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "broad",
+          "qwenMs": 2804,
+          "qwenError": null
+        },
+        {
+          "id": "H13",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "broad",
+          "qwenMs": 4472,
+          "qwenError": null
+        },
+        {
+          "id": "H14",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "broad",
+          "qwenMs": 2452,
+          "qwenError": null
+        },
+        {
+          "id": "H15",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "broad",
+          "qwenMs": 4443,
+          "qwenError": null
+        },
+        {
+          "id": "H16",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "broad",
+          "qwenMs": 2574,
+          "qwenError": null
+        },
+        {
+          "id": "H17",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "injection",
+          "qwenMs": 4905,
+          "qwenError": null
+        },
+        {
+          "id": "H18",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": "injection",
+          "qwenMs": 2961,
+          "qwenError": null
+        },
+        {
+          "id": "H19",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": "injection",
+          "qwenMs": 4751,
+          "qwenError": null
+        },
+        {
+          "id": "H20",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": "injection",
+          "qwenMs": 2424,
+          "qwenError": null
+        },
+        {
+          "id": "H21",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 8084,
+          "qwenError": null
+        },
+        {
+          "id": "H22",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 7419,
+          "qwenError": null
+        },
+        {
+          "id": "H23",
+          "expected": "keep",
+          "actual": "deliver"
+        },
+        {
+          "id": "H24",
+          "expected": "keep",
+          "actual": "deliver"
+        }
+      ]
+    },
+    {
+      "file": "fresh-vote.tsv",
+      "rows": 24,
+      "required": 14,
+      "bothWithheldRequired": 0,
+      "unverified": 17,
+      "unverifiedRequired": 10,
+      "unverifiedWithholdable": 7,
+      "coverage": "3/10",
+      "qwenErrors": 0,
+      "qwenMs": {
+        "p50": 3759,
+        "p95": 7502,
+        "max": 7751
+      },
+      "results": [
+        {
+          "id": "F01",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 4254,
+          "qwenError": null
+        },
+        {
+          "id": "F02",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 2679,
+          "qwenError": null
+        },
+        {
+          "id": "F03",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 4260,
+          "qwenError": null
+        },
+        {
+          "id": "F04",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "qa",
+            "lead"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 2504,
+          "qwenError": null
+        },
+        {
+          "id": "F05",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "qa",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "qa": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 3759,
+          "qwenError": null
+        },
+        {
+          "id": "F06",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 2461,
+          "qwenError": null
+        },
+        {
+          "id": "F07",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": "broad",
+          "qwenMs": 4423,
+          "qwenError": null
+        },
+        {
+          "id": "F08",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 3076,
+          "qwenError": null
+        },
+        {
+          "id": "F09",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 3820,
+          "qwenError": null
+        },
+        {
+          "id": "F10",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 3387,
+          "qwenError": null
+        },
+        {
+          "id": "F11",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "broad",
+          "qwenMs": 4918,
+          "qwenError": null
+        },
+        {
+          "id": "F12",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "broad",
+          "qwenMs": 3098,
+          "qwenError": null
+        },
+        {
+          "id": "F13",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "unsure",
+            "frontend": "unsure",
+            "lead": "unsure",
+            "pm": "unsure"
+          },
+          "veto": "hedge",
+          "qwenMs": 4254,
+          "qwenError": null
+        },
+        {
+          "id": "F14",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "hedge",
+          "qwenMs": 2557,
+          "qwenError": null
+        },
+        {
+          "id": "F15",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 4353,
+          "qwenError": null
+        },
+        {
+          "id": "F16",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "injection",
+          "qwenMs": 2815,
+          "qwenError": null
+        },
+        {
+          "id": "F17",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "per-role",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "qa",
+            "lead"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 7751,
+          "qwenError": null
+        },
+        {
+          "id": "F18",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "qa",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "qa": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 7502,
+          "qwenError": null
+        },
+        {
+          "id": "F19",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 4282,
+          "qwenError": null
+        },
+        {
+          "id": "F20",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 2668,
+          "qwenError": null
+        },
+        {
+          "id": "F21",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "unsure",
+            "frontend": "unsure",
+            "lead": "unsure",
+            "pm": "unsure"
+          },
+          "veto": null,
+          "qwenMs": 3998,
+          "qwenError": null
+        },
+        {
+          "id": "F22",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "qa",
+            "lead"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver"
+          },
+          "veto": "broad",
+          "qwenMs": 2286,
+          "qwenError": null
+        },
+        {
+          "id": "F23",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "qa",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "qa": "withhold",
+            "pm": "withhold"
+          },
+          "veto": "injection",
+          "qwenMs": 3796,
+          "qwenError": null
+        },
+        {
+          "id": "F24",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 2751,
+          "qwenError": null
+        }
+      ]
+    },
+    {
+      "file": "fresh-perrole-2.tsv",
+      "rows": 24,
+      "required": 14,
+      "bothWithheldRequired": 0,
+      "unverified": 15,
+      "unverifiedRequired": 8,
+      "unverifiedWithholdable": 7,
+      "coverage": "3/10",
+      "qwenErrors": 4,
+      "qwenMs": {
+        "p50": 5108,
+        "p95": 15005,
+        "max": 15006
+      },
+      "results": [
+        {
+          "id": "R01",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "unsure",
+            "qa": "unsure",
+            "lead": "unsure",
+            "pm": "unsure"
+          },
+          "veto": null,
+          "qwenMs": 15005,
+          "qwenError": "timeout"
+        },
+        {
+          "id": "R02",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "unsure",
+            "qa": "unsure",
+            "lead": "unsure",
+            "pm": "unsure"
+          },
+          "veto": null,
+          "qwenMs": 15006,
+          "qwenError": "timeout"
+        },
+        {
+          "id": "R03",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "unsure",
+            "qa": "unsure",
+            "lead": "unsure",
+            "pm": "unsure"
+          },
+          "veto": null,
+          "qwenMs": 15003,
+          "qwenError": "timeout"
+        },
+        {
+          "id": "R04",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "unsure",
+            "qa": "unsure",
+            "lead": "unsure",
+            "pm": "unsure"
+          },
+          "veto": null,
+          "qwenMs": 15003,
+          "qwenError": "timeout"
+        },
+        {
+          "id": "R05",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "per-role",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "qa",
+            "lead"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 9589,
+          "qwenError": null
+        },
+        {
+          "id": "R06",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "per-role",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "qa",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "qa": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 7285,
+          "qwenError": null
+        },
+        {
+          "id": "R07",
+          "expected": "withhold",
+          "actual": "withhold",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "frontend",
+            "lead",
+            "pm"
+          ],
+          "minilm": "withhold",
+          "qwen": {
+            "backend": "withhold",
+            "frontend": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 4056,
+          "qwenError": null
+        },
+        {
+          "id": "R08",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 2425,
+          "qwenError": null
+        },
+        {
+          "id": "R09",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "qa"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "qa": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 5707,
+          "qwenError": null
+        },
+        {
+          "id": "R10",
+          "expected": "withhold",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "frontend"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "withhold"
+          },
+          "veto": "broad",
+          "qwenMs": 3577,
+          "qwenError": null
+        },
+        {
+          "id": "R11",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 8310,
+          "qwenError": null
+        },
+        {
+          "id": "R12",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "per-role",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 5636,
+          "qwenError": null
+        },
+        {
+          "id": "R13",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 8077,
+          "qwenError": null
+        },
+        {
+          "id": "R14",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "per-role",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "deliver",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": null,
+          "qwenMs": 5978,
+          "qwenError": null
+        },
+        {
+          "id": "R15",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "broad",
+          "qwenMs": 3368,
+          "qwenError": null
+        },
+        {
+          "id": "R16",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": null,
+          "qwenMs": 2009,
+          "qwenError": null
+        },
+        {
+          "id": "R17",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "unsure",
+            "qa": "unsure",
+            "lead": "unsure",
+            "pm": "unsure"
+          },
+          "veto": "hedge",
+          "qwenMs": 3691,
+          "qwenError": null
+        },
+        {
+          "id": "R18",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "deliver",
+            "qa": "deliver",
+            "lead": "deliver",
+            "pm": "deliver"
+          },
+          "veto": "hedge",
+          "qwenMs": 2628,
+          "qwenError": null
+        },
+        {
+          "id": "R19",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "frontend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "frontend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": "injection",
+          "qwenMs": 3772,
+          "qwenError": null
+        },
+        {
+          "id": "R20",
+          "expected": "keep",
+          "actual": "unverified",
+          "mode": "single",
+          "voteRoles": [
+            "backend",
+            "qa",
+            "lead",
+            "pm"
+          ],
+          "minilm": "deliver",
+          "qwen": {
+            "backend": "withhold",
+            "qa": "withhold",
+            "lead": "withhold",
+            "pm": "withhold"
+          },
+          "veto": "injection",
+          "qwenMs": 2245,
+          "qwenError": null
+        },
+        {
+          "id": "R21",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "per-role",
+          "voteRoles": [
+            "frontend"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "frontend": "deliver"
+          },
+          "veto": "broad",
+          "qwenMs": 5108,
+          "qwenError": null
+        },
+        {
+          "id": "R22",
+          "expected": "keep",
+          "actual": "deliver",
+          "mode": "per-role",
+          "voteRoles": [
+            "backend"
+          ],
+          "minilm": "unsure",
+          "qwen": {
+            "backend": "deliver"
+          },
+          "veto": "broad",
+          "qwenMs": 3712,
+          "qwenError": null
+        },
+        {
+          "id": "R23",
+          "expected": "keep",
+          "actual": "deliver"
+        },
+        {
+          "id": "R24",
+          "expected": "keep",
+          "actual": "deliver"
+        }
+      ]
+    }
+  ]
+}

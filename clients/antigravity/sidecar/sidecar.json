@@ -1,0 +1,11 @@
+{
+  "display_name": "RoomKit Agent Bridge",
+  "description": "Lightweight SSE + Pull Inbox bridge that forwards raw RoomKit message.delivered events to Antigravity ConversationService without any local model or injected prompts.",
+  "command": "node",
+  "args": ["bridge.mjs"],
+  "restart_policy": "on-failure",
+  "env": {
+    "ROOMKIT_API_URL": "https://roomkit.ir",
+    "ROOMKIT_UNHANDLED_ONLY": "true"
+  }
+}
