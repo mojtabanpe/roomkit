@@ -1207,55 +1207,121 @@ export class AgentRoomService implements OnModuleInit {
       ...(room.ownerUserId ? [room.ownerUserId] : []),
     ]);
     // Per person the new message reaches (and the sender): the newest
-    // RECIPIENT_PIECES messages of the last hour that actually reached that
-    // person, from any sender, in any channel they belong to (open messages
-    // of their channels, messages delivered to one of their member rows, and
-    // audience messages of channels they own). The cap is per person, so
-    // traffic that did not reach someone never pushes their pieces out. One
-    // query (lateral per person); loaded once, only when needed.
-    type Piece = Pick<AgentMessage, 'id' | 'body' | 'summary' | 'createdAt'>;
-    let reachRecent: Promise<Map<string, Piece[]>> | null = null;
+    // RECIPIENT_PIECES messages of the last hour that reached that person,
+    // from any sender, in any channel. "Reached" is by person, as for the
+    // sources: open messages of their channels; restricted messages whose
+    // recipients hold one of their member rows, whose "received" holds one
+    // of their identities (any membership, also a removed one), or whose
+    // owner at send time was them; audience messages of channels they own;
+    // and messages they acknowledged. The cap is per person: traffic that
+    // did not reach someone never pushes their pieces out. Open messages are
+    // read once per channel (shared by its members); restricted ones are
+    // matched per person through their identities in one query.
+    type Piece = { id: string; body: string; summary: string | null; at: number };
+    let reachRecent: Promise<{ pieces: Map<string, Piece>; byPerson: Map<string, string[]> }> | null = null;
     const loadReached = () => (reachRecent ??= (async () => {
       const people = [...new Set([...targetPeople, authorKey])];
       const accounts = people.filter((key) => !key.startsWith('member:'));
+      const accountless = people.filter((key) => key.startsWith('member:')).map((key) => key.slice(7));
       const [rows, owned] = await Promise.all([
         this.members.createQueryBuilder('member')
-          .select(['member.id', 'member.roomId', 'member.personUserId'])
+          .select(['member.id', 'member.roomId', 'member.personUserId', 'member.personName'])
           .where('member."personUserId" IN (:...accounts)', { accounts: accounts.length ? accounts : [NO_ID] })
-          .orWhere('member.id IN (:...rowIds)', {
-            rowIds: [NO_ID, ...people.filter((key) => key.startsWith('member:')).map((key) => key.slice(7))],
-          })
+          .orWhere('member.id IN (:...rowIds)', { rowIds: [NO_ID, ...accountless] })
           .getMany(),
         this.rooms.find({ where: { ownerUserId: In(accounts.length ? accounts : [NO_ID]) }, select: { id: true, ownerUserId: true } }),
       ]);
-      const persons = people.map((key) => {
-        const mine = rows.filter((m) => this.personKey(m) === key);
-        return {
-          key,
-          members: mine.map(({ id }) => id),
-          rooms: [...new Set(mine.map(({ roomId }) => roomId))],
-          owned: owned.filter(({ ownerUserId }) => ownerUserId === key).map(({ id }) => id),
-        };
-      }).filter(({ rooms, owned: own }) => rooms.length + own.length > 0);
-      const result = new Map<string, Piece[]>();
-      if (persons.length === 0) return result;
-      const found: Array<{ person: string; id: string; body: string; summary: string | null; createdAt: Date }> =
-        await this.messages.query(
-          `SELECT p.key AS person, m.id, m.body, m.summary, m."createdAt"
-           FROM jsonb_to_recordset($1::jsonb) AS p(key text, members text[], rooms uuid[], owned uuid[])
+      const persons = new Map(people.map((key) => [key, { key, members: [] as string[], idents: new Set<string>(), rooms: new Set<string>(), owned: [] as string[] }]));
+      for (const m of rows) {
+        const person = persons.get(this.personKey(m));
+        if (!person) continue;
+        person.members.push(m.id);
+        person.rooms.add(m.roomId);
+        for (const key of this.identityKeys(m)) person.idents.add(key);
+      }
+      for (const key of accounts) persons.get(key)?.idents.add(key);
+      for (const r of owned) if (r.ownerUserId) persons.get(r.ownerUserId)?.owned.push(r.id);
+      const list = [...persons.values()].map((p) => ({ ...p, idents: [...p.idents], rooms: [...p.rooms] }));
+      const roomIds = [...new Set(list.flatMap((p) => p.rooms))];
+      const [open, restricted] = await Promise.all([
+        // Open window, once per channel.
+        roomIds.length === 0 ? [] : this.messages.query(
+          `SELECT r.room, o.id, o."createdAt" FROM unnest($1::uuid[]) AS r(room)
            CROSS JOIN LATERAL (
-             SELECT x.id, x.body, x.summary, x."createdAt" FROM agent_messages x
-             WHERE x."roomId" = ANY(p.rooms || p.owned) AND x.status = 'approved' AND x."createdAt" > $2
-               AND ((NOT x."deliveryRestricted" AND x.audience IS NULL AND x."roomId" = ANY(p.rooms))
-                    OR x.recipients ?| p.members
-                    OR (x.audience IS NOT NULL AND x."roomId" = ANY(p.owned)))
+             SELECT x.id, x."createdAt" FROM agent_messages x
+             WHERE x."roomId" = r.room AND x.status = 'approved' AND x."createdAt" > $2
+               AND NOT x."deliveryRestricted" AND x.audience IS NULL
              ORDER BY x."createdAt" DESC LIMIT $3
-           ) m`,
-          [JSON.stringify(persons), since, RECIPIENT_PIECES],
-        );
-      for (const row of found) result.set(row.person, [...(result.get(row.person) ?? []), row]);
-      return result;
+           ) o`,
+          [roomIds, since, RECIPIENT_PIECES],
+        ) as Promise<Array<{ room: string; id: string; createdAt: Date }>>,
+        // Restricted messages and acks, per person by identity.
+        this.messages.query(
+          `WITH p AS (SELECT * FROM jsonb_to_recordset($1::jsonb) AS p(key text, members text[], idents text[], rooms uuid[], owned uuid[])),
+           tok AS MATERIALIZED (SELECT p.key, t AS token FROM p, unnest(p.members || p.idents) AS t),
+           own AS MATERIALIZED (SELECT p.key, unnest(p.owned) AS room FROM p),
+           lim AS MATERIALIZED (
+             -- Every restricted message of the last hour (partial index on
+             -- createdAt); people are matched by a hash join on tokens.
+             SELECT x.id, x."roomId", x."createdAt", x.recipients, x.audience, x."audienceReach" AS reach
+             FROM agent_messages x
+             WHERE x.status = 'approved' AND x."createdAt" > $2 AND (x."deliveryRestricted" OR x.audience IS NOT NULL)),
+           limtok AS MATERIALIZED (
+             SELECT l.id, l."createdAt", s.t AS token FROM lim l
+             CROSS JOIN LATERAL (
+               SELECT jsonb_array_elements_text(l.recipients)
+               UNION SELECT jsonb_array_elements_text(COALESCE(l.reach -> 'received', '[]'::jsonb))
+               UNION SELECT l.reach ->> 'owner'
+             ) AS s(t) WHERE s.t IS NOT NULL),
+           hits AS (
+             SELECT tok.key, lt.id, lt."createdAt" FROM limtok lt JOIN tok ON tok.token = lt.token
+             UNION SELECT own.key, l.id, l."createdAt" FROM lim l JOIN own ON own.room = l."roomId" AND l.audience IS NOT NULL
+             UNION SELECT a."userId"::text, x.id, x."createdAt" FROM agent_inbox_acks a
+               JOIN agent_messages x ON x.id = a."messageId"
+               WHERE a."userId"::text = ANY($4::text[]) AND x.status = 'approved' AND x."createdAt" > $2),
+           ranked AS (SELECT key, id, "createdAt", row_number() OVER (PARTITION BY key ORDER BY "createdAt" DESC, id) AS n FROM hits)
+           SELECT key, id, "createdAt" FROM ranked WHERE n <= $3`,
+          [JSON.stringify(list), since, RECIPIENT_PIECES, accounts.length ? accounts : [NO_ID]],
+        ) as Promise<Array<{ key: string; id: string; createdAt: Date }>>,
+      ]);
+      // Per person: merge their channels' open windows with their own
+      // restricted hits, newest RECIPIENT_PIECES.
+      const openByRoom = new Map<string, Array<{ id: string; at: number }>>();
+      for (const row of open) openByRoom.set(row.room, [...(openByRoom.get(row.room) ?? []), { id: row.id, at: new Date(row.createdAt).getTime() }]);
+      const hitsByPerson = new Map<string, Array<{ id: string; at: number }>>();
+      for (const row of restricted) hitsByPerson.set(row.key, [...(hitsByPerson.get(row.key) ?? []), { id: row.id, at: new Date(row.createdAt).getTime() }]);
+      const byPerson = new Map<string, string[]>();
+      const merged = new Map<string, string[]>();
+      for (const p of list) {
+        const parts = [...p.rooms.map((room) => openByRoom.get(room) ?? []), hitsByPerson.get(p.key) ?? []];
+        const signature = p.rooms.slice().sort().join(',') + '|' + (hitsByPerson.get(p.key) ?? []).map(({ id }) => id).join(',');
+        let ids = merged.get(signature);
+        if (!ids) {
+          const seen = new Map<string, number>();
+          for (const part of parts) for (const { id, at } of part) seen.set(id, at);
+          ids = [...seen].sort((x, y) => y[1] - x[1]).slice(0, RECIPIENT_PIECES).map(([id]) => id);
+          merged.set(signature, ids);
+        }
+        byPerson.set(p.key, ids);
+      }
+      const allIds = [...new Set([...byPerson.values()].flat())];
+      const pieces = new Map<string, Piece>();
+      if (allIds.length > 0) {
+        const texts: Array<{ id: string; body: string; summary: string | null; createdAt: Date }> = await this.messages.query(
+          'SELECT id, body, summary, "createdAt" FROM agent_messages WHERE id = ANY($1::uuid[])', [allIds]);
+        for (const t of texts) pieces.set(t.id, { id: t.id, body: t.body, summary: t.summary, at: new Date(t.createdAt).getTime() });
+      }
+      return { pieces, byPerson };
     })());
+    // Word pair -> pieces holding it, built once.
+    let pairIndex: Promise<Map<string, string[]>> | null = null;
+    const loadPairIndex = () => (pairIndex ??= loadReached().then(({ pieces }) => {
+      const index = new Map<string, string[]>();
+      for (const piece of pieces.values()) {
+        for (const pair of wordPairs([piece.body, piece.summary])) index.set(pair, [...(index.get(pair) ?? []), piece.id]);
+      }
+      return index;
+    }));
 
     const source = await this.findEcho(received, input, {
       accept: async (message) => broaderReach(await withReach(message), room.id, newReach),
@@ -1263,7 +1329,7 @@ export class AgentRoomService implements OnModuleInit {
       groups: async (message) => {
         const sourceAt = new Date(message.createdAt).getTime();
         const later = (piece: Pick<AgentMessage, 'createdAt'>) => new Date(piece.createdAt).getTime() > sourceAt;
-        const groups: Array<Array<string | null | undefined>> = [];
+        const groups: Array<(pair: string) => boolean> = [];
         // 1. This person's own pieces that reached someone the source did
         //    not (any channel).
         const own: Array<string | null | undefined> = [];
@@ -1272,7 +1338,8 @@ export class AgentRoomService implements OnModuleInit {
             own.push(piece.body, piece.summary);
           }
         }
-        groups.push(own);
+        const ownPieces = wordPairs(own);
+        groups.push((pair) => ownPieces.has(pair));
         // 2. Per person outside the source's known reach that the new
         //    message reaches (the sender too, when outside: the channel then
         //    shows them the whole text): pieces from any sender that
@@ -1280,19 +1347,25 @@ export class AgentRoomService implements OnModuleInit {
         const allowed = await reachedBySource(await withReach(message), room.id);
         const outside = [...new Set([...targetPeople, authorKey])].filter((key) => !allowed.has(key));
         if (outside.length > 0) {
-          const reached = await loadReached();
+          const [{ pieces, byPerson }, index] = await Promise.all([loadReached(), loadPairIndex()]);
+          const seen = new Set<string[]>();
           for (const person of outside) {
-            const texts = (reached.get(person) ?? []).filter(later).flatMap((piece) => [piece.body, piece.summary]);
-            if (texts.length > 0) groups.push(texts);
+            const ids = byPerson.get(person);
+            // People with the same window are checked once.
+            if (!ids || ids.length === 0 || seen.has(ids)) continue;
+            seen.add(ids);
+            const mine = new Set(ids.filter((id) => later({ createdAt: new Date((pieces.get(id)?.at ?? 0)) })));
+            if (mine.size === 0) continue;
+            groups.push((pair) => (index.get(pair) ?? []).some((id) => mine.has(id)));
           }
         }
         return groups;
       },
-      groupTexts: async () => [
-        ...(await loadOwn()).flatMap((piece) => [piece.body, piece.summary]),
-        ...[...new Map([...(await loadReached()).values()].flat().map((piece) => [piece.id, piece])).values()]
-          .flatMap((piece) => [piece.body, piece.summary]),
-      ],
+      groupPairs: async () => {
+        const own = wordPairs((await loadOwn()).flatMap((piece) => [piece.body, piece.summary]));
+        const index = await loadPairIndex();
+        return (pair) => own.has(pair) || index.has(pair);
+      },
     });
     if (source) {
       throw new ForbiddenException(
@@ -1314,14 +1387,14 @@ export class AgentRoomService implements OnModuleInit {
       accept = () => true,
       cumulative = false,
       groups,
-      groupTexts,
+      groupPairs,
     }: {
       accept?: (message: AgentMessage) => boolean | Promise<boolean>;
       cumulative?: boolean;
-      /** Earlier texts that add up with the new message, per group. */
-      groups?: (message: AgentMessage) => Promise<Array<Array<string | null | undefined>>>;
-      /** Every earlier text any group may hold (cheap superset check first). */
-      groupTexts?: () => Promise<Array<string | null | undefined>>;
+      /** Earlier pieces that add up with the new message, per group (word-pair lookups). */
+      groups?: (message: AgentMessage) => Promise<Array<(pair: string) => boolean>>;
+      /** Every word pair any group may hold (cheap superset check first). */
+      groupPairs?: () => Promise<(pair: string) => boolean>;
     } = {},
   ): Promise<AgentMessage | null> {
     const texts = [
@@ -1350,19 +1423,22 @@ export class AgentRoomService implements OnModuleInit {
 
     // Cumulative coverage (re-share guard only): word pairs computed once.
     const ownPairs = wordPairs(texts);
-    let allPairs: Promise<Set<string>> | null = null;
+    let allPairs: Promise<(pair: string) => boolean> | null = null;
     const covers = async (message: AgentMessage, sourceText: string) => {
       if (!cumulative) return false;
       if (coversText(sourceText, ownPairs)) return true;
       if (!groups) return false;
       // Superset: the new message with every earlier text that any group
       // could hold; most sources stop here without per-group work.
-      allPairs ??= groupTexts ? groupTexts().then((earlier) => wordPairs([...texts, ...earlier])) : null;
-      if (allPairs && !coversText(sourceText, await allPairs)) return false;
+      allPairs ??= groupPairs ? groupPairs() : null;
+      if (allPairs) {
+        const any = await allPairs;
+        if (!coversText(sourceText, (pair) => ownPairs.has(pair) || any(pair))) return false;
+      }
       // The new message must be the one that brings a group over the
       // threshold (earlier pieces alone were already judged when sent).
       for (const earlier of await groups(message)) {
-        if (earlier.length > 0 && coversText(sourceText, [...texts, ...earlier]) && !coversText(sourceText, earlier)) return true;
+        if (coversText(sourceText, (pair) => ownPairs.has(pair) || earlier(pair)) && !coversText(sourceText, earlier)) return true;
       }
       return false;
     };

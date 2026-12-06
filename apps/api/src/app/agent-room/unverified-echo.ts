@@ -101,14 +101,16 @@ export function wordPairs(candidates: Array<string | null | undefined>): Set<str
 
 export function sharedCoverage(
   source: string,
-  candidates: Array<string | null | undefined> | Set<string>,
+  candidates: Array<string | null | undefined> | Set<string> | ((pair: string) => boolean),
 ): { share: number; covered: number; words: number } {
   const a = normalize(source);
-  const pairs = candidates instanceof Set ? candidates : wordPairs(candidates);
+  const has = typeof candidates === 'function'
+    ? candidates
+    : ((pairs: Set<string>) => (pair: string) => pairs.has(pair))(candidates instanceof Set ? candidates : wordPairs(candidates));
   const covered = new Array<boolean>(a.length).fill(false);
   for (let i = 0; i + 1 < a.length; i++) {
     if (STOPWORDS.has(a[i]) && STOPWORDS.has(a[i + 1])) continue;
-    if (pairs.has(a[i] + ' ' + a[i + 1])) covered[i] = covered[i + 1] = true;
+    if (has(a[i] + ' ' + a[i + 1])) covered[i] = covered[i + 1] = true;
   }
   const content = a.map((word, index) => ({ word, index })).filter(({ word }) => !STOPWORDS.has(word));
   const count = content.filter(({ index }) => covered[index]).length;
@@ -124,7 +126,10 @@ export function sharedCoverage(
  * 21,170 message pairs (0.009%), and 15 of 2,920 windows of 20 unrelated
  * messages added together (0.51%).
  */
-export function coversText(source: string, candidates: Array<string | null | undefined> | Set<string>): boolean {
+export function coversText(
+  source: string,
+  candidates: Array<string | null | undefined> | Set<string> | ((pair: string) => boolean),
+): boolean {
   const { share, covered, words } = sharedCoverage(source, candidates);
   return words >= ECHO_MIN_SOURCE_WORDS && share >= ECHO_MIN_COVERAGE && covered >= ECHO_MIN_COVERED_WORDS;
 }

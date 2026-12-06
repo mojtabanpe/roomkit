@@ -21,6 +21,7 @@ import { AgentAudienceReach1789770000000 } from './1789770000000-AgentAudienceRe
 import { AgentReshareIdentity1789780000000 } from './1789780000000-AgentReshareIdentity';
 import { AgentReachUnresolved1789790000000 } from './1789790000000-AgentReachUnresolved';
 import { AgentReachUnresolvedRemoved1789800000000 } from './1789800000000-AgentReachUnresolvedRemoved';
+import { AgentRestrictedRecentIndex1789810000000 } from './1789810000000-AgentRestrictedRecentIndex';
 import { AgentOAuth1789400000000 } from './1789400000000-AgentOAuth';
 
 /**
@@ -58,4 +59,5 @@ export const MIGRATIONS = [
   AgentReshareIdentity1789780000000,
   AgentReachUnresolved1789790000000,
   AgentReachUnresolvedRemoved1789800000000,
+  AgentRestrictedRecentIndex1789810000000,
 ];
