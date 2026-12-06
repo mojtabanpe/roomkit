@@ -1610,6 +1610,50 @@ try {
     console.log('NOTE unresolved-reach false refusals for an unrelated sender:', falseRefusals, 'of', benign.length);
     assert.equal(falseRefusals, 0, 'ordinary messages are not refused');
 
+    // QA 366da66 (2): pieces from two different accounts add up for a
+    // person outside the known reach (here the second sender itself, who
+    // received the first piece). Same channel, several senders.
+    const fragments = (await call(a, 'send_message', {
+      channel: guestRoom, type: 'status', audience: { only: ['backend'] },
+      body: 'Copper lanterns light the blue gate near velvet curtains during winter drill.',
+    })).message;
+    const firstFragment = await b.callTool({ name: 'send_message', arguments: { channel: guestRoom, type: 'status', body: 'Copper lanterns light the blue.' } });
+    assert.notEqual(firstFragment.isError, true, 'one piece below the threshold');
+    const secondFragment = await outsider.callTool({ name: 'send_message', arguments: { channel: guestRoom, type: 'status', body: 'Velvet curtains during winter drill.' } });
+    assert.equal(secondFragment.isError, true, 'QA 366da66: second piece from another account completes it for an outside person');
+    // Another outside person, pieces from two senders in two channels.
+    const fragments2 = (await call(a, 'send_message', {
+      channel: guestRoom, type: 'status', audience: { only: ['backend'] },
+      body: 'Synthetic pebble route: the granite courier van parks behind the maple library before the spring fair.',
+    })).message;
+    await invite(otherWithFrontend, recipient, delta, 'qa');
+    assert.notEqual((await b.callTool({ name: 'send_message', arguments: { channel: otherWithFrontend, type: 'status', body: 'Granite courier van parks soon.' } })).isError, true);
+    const crossSecond = await agentPublish(otherWithLead, guestElsewhere, 'Behind the maple library, then the spring fair.');
+    assert.equal(crossSecond.status, 403, 'pieces from two senders in two channels reaching the same outside person');
+    void fragments; void fragments2;
+    // Busy channel, several senders, overlapping vocabulary: no refusals.
+    const busy = [
+      'The oak table arrived with a bent leg.', 'Please log the archive folder permissions.',
+      'The delivery date moved to early June.', 'Check whether the new synthetic panel has keyboard shortcuts.',
+      'Daily weather notes go in the public training calendar.', 'The station needs a spare battery before the afternoon exercise.',
+      'The workshop example uses a different set of lanterns.', 'The exhibit will display both training signs after lunch.',
+      'فهرست نسخه‌های آزمایشی را در آرشیو عمومی دوره بگذارید.', 'برای تالار نمونه زمان نصب تابلوی راهنما مشخص شد.',
+      'گزارش ارسال ایمیل آزمایشی را از فهرست پشتیبانی جدا کنید.', 'باتری چراغ دوربین روی میز پذیرش است.',
+      'برای بازبینی فرم، مرورگر موبایل و زمان ثبت را مشخص کنید.', 'در تمرین زمستانی مسیر کلاس‌ها را در تابلو مشخص کنید.',
+      'The blue corridor sign is ready for the synthetic accessibility session.', 'Velvet material samples should be labeled for class.',
+      'The courier van needs new tyres before the fair.', 'The maple library reopens on Monday.',
+      'Winter drill notes are in the shared folder.', 'Copper wire for the lantern display is on order.',
+    ];
+    let busyRefusals = 0;
+    const senders = [a, b, outsider, strangerMcp];
+    for (const [index, body] of busy.entries()) {
+      const client = senders[index % senders.length];
+      const target = client === strangerMcp ? strangerRoom : guestRoom;
+      if ((await client.callTool({ name: 'send_message', arguments: { channel: target, type: 'status', body } })).isError) busyRefusals++;
+    }
+    console.log('NOTE busy channel, several senders: false refusals', busyRefusals, 'of', busy.length);
+    assert.equal(busyRefusals, 0, 'no false refusals in a busy channel');
+
     // QA case 2: an upgrade from 1b1b183 data. An unverified-only recipient
     // whose row was removed before the upgrade, with no trace: flagged, so
     // the same account cannot publish it after rejoining. A removed row with
@@ -1625,28 +1669,42 @@ try {
       channel: legacyRoom, type: 'status', audience: { only: ['backend'] },
       body: 'Synthetic traced note: the amber freight ledger closes after the harbour inventory recount.',
     })).message;
+    // QA 366da66 (1): an ack of an unrelated account must not resolve it.
+    const wronglyTraced = (await call(a, 'send_message', {
+      channel: legacyRoom, type: 'status', audience: { only: ['frontend'] },
+      body: 'Synthetic wrong trace: the silver tram timetable changes after the museum night closes.',
+    })).message;
     const legacyRow = (await histDb.query('SELECT recipients, "unverifiedRecipients" FROM agent_messages WHERE id = $1', [legacyTagged.id])).rows[0];
     assert.equal(legacyRow.unverifiedRecipients.length, 1, 'frontend delivery is unverified');
     const [thirdUser, recipientUser] = [await userId(third), await userId(recipient)];
     // 1b1b183 state: no "received", no flag; then both rows are removed.
-    await histDb.query(`UPDATE agent_messages SET "audienceReach" = "audienceReach" - 'received', "reachUnresolved" = false WHERE id = ANY($1::uuid[])`, [[legacyTagged.id, tracedOnly.id]]);
+    await histDb.query(`UPDATE agent_messages SET "audienceReach" = "audienceReach" - 'received', "reachUnresolved" = false WHERE id = ANY($1::uuid[])`, [[legacyTagged.id, tracedOnly.id, wronglyTraced.id]]);
     await histDb.query(`INSERT INTO agent_inbox_acks ("userId", "messageId", source) VALUES ($1, $2, 'ack') ON CONFLICT DO NOTHING`, [recipientUser, tracedOnly.id]);
+    const strangerUser = await userId(stranger);
+    await histDb.query(`INSERT INTO agent_inbox_acks ("userId", "messageId", source) VALUES ($1, $2, 'ack') ON CONFLICT DO NOTHING`, [strangerUser, wronglyTraced.id]);
     await histDb.query('DELETE FROM agent_members WHERE "roomId" = $1 AND "personUserId" = ANY($2::uuid[])', [legacyRoom, [thirdUser, recipientUser]]);
     await histDb.query(`DELETE FROM migrations WHERE name LIKE 'AgentReshareIdentity%' OR name LIKE 'AgentReachUnresolved%'`);
+    // A database that ran the earlier 1789790000000 (tie cleared the flag).
+    await histDb.query(`UPDATE agent_messages SET "reachUnresolved" = false WHERE id = $1`, [tracedOnly.id]);
     await stopServices();
     services = await startServices();
     [a, b, outsider] = await Promise.all([senderKey, recipientKey, thirdKey].map((key) => connect(mcp, key)));
     await invite(legacyRoom, sender, third, 'frontend');
     await invite(legacyRoom, sender, recipient, 'backend');
     assert.equal(await flagOf(legacyTagged.id), true, 'removed unverified recipient without a trace -> unresolved');
-    assert.equal(await flagOf(tracedOnly.id), false, 'removed recipient tied by its ack -> resolved');
+    assert.equal(await flagOf(tracedOnly.id), true, 'a tie by trace never resolves the reach');
+    assert.equal(await flagOf(wronglyTraced.id), true, 'QA 366da66: wrong ack tie keeps the flag');
+    const wrongReach = (await histDb.query('SELECT "audienceReach" AS reach FROM agent_messages WHERE id = $1', [wronglyTraced.id])).rows[0].reach;
+    assert(wrongReach.received.includes(strangerUser) && !wrongReach.people.includes(strangerUser), 'inferred account only bound, never allowed');
+    const wrongRelay = await outsider.callTool({ name: 'send_message', arguments: { channel: legacyRoom, type: 'status', body: wronglyTraced.body } });
+    assert.equal(wrongRelay.isError, true, 'QA 366da66: real recipient rejoined after a wrong tie, refused');
     const tracedReach = (await histDb.query('SELECT "audienceReach" AS reach FROM agent_messages WHERE id = $1', [tracedOnly.id])).rows[0].reach;
     assert(tracedReach.received.includes(recipientUser), 'ack trace adds the account to received');
     const legacyRelay = await outsider.callTool({ name: 'send_message', arguments: { channel: legacyRoom, type: 'status', body: legacyTagged.body } });
     assert.equal(legacyRelay.isError, true, 'QA 394a667: legacy unverified recipient removed before upgrade, rejoined');
     const tracedRelay = await b.callTool({ name: 'send_message', arguments: { channel: legacyRoom, type: 'status', body: tracedOnly.body } });
     assert.equal(tracedRelay.isError, true, 'traced account, rejoined, no audience');
-    console.log('PASS re-share guard (QA 394a667): unresolved reach (accountless or untraced removed recipient) guards every sender and the author; traces tie removed rows; same or narrower allowed; 0 of', benign.length, 'ordinary messages refused');
+    console.log('PASS re-share guard (QA 394a667): unresolved reach (accountless or untraced removed recipient) guards every sender and the author; traces only bind (never resolve); pieces of two accounts add up per outside person; same or narrower allowed; 0 of', benign.length, 'and 0 of', busy.length, 'ordinary messages refused');
 
   } finally {
     await histDb.end();

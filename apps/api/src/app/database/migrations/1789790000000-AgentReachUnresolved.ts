@@ -9,10 +9,12 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * users that acknowledged it (agent_inbox_acks), handled it
  * (agent_message_handlings) or got it by webhook (agent_webhook_deliveries)
  * and are neither a known recipient nor the author tie that row to one
- * account, when exactly one such user is left. A tied account is added to
- * "audienceReach".received. A message is flagged ("reachUnresolved") when a
- * recipient is a member without an account, or a removed row with no trace
- * (verified or unverified). Additive; ignored by the rollback target.
+ * account, when exactly one such user is left. A tied account is only added
+ * to "audienceReach".received (one more person bound by the guard); it never
+ * allows anyone and never clears the flag. A message is flagged
+ * ("reachUnresolved") when a recipient is a member without an account or a
+ * removed row (verified or unverified, traced or not). Additive; ignored by
+ * the rollback target.
  */
 export class AgentReachUnresolved1789790000000 implements MigrationInterface {
   async up(queryRunner: QueryRunner): Promise<void> {
@@ -66,7 +68,9 @@ export class AgentReachUnresolved1789790000000 implements MigrationInterface {
         WHERE m."audience" IS NOT NULL AND m."recipients" ? $1
       `, [id, user]);
     }
-    const unresolved = [...tied].filter(([, user]) => !user).map(([id]) => id);
+    // A tie is an inference: it only adds a source (more restriction), it
+    // never resolves the reach. Every removed row keeps the message flagged.
+    const unresolved = [...tied.keys()];
     await queryRunner.query(`
       UPDATE "agent_messages" m SET "reachUnresolved" = true
       WHERE m."audience" IS NOT NULL AND (

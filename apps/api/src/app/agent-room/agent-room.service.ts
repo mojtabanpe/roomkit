@@ -128,6 +128,14 @@ export interface InviteMemberInput {
   teamRole?: string;
 }
 
+/**
+ * Re-share guard: at most this many recent messages (last hour, any sender)
+ * are added up per person the new message reaches. Measured false positives
+ * of "the new message crosses the threshold" on the 146 benchmark messages:
+ * 0.07% with 20 or 50 earlier messages, 0.14% with 100.
+ */
+const RECIPIENT_PIECES = 100;
+
 const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const MENTION_PATTERN = /(?:^|\s)@([\p{L}\p{N}_\-\u200c]+)/gu;
 
@@ -1108,6 +1116,15 @@ export class AgentRoomService implements OnModuleInit {
     // An earlier piece: whom it actually reached when it was sent (its
     // recipients and the owner of that time); a member row that no longer
     // exists counts as unknown, so broader.
+    const pieceReaches = new Map<string, Promise<Set<string> | null>>();
+    const pieceReachOf = (piece: AgentMessage) => {
+      let reach = pieceReaches.get(piece.id);
+      if (!reach) {
+        reach = pieceReach(piece);
+        pieceReaches.set(piece.id, reach);
+      }
+      return reach;
+    };
     const pieceReach = async (piece: AgentMessage): Promise<Set<string> | null> => {
       if (!piece.audience) return null;
       const rows = new Map((await channelOf(piece.roomId)).members.map((m) => [m.id, m]));
@@ -1161,9 +1178,11 @@ export class AgentRoomService implements OnModuleInit {
       return { ...message, audienceReach: await reach };
     };
 
-    // The same person's recent messages (any channel): separate pieces of a
-    // restricted text are added up with the new message.
-    const recent = await this.messages
+    const since = new Date(Date.now() - 60 * 60 * 1000);
+    // The same person's recent messages (any channel), loaded only when a
+    // source shares wording with the new message.
+    let ownRecent: Promise<AgentMessage[]> | null = null;
+    const loadOwn = () => (ownRecent ??= this.messages
       .createQueryBuilder('message')
       .select([
         'message.id', 'message.roomId', 'message.audience', 'message.audienceReach',
@@ -1174,25 +1193,94 @@ export class AgentRoomService implements OnModuleInit {
         authorKeys: [this.authorIdentityOf(author), ...ownAuthor], own,
       })
       .andWhere('message.status = :status', { status: 'approved' })
-      .andWhere('message."createdAt" > :since', { since: new Date(Date.now() - 60 * 60 * 1000) })
+      .andWhere('message."createdAt" > :since', { since })
       .orderBy('message.createdAt', 'DESC')
       .take(20)
-      .getMany();
+      .getMany());
+
+    // Everyone the new message reaches (a channel without audience: all its
+    // members and its owner).
+    const targetPeople = newReach ?? new Set([
+      ...target.members.map((m) => this.personKey(m)),
+      ...(room.ownerUserId ? [room.ownerUserId] : []),
+    ]);
+    // Recent messages of any sender that reached those people, in any of
+    // their channels (newest RECIPIENT_PIECES within the hour), with the
+    // people each one reached. Loaded once, only when needed.
+    type Reached = { piece: AgentMessage; people: Set<string> };
+    let reachRecent: Promise<Reached[]> | null = null;
+    const loadReached = () => (reachRecent ??= (async () => {
+      const accounts = [...targetPeople].filter((key) => !key.startsWith('member:'));
+      const rows = await this.members.createQueryBuilder('member')
+        .select(['member.roomId'])
+        .where('member."personUserId" IN (:...accounts)', { accounts: accounts.length ? accounts : ['00000000-0000-0000-0000-000000000000'] })
+        .getMany();
+      const roomIds = [...new Set([room.id, ...rows.map(({ roomId }) => roomId)])];
+      const [pieces, roomMembers, roomRows] = await Promise.all([
+        this.messages.createQueryBuilder('message')
+          .select([
+            'message.id', 'message.roomId', 'message.audience', 'message.deliveryRestricted',
+            'message.recipients', 'message.body', 'message.summary', 'message.createdAt',
+          ])
+          .where('message."roomId" IN (:...roomIds)', { roomIds })
+          .andWhere('message.status = :status', { status: 'approved' })
+          .andWhere('message."createdAt" > :since', { since })
+          .orderBy('message.createdAt', 'DESC')
+          .take(RECIPIENT_PIECES)
+          .getMany(),
+        this.members.find({ where: { roomId: In(roomIds) } }),
+        this.rooms.find({ where: { id: In(roomIds) } }),
+      ]);
+      const byRoom = new Map<string, AgentMember[]>();
+      for (const m of roomMembers) byRoom.set(m.roomId, [...(byRoom.get(m.roomId) ?? []), m]);
+      const owners = new Map(roomRows.map((r) => [r.id, r.ownerUserId]));
+      return pieces.map((piece) => {
+        const list = byRoom.get(piece.roomId) ?? [];
+        const open = !piece.deliveryRestricted && !piece.audience;
+        const rowsReached = open ? list : list.filter(({ id }) => (piece.recipients ?? []).includes(id));
+        const people = new Set(rowsReached.map((m) => this.personKey(m)));
+        const owner = owners.get(piece.roomId);
+        if (owner) people.add(owner);
+        for (const key of [...people]) if (!targetPeople.has(key) && key !== authorKey) people.delete(key);
+        return { piece, people };
+      });
+    })());
 
     const source = await this.findEcho(received, input, {
       accept: async (message) => broaderReach(await withReach(message), room.id, newReach),
       cumulative: true,
-      pieces: recent.map((piece) => {
-        let reached: Promise<Set<string> | null> | null = null;
-        return {
-          texts: [piece.body, piece.summary],
-          // A piece written before the restricted message cannot pass it on;
-          // otherwise it counts when it reached someone the source did not.
-          counts: async (message: AgentMessage) =>
-            new Date(piece.createdAt).getTime() > new Date(message.createdAt).getTime() &&
-            (await broaderReach(await withReach(message), piece.roomId, await (reached ??= pieceReach(piece)))),
-        };
-      }),
+      groups: async (message) => {
+        const sourceAt = new Date(message.createdAt).getTime();
+        const later = (piece: AgentMessage) => new Date(piece.createdAt).getTime() > sourceAt;
+        const groups: Array<Array<string | null | undefined>> = [];
+        // 1. This person's own pieces that reached someone the source did
+        //    not (any channel).
+        const own: Array<string | null | undefined> = [];
+        for (const piece of await loadOwn()) {
+          if (later(piece) && (await broaderReach(await withReach(message), piece.roomId, await pieceReachOf(piece)))) {
+            own.push(piece.body, piece.summary);
+          }
+        }
+        groups.push(own);
+        // 2. Per person outside the source's known reach that the new
+        //    message reaches (the sender too, when outside: the channel then
+        //    shows them the whole text): pieces from any sender that
+        //    reached them.
+        const allowed = await reachedBySource(await withReach(message), room.id);
+        const outside = [...new Set([...targetPeople, authorKey])].filter((key) => !allowed.has(key));
+        if (outside.length > 0) {
+          const reached = (await loadReached()).filter(({ piece }) => later(piece));
+          for (const person of outside) {
+            const texts = reached.filter(({ people }) => people.has(person)).flatMap(({ piece }) => [piece.body, piece.summary]);
+            if (texts.length > 0) groups.push(texts);
+          }
+        }
+        return groups;
+      },
+      groupTexts: async () => [
+        ...(await loadOwn()).flatMap((piece) => [piece.body, piece.summary]),
+        ...(await loadReached()).flatMap(({ piece }) => [piece.body, piece.summary]),
+      ],
     });
     if (source) {
       throw new ForbiddenException(
@@ -1213,11 +1301,15 @@ export class AgentRoomService implements OnModuleInit {
     {
       accept = () => true,
       cumulative = false,
-      pieces = [],
+      groups,
+      groupTexts,
     }: {
       accept?: (message: AgentMessage) => boolean | Promise<boolean>;
       cumulative?: boolean;
-      pieces?: Array<{ texts: Array<string | null>; counts: (message: AgentMessage) => Promise<boolean> }>;
+      /** Earlier texts that add up with the new message, per group. */
+      groups?: (message: AgentMessage) => Promise<Array<Array<string | null | undefined>>>;
+      /** Every earlier text any group may hold (cheap superset check first). */
+      groupTexts?: () => Promise<Array<string | null | undefined>>;
     } = {},
   ): Promise<AgentMessage | null> {
     const texts = [
@@ -1225,7 +1317,6 @@ export class AgentRoomService implements OnModuleInit {
       input.summary,
       ...(input.sections ?? []).map(({ text }) => text),
     ];
-    const allPieceTexts = pieces.flatMap((piece) => piece.texts);
 
     // 1. Explicit references (fields, or a message id written in the text):
     //    one indexed lookup by id, whatever the age of the message.
@@ -1246,21 +1337,28 @@ export class AgentRoomService implements OnModuleInit {
     }
 
     // Cumulative coverage (re-share guard only): word pairs computed once.
-    const ownPairs = cumulative ? wordPairs(texts) : null;
-    const allPairs = cumulative ? wordPairs([...texts, ...allPieceTexts]) : null;
+    const ownPairs = wordPairs(texts);
+    let allPairs: Promise<Set<string>> | null = null;
     const covers = async (message: AgentMessage, sourceText: string) => {
-      if (!ownPairs || !allPairs) return false;
+      if (!cumulative) return false;
       if (coversText(sourceText, ownPairs)) return true;
-      if (pieces.length === 0 || !coversText(sourceText, allPairs)) return false;
-      // Only the earlier pieces whose own target was broader count.
-      const earlier: Array<string | null | undefined> = [];
-      for (const piece of pieces) if (await piece.counts(message)) earlier.push(...piece.texts);
-      // The new message must be the one that brings the total over the
+      if (!groups) return false;
+      // Superset: the new message with every earlier text that any group
+      // could hold; most sources stop here without per-group work.
+      allPairs ??= groupTexts ? groupTexts().then((earlier) => wordPairs([...texts, ...earlier])) : null;
+      if (allPairs && !coversText(sourceText, await allPairs)) return false;
+      // The new message must be the one that brings a group over the
       // threshold (earlier pieces alone were already judged when sent).
-      return coversText(sourceText, [...texts, ...earlier]) && !coversText(sourceText, earlier);
+      for (const earlier of await groups(message)) {
+        if (earlier.length > 0 && coversText(sourceText, [...texts, ...earlier]) && !coversText(sourceText, earlier)) return true;
+      }
+      return false;
     };
 
-    const candidatePairs = allPairs ?? wordPairs(texts);
+    // Every match (a run, trigrams, a whole short source, coverage alone or
+    // the new message crossing a group's threshold) needs a word pair of the
+    // new message in the source: exact pre-filter.
+    const candidatePairs = ownPairs;
     const sharesPair = (sourceText: string) => {
       const words = normalize(sourceText);
       for (let i = 0; i + 1 < words.length; i++) if (candidatePairs.has(words[i] + ' ' + words[i + 1])) return true;
