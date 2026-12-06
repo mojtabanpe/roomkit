@@ -16,7 +16,6 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
   HlmAlertImports,
-  HlmBadge,
   HlmButton,
   HlmCardImports,
   HlmInput,
@@ -45,7 +44,6 @@ import {
     RouterLink,
     Logo,
     HlmAlertImports,
-    HlmBadge,
     HlmButton,
     HlmCardImports,
     HlmInput,
@@ -79,7 +77,8 @@ export class AgentRoomView implements OnInit, OnDestroy {
   protected readonly dashboard = signal<AgentDashboardResponse | null>(null);
   protected readonly drawerOpen = signal(false);
   protected readonly drawerTab = signal<'members' | 'mcp'>('members');
-  protected readonly attentionExpanded = signal(true);
+  protected readonly attentionExpanded = signal(false);
+  protected readonly audiencePickerOpen = signal(false);
 
   // Composer state (preserved across refreshes)
   protected readonly msgType = signal<'status' | 'question' | 'answer' | 'decision'>('status');
@@ -129,6 +128,21 @@ export class AgentRoomView implements OnInit, OnDestroy {
       this.dashboard()?.me.userId ?? this.auth.user()?.id ?? null,
     ),
   );
+
+  protected readonly audienceSummaryLabel = computed(() => {
+    const mode = this.audienceMode();
+    if (mode === 'all') {
+      const count = this.audiencePreview().receiving.length;
+      return count > 0
+        ? `همهٔ اعضا (${count.toLocaleString('fa-IR')})`
+        : 'همهٔ اعضا';
+    }
+    const roles = this.selectedRoles().map(roleLabel);
+    if (roles.length === 0) {
+      return mode === 'only' ? 'فقط نقش‌های انتخابی' : 'به‌جز نقش‌های انتخابی';
+    }
+    return mode === 'only' ? `فقط: ${roles.join('، ')}` : `به‌جز: ${roles.join('، ')}`;
+  });
 
   protected readonly attentionCount = computed(() => {
     const d = this.dashboard();

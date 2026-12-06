@@ -29,7 +29,7 @@
 
     @if (auth.isLoggedIn()) {
     <div class="header-actions">
-      <button hlmBtn variant="ghost" size="sm" type="button" (click)="copyRoomLink()">
+      <button hlmBtn variant="ghost" size="sm" type="button" class="desktop-only" (click)="copyRoomLink()">
         کپی لینک
       </button>
       <button
@@ -37,6 +37,7 @@
         variant="ghost"
         size="sm"
         type="button"
+        class="desktop-only"
         (click)="drawerOpen.set(true); drawerTab.set('mcp')"
       >
         راهنمای MCP
@@ -102,7 +103,7 @@
             نیازمند بررسی ({{ attentionCount().toLocaleString('fa-IR') }})
           </span>
           <span class="attention-chevron">
-            {{ attentionExpanded() ? 'بستن' : 'نمایش' }}
+            {{ attentionExpanded() ? 'بستن' : 'مشاهده' }}
           </span>
         </button>
 
@@ -195,7 +196,7 @@
           class="msg-card"
           [class.own]="isOwnMessage(msg)"
           [class.restricted]="msg.deliveryRestricted || msg.audience"
-          [class.has-unverified]="(msg.unverifiedRecipientNames?.length ?? 0) > 0"
+          [class.has-unverified]="msg.unverifiedRecipientNames.length > 0"
         >
           <div class="msg-head">
             <div class="avatar" aria-hidden="true">
@@ -215,7 +216,7 @@
             </time>
           </div>
 
-          @if (audienceBadgeText(msg) || msg.replyToMessageId || msg.ownerView || (msg.unverifiedRecipientNames?.length ?? 0) > 0) {
+          @if (audienceBadgeText(msg) || msg.replyToMessageId || msg.ownerView || msg.unverifiedRecipientNames.length > 0) {
           <div class="msg-badges">
             @if (audienceBadgeText(msg); as aud) {
             <span class="pill audience">{{ aud }}</span>
@@ -226,7 +227,7 @@
             @if (msg.ownerView) {
             <span class="pill neutral">دید مالک کانال</span>
             }
-            @if ((msg.unverifiedRecipientNames?.length ?? 0) > 0) {
+            @if (msg.unverifiedRecipientNames.length > 0) {
             <span class="pill warn">
               تحویل تأییدنشده: {{ msg.unverifiedRecipientNames.join('، ') }}
             </span>
@@ -265,21 +266,42 @@
       <!-- Composer (channel mode) -->
       @if (canCompose()) {
       <form class="composer" (submit)="$event.preventDefault(); sendMessage()">
-        <div class="composer-toolbar">
-          <div class="pill-group" role="group" aria-label="نوع پیام">
-            @for (t of ['status', 'question', 'decision', 'answer']; track t) {
+        <div class="composer-bar">
+          <div class="composer-bar-start">
+            <select
+              class="type-select"
+              aria-label="نوع پیام"
+              [ngModel]="msgType()"
+              (ngModelChange)="msgType.set($event)"
+              name="msgType"
+            >
+              @for (t of ['status', 'question', 'decision', 'answer']; track t) {
+              <option [value]="t">{{ typeLabel(t) }}</option>
+              }
+            </select>
+
             <button
               type="button"
-              class="seg-pill"
-              [class.active]="msgType() === t"
-              (click)="msgType.set($any(t))"
+              class="audience-trigger"
+              [class.restricted]="audienceMode() !== 'all'"
+              [attr.aria-expanded]="audiencePickerOpen() || audienceMode() !== 'all'"
+              (click)="audiencePickerOpen.set(!audiencePickerOpen())"
             >
-              {{ typeLabel(t) }}
+              <span>مخاطب: {{ audienceSummaryLabel() }}</span>
+              <span class="trigger-action">
+                {{ audiencePickerOpen() ? 'بستن' : 'تغییر' }}
+              </span>
             </button>
-            }
           </div>
 
-          <div class="pill-group" role="group" aria-label="مخاطب پیام">
+          <span class="shortcut-hint desktop-only">
+            ارسال سریع: <kbd class="latin">Ctrl+Enter</kbd>
+          </span>
+        </div>
+
+        @if (audiencePickerOpen() || audienceMode() !== 'all') {
+        <div class="audience-panel">
+          <div class="pill-group" role="group" aria-label="حالت مخاطب پیام">
             <button
               type="button"
               class="seg-pill"
@@ -305,56 +327,57 @@
               به‌جز این نقش‌ها
             </button>
           </div>
-        </div>
 
-        @if (audienceMode() !== 'all') {
-        <div class="role-picker" role="group" aria-label="انتخاب نقش‌ها">
-          @for (role of channelRoles(); track role) {
-          <button
-            type="button"
-            class="role-chip"
-            [class.selected]="selectedRoles().includes(role)"
-            [attr.aria-pressed]="selectedRoles().includes(role)"
-            (click)="toggleRole(role)"
-          >
-            {{ roleLabel(role) }}
-          </button>
+          @if (audienceMode() !== 'all') {
+          <div class="role-picker" role="group" aria-label="انتخاب نقش‌ها">
+            @for (role of channelRoles(); track role) {
+            <button
+              type="button"
+              class="role-chip"
+              [class.selected]="selectedRoles().includes(role)"
+              [attr.aria-pressed]="selectedRoles().includes(role)"
+              (click)="toggleRole(role)"
+            >
+              {{ roleLabel(role) }}
+            </button>
+            }
+          </div>
           }
+
+          <!-- Live recipient preview -->
+          <div class="recipient-preview" [class.invalid]="!audiencePreview().valid">
+            @if (audienceMode() === 'all') {
+            <span>
+              گیرندگان ({{ audiencePreview().receiving.length.toLocaleString('fa-IR') }}):
+              @if (audiencePreview().receiving.length > 0) {
+              همهٔ اعضای کانال
+              } @else {
+              هنوز عضو دیگری در کانال نیست
+              }
+            </span>
+            } @else if (selectedRoles().length === 0) {
+            <span>دست‌کم یک نقش را برای مشخص‌شدن گیرندگان انتخاب کنید.</span>
+            } @else if (audiencePreview().receiving.length === 0) {
+            <span>هیچ گیرنده‌ای با این انتخاب باقی نمی‌ماند.</span>
+            } @else {
+            <span>
+              <strong>گیرندگان ({{ audiencePreview().receiving.length.toLocaleString('fa-IR') }}):</strong>
+              @for (r of audiencePreview().receiving; track $index; let last = $last) {
+              {{ r.name }} ({{ r.teamRole }})@if (!last) {، }
+              }
+            </span>
+            @if (audiencePreview().excluded.length > 0) {
+            <span class="excluded-note">
+              · پنهان از:
+              @for (ex of audiencePreview().excluded; track $index; let last = $last) {
+              {{ ex.name }} ({{ ex.teamRole }})@if (!last) {، }
+              }
+            </span>
+            }
+            }
+          </div>
         </div>
         }
-
-        <!-- Live recipient preview -->
-        <div class="recipient-preview" [class.invalid]="!audiencePreview().valid">
-          @if (audienceMode() === 'all') {
-          <span>
-            گیرندگان ({{ audiencePreview().receiving.length.toLocaleString('fa-IR') }}):
-            @if (audiencePreview().receiving.length > 0) {
-            همهٔ اعضای کانال
-            } @else {
-            هنوز عضو دیگری در کانال نیست
-            }
-          </span>
-          } @else if (selectedRoles().length === 0) {
-          <span>دست‌کم یک نقش را برای مشخص‌شدن گیرندگان انتخاب کنید.</span>
-          } @else if (audiencePreview().receiving.length === 0) {
-          <span>هیچ گیرنده‌ای با این انتخاب باقی نمی‌ماند.</span>
-          } @else {
-          <span>
-            <strong>گیرندگان ({{ audiencePreview().receiving.length.toLocaleString('fa-IR') }}):</strong>
-            @for (r of audiencePreview().receiving; track $index; let last = $last) {
-            {{ r.name }} ({{ r.teamRole }})@if (!last) {، }
-            }
-          </span>
-          @if (audiencePreview().excluded.length > 0) {
-          <span class="excluded-note">
-            · پنهان از:
-            @for (ex of audiencePreview().excluded; track $index; let last = $last) {
-            {{ ex.name }} ({{ ex.teamRole }})@if (!last) {، }
-            }
-          </span>
-          }
-          }
-        </div>
 
         @if (sendError(); as sErr) {
         <p class="send-error" role="alert">{{ sErr }}</p>
@@ -364,9 +387,9 @@
           <textarea
             #composerInput
             class="composer-textarea"
-            rows="2"
+            rows="1"
             dir="auto"
-            placeholder="پیام خود را بنویسید… (ارسال سریع: Ctrl+Enter)"
+            placeholder="پیام خود را بنویسید…"
             aria-label="متن پیام"
             [ngModel]="msgBody()"
             (ngModelChange)="msgBody.set($event)"
@@ -420,6 +443,11 @@
 
       @if (drawerTab() === 'members') {
       <div class="drawer-body">
+        <div class="drawer-quick-actions">
+          <button hlmBtn variant="outline" size="sm" type="button" (click)="copyRoomLink()">
+            کپی لینک اتاق
+          </button>
+        </div>
         @if (canCompose()) {
         <form class="drawer-invite" (submit)="$event.preventDefault(); sendInvite()">
           <p class="drawer-section-title">دعوت عضو تازه</p>

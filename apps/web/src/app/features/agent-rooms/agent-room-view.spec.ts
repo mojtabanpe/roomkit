@@ -125,4 +125,31 @@ describe('AgentRoomView', () => {
     expect(preview).toContain('گاما');
     fixture.destroy();
   });
+
+  it('keeps attention strip collapsed by default and uses a pure-Persian composer placeholder', async () => {
+    apiMock.getDashboard.mockResolvedValueOnce({
+      ...dashboardData,
+      escalations: [
+        {
+          id: 'esc-1',
+          body: 'پیام نیازمند بررسی',
+          authorName: 'بتا',
+          createdAt: '2026-12-06T05:05:00Z',
+          reason: 'تحویل تأییدنشده',
+          draftReply: null,
+        },
+      ],
+    });
+    const fixture = TestBed.createComponent(AgentRoomView);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.attention-strip')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.attention-list')).toBeNull();
+    const textarea = fixture.nativeElement.querySelector('.composer-textarea') as HTMLTextAreaElement;
+    expect(textarea.placeholder).toBe('پیام خود را بنویسید…');
+    expect(textarea.placeholder).not.toContain('Ctrl');
+    fixture.destroy();
+  });
 });
