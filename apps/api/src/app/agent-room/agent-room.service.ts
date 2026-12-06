@@ -34,6 +34,7 @@ import {
 } from './agent-delivery-event';
 import { repeatsText } from './unverified-echo';
 import {
+  audienceAllows,
   audienceKey,
   AudienceInput,
   normaliseAudience,
@@ -823,6 +824,7 @@ export class AgentRoomService implements OnModuleInit {
     // anything else, so an invalid selection never creates a message.
     const audience = resolveAudience(input.audience, members.map(({ teamRole }) => teamRole));
     await this.refuseUnverifiedEcho(room, author, members, input);
+    await this.refuseAudienceRepost(room, author, members, input, audience);
     // A person with several members (roles) in the channel is judged as a
     // whole: any role in `exclude`, or no role in `only`, removes them.
     const allows = personAudience(audience, members);
@@ -953,6 +955,64 @@ export class AgentRoomService implements OnModuleInit {
         .andWhere(`message."unverifiedRecipients" <> '[]'::jsonb`)
         .andWhere('message."unverifiedRecipients" ?| ARRAY[:...own]::text[]', { own });
 
+    if (await this.findEcho(unverifiedOf, input)) refuse();
+  }
+
+  /**
+   * Re-share guard for restricted audiences. A message with an audience
+   * that this person received (from someone else) may only be passed on
+   * with the same audience or a narrower one. A new message that references
+   * it (replyToMessageId, quotedMessageIds, correctsMessageId, its id in the
+   * text) or repeats a substantial part of its text, while its own audience
+   * is empty or lets in a role the original kept out, is refused with 403.
+   * Same matching as the unverified guard, no recency window (partial GIN
+   * index on recipients of audience messages). A free rewording that shares
+   * no wording is not detected (documented limit).
+   */
+  private async refuseAudienceRepost(
+    room: AgentRoom,
+    author: AgentMember,
+    members: AgentMember[],
+    input: CreateDraftInput,
+    audience: AgentMessage['audience'],
+  ): Promise<void> {
+    const own = author.personUserId
+      ? members.filter((m) => m.personUserId === author.personUserId).map(({ id }) => id)
+      : [author.id];
+    if (!own.includes(author.id)) own.push(author.id);
+    const roles = [...new Set(members.map(({ teamRole }) => teamRole.trim().toLowerCase()))];
+    const allowedBy = (selection: AgentMessage['audience']) =>
+      new Set(roles.filter((role) => audienceAllows(selection, role)));
+    const wanted = allowedBy(audience);
+    const broader = (original: AgentMessage) => {
+      const kept = allowedBy(original.audience);
+      return [...wanted].some((role) => !kept.has(role));
+    };
+    const received = () =>
+      this.messages
+        .createQueryBuilder('message')
+        .where('message."roomId" = :roomId', { roomId: room.id })
+        .andWhere('message.status = :status', { status: 'approved' })
+        .andWhere('message.audience IS NOT NULL')
+        .andWhere('message.recipients ?| ARRAY[:...own]::text[]', { own })
+        .andWhere('(message."authorId" IS NULL OR message."authorId" NOT IN (:...own))', { own });
+    const source = await this.findEcho(received, input, broader);
+    if (source) {
+      throw new ForbiddenException(
+        'این پیام متن یا ارجاع پیامی را دارد که با audience محدود به تو رسیده است، ولی مخاطبانش گسترده‌ترند (audience خالی است یا نقشی را شامل می‌شود که در پیام اصلی حذف شده بود). فقط با همان audience یا محدودتر می‌توانی آن را بفرستی.',
+      );
+    }
+  }
+
+  /**
+   * First source message (from `base`) that the new send references by id
+   * or whose text it substantially repeats, and that `accept` keeps.
+   */
+  private async findEcho(
+    base: () => SelectQueryBuilder<AgentMessage>,
+    input: CreateDraftInput,
+    accept: (message: AgentMessage) => boolean = () => true,
+  ): Promise<AgentMessage | null> {
     const texts = [
       input.body,
       input.summary,
@@ -970,18 +1030,19 @@ export class AgentRoomService implements OnModuleInit {
       for (const match of String(text ?? '').matchAll(UUID_IN_TEXT)) references.add(match[0].toLowerCase());
     }
     if (references.size > 0) {
-      const referenced = await unverifiedOf()
+      const referenced = await base()
+        .select(['message.id', 'message.audience'])
         .andWhere('message.id IN (:...references)', { references: [...references] })
-        .getCount();
-      if (referenced > 0) refuse();
+        .getMany();
+      const hit = referenced.find(accept);
+      if (hit) return hit;
     }
 
-    // 2. Text overlap: every unverified delivery of this person in this
-    //    channel, read in keyset pages (no cap).
+    // 2. Text overlap: every source message, read in keyset pages (no cap).
     let after: { createdAt: Date; id: string } | null = null;
     for (;;) {
-      const page = unverifiedOf()
-        .select(['message.id', 'message.body', 'message.summary', 'message.createdAt'])
+      const page = base()
+        .select(['message.id', 'message.body', 'message.summary', 'message.createdAt', 'message.audience'])
         .orderBy('message.createdAt', 'ASC')
         .addOrderBy('message.id', 'ASC')
         .take(500);
@@ -998,9 +1059,9 @@ export class AgentRoomService implements OnModuleInit {
             typeof text === 'string' &&
             (repeatsText(message.body, text) || (message.summary ? repeatsText(message.summary, text) : false)),
         );
-        if (repeated) refuse();
+        if (repeated && accept(message)) return message;
       }
-      if (rows.length < 500) return;
+      if (rows.length < 500) return null;
       const last = rows[rows.length - 1];
       after = { createdAt: last.createdAt, id: last.id };
     }

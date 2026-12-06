@@ -1110,6 +1110,9 @@ try {
     '@همه فقط بک‌اند، فرانت‌اند نبیند: کلید کش صف را بچرخانید.',
     '@گاما فقط بک‌اند: ایندکس جدول گزارش را بسازید.',
     '@بتا @گاما Backend only, except frontend: rotate the queue keys.',
+    // QA 70ddf85 #1 exact case: a mere mention of the role is not a request.
+    '@همه Backend only: audit the synthetic checklist. Frontend was mentioned in the previous agenda.',
+    'فقط بک‌اند: چک‌لیست مصنوعی را بازبینی کنید. فرانت‌اند در دستور جلسهٔ قبل ذکر شد.',
   ]) {
     mentionContradictions.push(await send(body, { type: 'status', audience: { only: ['backend', 'frontend'] } }));
   }
@@ -1118,6 +1121,15 @@ try {
     await waitFor(() => frontendSse.items.some((e) => e.message.id === m.id));
     assert.equal(frontendSse.items.find((e) => e.message.id === m.id).delivery.verification, 'unverified', m.body);
     assert.equal((await read(outsider)).find(({ id }) => id === m.id).unverifiedRecipients.length, 1, m.body);
+  }
+  // An explicit request for that role to act is not a contradiction.
+  for (const body of [
+    '@همه Backend only: audit the synthetic checklist. Frontend should update the checklist banner.',
+    'فقط بک‌اند: چک‌لیست مصنوعی را بازبینی کنید. فرانت‌اند لطفاً بنر چک‌لیست را به‌روز کند.',
+  ]) {
+    const m = await send(body, { type: 'status', audience: { only: ['backend', 'frontend'] } });
+    await waitFor(() => frontendSse.items.some((e) => e.message.id === m.id));
+    assert.equal(frontendSse.items.find((e) => e.message.id === m.id).delivery.verification, 'verified', body);
   }
 
   // Invalid input -> 400 with a clear reason (MCP and REST), nothing stored.
@@ -1263,6 +1275,96 @@ try {
   const multiMention = await a.callTool({ name: 'send_message', arguments: { channel: multiChannel, type: 'status', body: '@بتا پیام آزمایشی', audience: { exclude: ['qa'] } } });
   assert.equal(multiMention.isError, true, 'mention of a person removed through one of their roles');
   console.log('PASS multi-role person: any excluded role removes them; with only, one listed role is enough (MCP, Pull, panel, mention)');
+
+  // QA 70ddf85 #2: a recipient may pass on an audience message only with the
+  // same audience or a narrower one (server-side, like the unverified guard).
+  const restrictedSource = await send(
+    'Backend notice: the staging vault key rotates at 22:00 and the old key stays valid for ten minutes.',
+    { type: 'status', summary: 'Vault key rotation window', audience: { exclude: ['frontend'] } },
+  );
+  assert((await read(b)).some(({ id }) => id === restrictedSource.id), 'backend received it verified');
+  const repostRefused = [
+    ['QA case: exact text, no audience', { body: restrictedSource.body }],
+    ['quoted text inside a new message', { body: 'FYI team: ' + restrictedSource.body.slice(0, 80) }],
+    ['summary repeated', { body: 'Heads-up.', summary: 'Vault key rotation window' }],
+    ['quotedMessageIds', { body: 'See the message above.', quotedMessageIds: [restrictedSource.id] }],
+    ['replyToMessageId', { body: 'Re: that one.', replyToMessageId: restrictedSource.id }],
+    ['id in the text', { body: 'Look at ' + restrictedSource.id }],
+    ['broader audience (includes the removed role)', { body: restrictedSource.body, audience: { only: ['frontend', 'lead'] } }],
+    ['broader audience (exclude another role)', { body: restrictedSource.body, audience: { exclude: ['lead'] } }],
+  ];
+  for (const [label, args] of repostRefused) {
+    const attempt = await b.callTool({ name: 'send_message', arguments: { channel, type: 'status', ...args } });
+    assert.equal(attempt.isError, true, label);
+    assert.match(attempt.content[0].text, /audience/, label);
+    assert.match(attempt.content[0].text, /همان audience یا محدودتر/, label);
+  }
+  const restRepost = await fetch(api + '/api/agent-room/gateway/channels/' + channel + '/drafts', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + recipientKey, 'content-type': 'application/json' },
+    body: JSON.stringify({ type: 'status', body: restrictedSource.body }),
+  });
+  assert.equal(restRepost.status, 403, 'REST re-share without audience -> 403');
+  const panelRepost = await fetch(api + roomPath + '/channels/' + channel + '/messages', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + recipient.token, 'content-type': 'application/json' },
+    body: JSON.stringify({ type: 'status', body: restrictedSource.body }),
+  });
+  assert.equal(panelRepost.status, 403, 'panel re-share without audience -> 403');
+  assert(!(await read(outsider)).some((m) => m.body.includes('staging vault key')), 'removed role never got the text');
+  // The original author decides about their own message (not a re-share).
+  // (Run before others re-share it: then the author has received it too.)
+  const ownRepost = await send('Update: ' + restrictedSource.body, { type: 'status' });
+  assert(ownRepost.id, 'the author may widen their own message');
+  // Same audience, or a narrower one, is allowed.
+  const sameAudience = (await call(b, 'send_message', { channel, type: 'status', body: 'Reminder: ' + restrictedSource.body, audience: { exclude: ['frontend'] } })).message;
+  const narrower = (await call(b, 'send_message', { channel, type: 'status', body: 'Reminder for lead: ' + restrictedSource.body, audience: { only: ['lead'] } })).message;
+  for (const m of [sameAudience, narrower]) {
+    assert(!(await read(outsider)).some(({ id }) => id === m.id), 'allowed re-share still excludes frontend');
+  }
+  console.log('PASS re-share guard: exact text, quote, summary, ids and broader audience refused (MCP, REST, panel); same or narrower audience allowed');
+
+  // Load: 400 newer audience messages to the same person; the oldest is still
+  // found by reference and by text, with no recency window.
+  const reshareDb = new pg.Client({ connectionString: database.href });
+  await reshareDb.connect();
+  let reshareCrowd;
+  const reshareTimes = [];
+  try {
+    reshareCrowd = await reshareDb.query(
+      `INSERT INTO agent_messages ("roomId","authorId","authorName",type,status,body,recipients,"deliveryRestricted",audience,"createdAt","publishedAt")
+       SELECT p."roomId",p."authorId",p."authorName",'status','approved','restricted crowd item '||n||' code'||md5(n::text),
+              p.recipients,true,p.audience,now()+n*interval '1 millisecond',now()+n*interval '1 millisecond'
+       FROM agent_messages p CROSS JOIN generate_series(1,400) n WHERE p.id=$1 RETURNING id`,
+      [restrictedSource.id],
+    );
+    const recipientMember = (await reshareDb.query('SELECT recipients FROM agent_messages WHERE id=$1', [restrictedSource.id])).rows[0].recipients[0];
+    const plan = await reshareDb.query(
+      `EXPLAIN SELECT id FROM agent_messages message WHERE message."roomId"=(SELECT "roomId" FROM agent_messages WHERE id=$1)
+         AND message.status='approved' AND message.audience IS NOT NULL AND message.recipients ?| ARRAY[$2]::text[]`,
+      [restrictedSource.id, recipientMember],
+    );
+    console.log('NOTE re-share guard query plan:', plan.rows.map((r) => r['QUERY PLAN'].trim()).join(' | ').slice(0, 300));
+  } finally {
+    await reshareDb.end();
+  }
+  assert.equal(reshareCrowd.rowCount, 400);
+  for (const [label, args] of [
+    ['oldest by quotedMessageIds', { body: 'Context.', quotedMessageIds: [restrictedSource.id] }],
+    ['oldest by text', { body: 'Forward: ' + restrictedSource.body }],
+    ['crowd item by text', { body: 'Forward: restricted crowd item 17 code' + createHash('md5').update('17').digest('hex') }],
+    ['newest crowd item by id', { body: 'See ' + reshareCrowd.rows[399].id }],
+  ]) {
+    const started = Date.now();
+    const attempt = await b.callTool({ name: 'send_message', arguments: { channel, type: 'status', ...args } });
+    reshareTimes.push(Date.now() - started);
+    assert.equal(attempt.isError, true, label);
+    assert.match(attempt.content[0].text, /همان audience یا محدودتر/, label);
+  }
+  const reshareUnrelated = Date.now();
+  assert((await call(b, 'send_message', { channel, type: 'status', body: 'Independent status after the load: deployment checklist done.' })).message.id);
+  reshareTimes.push(Date.now() - reshareUnrelated);
+  console.log('PASS re-share guard with 401 audience messages: oldest and crowd items refused (id, text); ms', JSON.stringify(reshareTimes));
 
   // 8. Local Client Bridges against simulated endpoints (Antigravity, Claude Code Channel, Generic HTTP)
   const sidecarConfig = JSON.parse(

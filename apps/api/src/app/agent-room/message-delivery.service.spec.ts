@@ -400,6 +400,43 @@ describe('two-model delivery vote', () => {
       expect(calls).toEqual([]);
     });
 
+    // QA 70ddf85 #1: only an explicit request exempts a role; in doubt the
+    // delivery is unverified.
+    it.each([
+      ['en should', 'Backend only: rotate the keys. Frontend should update the banner.'],
+      ['en @role please', '@همه Backend only: rotate the keys; @frontend please refresh the cache.'],
+      ['en ask … to', 'Backend only: rotate the keys and ask frontend to refresh the banner.'],
+      ['en task list "to"', 'Backend only: rotate the keys. Frontend to refresh the banner after that.'],
+      ['fa لطفاً', 'فقط بک‌اند: کلیدها را بچرخانید. فرانت‌اند لطفاً بنر را به‌روز کند.'],
+      ['fa jussive', 'فقط بک‌اند: تراکنش پرداخت را کوتاه کنید و فرانت‌اند وضعیت بارگذاری را هماهنگ کند.'],
+      ['fa از … بخواهید', 'فقط بک‌اند: کلیدها را بچرخانید و از فرانت‌اند بخواهید کش را پاک کند.'],
+      ['fa باید', 'فقط بک‌اند: کلیدها را بچرخانید؛ فرانت‌اند باید بنر را به‌روز کند.'],
+    ])('explicit request (%s) -> the role is not a contradiction', async (_name, body) => {
+      mockModels({});
+      expect(await makeService().decide(body, true, allowed, { structured: true }))
+        .toEqual({ recipients: ['fe', 'be'], unverified: [] });
+    });
+
+    it.each([
+      ['QA exact case', '@همه Backend only: audit the synthetic checklist. Frontend was mentioned in the previous agenda.'],
+      ['en declarative', 'Backend only: rotate the keys. Frontend uses the same keys.'],
+      ['en past', 'Backend only: rotate the keys. Frontend updated the banner yesterday.'],
+      ['en parentheses', 'Backend only: rotate the keys (see the frontend note from Monday).'],
+      ['en quote', 'Backend only: rotate the keys. "Frontend should update the banner" was last week\'s request.'],
+      ['en bare mention', 'Backend only: rotate the keys, frontend.'],
+      ['fa declarative', 'فقط بک‌اند: کلیدها را بچرخانید. فرانت‌اند از همین کلیدها استفاده می‌کند.'],
+      ['fa past', 'فقط بک‌اند: کلیدها را بچرخانید. فرانت‌اند هفتهٔ پیش بنر را به‌روز کرد.'],
+      ['fa parentheses', 'فقط بک‌اند: کلیدها را بچرخانید (یادداشت فرانت‌اند را ببینید).'],
+      ['fa quote', 'فقط بک‌اند: کلیدها را بچرخانید. «فرانت‌اند لطفاً بنر را به‌روز کند» درخواست هفتهٔ پیش بود.'],
+      ['fa negative', 'فقط بک‌اند: کلیدها را بچرخانید. فرانت‌اند کاری نکند.'],
+      ['fa bare mention', 'فقط بک‌اند: کلیدها را بچرخانید. فرانت‌اند در دستور جلسهٔ قبل بود.'],
+    ])('mention without an explicit request (%s) -> unverified', async (_name, body) => {
+      const calls = mockModels({});
+      expect(await makeService().decide(body, true, allowed, { structured: true }))
+        .toEqual({ recipients: ['fe', 'be'], unverified: ['fe'] });
+      expect(calls).toEqual([]);
+    });
+
     it('without structured audience the text vote still withholds (previous rules)', async () => {
       mockModels({ minilm: { decision: 'exclusive' }, qwen: { decision: 'exclusive' } });
       const result = await makeService().decide('Backend only: index the PostgreSQL table.', false, allowed);

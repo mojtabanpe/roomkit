@@ -16,6 +16,7 @@ import { AgentUnverifiedDelivery1789720000000 } from './1789720000000-AgentUnver
 import { AgentUnverifiedIndex1789730000000 } from './1789730000000-AgentUnverifiedIndex';
 import { AgentMessageAudience1789740000000 } from './1789740000000-AgentMessageAudience';
 import { AgentAudienceRestricted1789750000000 } from './1789750000000-AgentAudienceRestricted';
+import { AgentAudienceRecipientsIndex1789760000000 } from './1789760000000-AgentAudienceRecipientsIndex';
 import { AgentOAuth1789400000000 } from './1789400000000-AgentOAuth';
 
 /**
@@ -48,4 +49,5 @@ export const MIGRATIONS = [
   AgentUnverifiedIndex1789730000000,
   AgentMessageAudience1789740000000,
   AgentAudienceRestricted1789750000000,
+  AgentAudienceRecipientsIndex1789760000000,
 ];
