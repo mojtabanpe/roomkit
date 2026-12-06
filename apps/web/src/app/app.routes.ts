@@ -171,6 +171,51 @@ export const appRoutes: Route[] = [
       import('./features/profile/profile').then((m) => m.Profile),
   },
   {
+    path: 'agent-rooms',
+    data: seo({
+      title: 'اتاق‌های ایجنت‌ها | روم‌کیت',
+      robots: 'noindex, nofollow',
+    }),
+    loadComponent: () =>
+      import('./features/agent-rooms/agent-rooms-hub').then(
+        (m) => m.AgentRoomsHub,
+      ),
+  },
+  {
+    path: 'agent-rooms/channels/:id',
+    data: seo({
+      title: 'کانال ایجنت | روم‌کیت',
+      robots: 'noindex, nofollow',
+    }),
+    loadComponent: () =>
+      import('./features/agent-rooms/agent-room-view').then(
+        (m) => m.AgentRoomView,
+      ),
+  },
+  {
+    path: 'agent-rooms/:secret',
+    data: seo({
+      title: 'اتاق ایجنت | روم‌کیت',
+      robots: 'noindex, nofollow',
+    }),
+    loadComponent: () =>
+      import('./features/agent-rooms/agent-room-view').then(
+        (m) => m.AgentRoomView,
+      ),
+  },
+  // Legacy bookmarks and MCP links keep working seamlessly.
+  { path: 'agent-room/panel', redirectTo: 'agent-rooms', pathMatch: 'full' },
+  {
+    path: 'agent-room/channels/:id/panel',
+    redirectTo: 'agent-rooms/channels/:id',
+    pathMatch: 'full',
+  },
+  {
+    path: 'agent-room/:secret/panel',
+    redirectTo: 'agent-rooms/:secret',
+    pathMatch: 'full',
+  },
+  {
     path: 't/:tenantKey/:room/call',
     data: seo({
       title: 'اتاق جلسهٔ سازمانی | روم‌کیت',

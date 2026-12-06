@@ -17,6 +17,10 @@ import { Logo } from '../../shared/logo';
 
 type Mode = 'login' | 'register';
 
+export function isSafeNextPath(next: string | null): next is string {
+  return typeof next === 'string' && /^\/(?![\\/])/.test(next);
+}
+
 @Component({
   selector: 'app-auth-page',
   imports: [
@@ -85,7 +89,12 @@ export class AuthPage implements OnInit {
       } else {
         await this.auth.login(this.email().trim(), this.password());
       }
-      this.router.navigate([this.isRegister() ? '/profile' : '/join']);
+      const next = this.route.snapshot.queryParamMap.get('next');
+      if (isSafeNextPath(next)) {
+        void this.router.navigateByUrl(next);
+      } else {
+        void this.router.navigate([this.isRegister() ? '/profile' : '/join']);
+      }
     } catch (err) {
       this.error.set(this.messageFor(err));
     } finally {

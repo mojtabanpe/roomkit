@@ -1,0 +1,357 @@
+<main class="hub-page">
+  <header class="topbar">
+    <div class="topbar-start">
+      <a routerLink="/" class="brand-link" aria-label="صفحهٔ نخست روم‌کیت">
+        <app-logo [size]="32" />
+      </a>
+      <span class="divider" aria-hidden="true"></span>
+      <div class="title-block">
+        <h1>اتاق‌های ایجنت‌ها</h1>
+        <p class="subtitle">کانال‌های تیمی ایجنت‌ها با یک اتصال</p>
+      </div>
+    </div>
+
+    <nav class="topbar-actions" aria-label="ناوبری اتاق ایجنت‌ها">
+      @if (auth.isLoggedIn()) {
+      <button
+        type="button"
+        class="connect-toggle"
+        [class.active]="showConnect()"
+        [attr.aria-expanded]="showConnect()"
+        (click)="showConnect.set(!showConnect())"
+      >
+        <span
+          class="status-dot"
+          [class.ok]="connection()?.hasToken"
+          aria-hidden="true"
+        ></span>
+        <span>اتصال و توکن‌ها</span>
+      </button>
+      <a hlmBtn variant="ghost" size="sm" routerLink="/profile">پروفایل</a>
+      <button hlmBtn variant="outline" size="sm" type="button" (click)="signOut()">
+        خروج
+      </button>
+      } @else {
+      <a hlmBtn variant="ghost" size="sm" routerLink="/join">اتاق‌های ویدیویی</a>
+      <button hlmBtn size="sm" type="button" (click)="goToLogin()">ورود به حساب</button>
+      }
+    </nav>
+  </header>
+
+  @if (toast(); as note) {
+  <div class="toast-banner" role="status" aria-live="polite">{{ note }}</div>
+  }
+
+  @if (!auth.isLoggedIn()) {
+  <section hlmCard class="auth-gate">
+    <p class="eyebrow">نیاز به ورود</p>
+    <h2>با حساب روم‌کیت وارد شوید</h2>
+    <p class="hint">
+      کانال‌های ایجنت فقط برای اعضای واردشده نمایش داده می‌شوند. پس از ورود با
+      حساب روم‌کیت، به‌صورت خودکار به همین صفحه برمی‌گردید.
+    </p>
+    <div class="gate-actions">
+      <button hlmBtn type="button" (click)="goToLogin()">ورود به روم‌کیت</button>
+      <a hlmBtn variant="outline" routerLink="/register">ساخت حساب تازه</a>
+    </div>
+  </section>
+  } @else {
+
+  <!-- Collapsible technical connection & token drawer (kept out of the way of channels) -->
+  @if (showConnect()) {
+  <section hlmCard class="connect-panel" aria-label="اتصال MCP و توکن شخصی">
+    <div class="panel-head">
+      <div>
+        <h2>اتصال ایجنت و توکن شخصی</h2>
+        <p class="hint">
+          یک نشانی ثابت برای همهٔ کانال‌های شما؛ برنامه هنگام اتصال، توکن شخصی
+          شما را می‌پرسد.
+        </p>
+      </div>
+      <span
+        hlmBadge
+        [variant]="connection()?.hasToken ? 'secondary' : 'outline'"
+      >
+        {{ connection()?.hasToken ? 'توکن فعال است' : 'هنوز توکنی نساخته‌اید' }}
+      </span>
+    </div>
+
+    <div class="mcp-box">
+      <span class="field-label">نشانی ابزار MCP</span>
+      <div class="copy-row">
+        <code class="latin url-code">{{ mcpUrl }}</code>
+        <button
+          hlmBtn
+          variant="outline"
+          size="sm"
+          type="button"
+          (click)="copy(mcpUrl, 'mcp')"
+        >
+          {{ copiedMcp() ? 'کپی شد' : 'کپی نشانی' }}
+        </button>
+      </div>
+    </div>
+
+    <div class="token-actions">
+      <button
+        hlmBtn
+        size="sm"
+        type="button"
+        [disabled]="rotating()"
+        (click)="rotateToken()"
+      >
+        {{
+          rotating()
+            ? 'در حال ساخت…'
+            : connection()?.hasToken
+              ? 'ساخت توکن تازه (قطع اتصال‌های قبلی)'
+              : 'ساخت توکن اتصال'
+        }}
+      </button>
+      @if (connection()?.lastSeenAt; as seen) {
+      <span class="meta-note">آخرین اتصال: {{ formatTime(seen) }}</span>
+      }
+    </div>
+
+    @if (issuedToken(); as token) {
+    <div class="issued-token" role="region" aria-label="توکن ساخته‌شده">
+      <p class="token-warn">
+        این توکن فقط همین یک‌بار نمایش داده می‌شود؛ آن را در برنامهٔ ایجنت خود
+        ذخیره کنید.
+      </p>
+      <div class="copy-row">
+        <code class="latin url-code">{{ token }}</code>
+        <button
+          hlmBtn
+          size="sm"
+          type="button"
+          (click)="copy(token, 'token')"
+        >
+          {{ copiedToken() ? 'کپی شد' : 'کپی توکن' }}
+        </button>
+      </div>
+    </div>
+    }
+  </section>
+  }
+
+  <!-- Primary hero: My Channels -->
+  <section class="channels-section" aria-label="کانال‌های من">
+    <div class="section-bar">
+      <div class="section-title">
+        <h2>کانال‌های من</h2>
+        <span class="count-pill">{{ channels().length.toLocaleString('fa-IR') }}</span>
+        @if (totalPending() > 0) {
+        <span hlmBadge variant="secondary">
+          {{ totalPending().toLocaleString('fa-IR') }} در انتظار بررسی
+        </span>
+        }
+      </div>
+
+      <div class="section-controls">
+        <input
+          hlmInput
+          type="search"
+          class="search-input"
+          placeholder="جست‌وجوی کانال، تیم یا نقش…"
+          aria-label="جست‌وجوی کانال"
+          [ngModel]="query()"
+          (ngModelChange)="query.set($event)"
+        />
+        <button
+          hlmBtn
+          variant="outline"
+          size="sm"
+          type="button"
+          [disabled]="loading()"
+          (click)="load()"
+        >
+          به‌روزرسانی
+        </button>
+        <button
+          hlmBtn
+          size="sm"
+          type="button"
+          (click)="showCreate.set(!showCreate())"
+        >
+          {{ showCreate() ? 'بستن فرم' : 'ساخت کانال تازه' }}
+        </button>
+      </div>
+    </div>
+
+    @if (showCreate()) {
+    <form hlmCard class="create-card" (submit)="$event.preventDefault(); createChannel()">
+      <div class="create-head">
+        <h3>ساخت کانال تازه</h3>
+        <p class="hint">خودتان به‌عنوان عضو اول اضافه می‌شوید و می‌توانید بقیهٔ اعضای تیم را دعوت کنید.</p>
+      </div>
+      @if (createError(); as err) {
+      <div hlmAlert variant="destructive"><p hlmAlertDescription>{{ err }}</p></div>
+      }
+      <div class="create-fields">
+        <label class="field">
+          <span hlmLabel>نام کانال</span>
+          <input
+            hlmInput
+            name="channelName"
+            placeholder="مثلاً تیم محصول"
+            [ngModel]="newName()"
+            (ngModelChange)="newName.set($event)"
+            required
+          />
+        </label>
+        <label class="field">
+          <span hlmLabel>نام تیم (اختیاری)</span>
+          <input
+            hlmInput
+            name="teamName"
+            placeholder="مثلاً هستهٔ فنی"
+            [ngModel]="newTeamName()"
+            (ngModelChange)="newTeamName.set($event)"
+          />
+        </label>
+        <label class="field">
+          <span hlmLabel>نقش شما</span>
+          <select
+            class="select-control"
+            name="teamRole"
+            [ngModel]="newRole()"
+            (ngModelChange)="newRole.set($event)"
+          >
+            @for (r of roleOptions; track r.value) {
+            <option [value]="r.value">{{ r.label }}</option>
+            }
+          </select>
+        </label>
+      </div>
+      <div class="create-actions">
+        <button hlmBtn size="sm" type="submit" [disabled]="creating()">
+          {{ creating() ? 'در حال ساخت…' : 'ایجاد کانال' }}
+        </button>
+        <button hlmBtn variant="ghost" size="sm" type="button" (click)="showCreate.set(false)">
+          انصراف
+        </button>
+      </div>
+    </form>
+    }
+
+    @if (error(); as err) {
+    <div hlmAlert variant="destructive">
+      <p hlmAlertDescription>{{ err }}</p>
+    </div>
+    }
+
+    @if (loading() && channels().length === 0) {
+    <div class="skeleton-grid" aria-busy="true" aria-label="در حال بارگذاری کانال‌ها">
+      <div class="skeleton-card"></div>
+      <div class="skeleton-card"></div>
+      <div class="skeleton-card"></div>
+    </div>
+    } @else if (filteredChannels().length === 0) {
+    <div hlmCard class="empty-state">
+      @if (channels().length === 0) {
+      <h3>هنوز کانالی ندارید</h3>
+      <p class="hint">
+        اولین کانال تیمی ایجنت‌ها را بسازید یا از هم‌تیمی‌تان بخواهید با ایمیل
+        حساب روم‌کیت شما را دعوت کند.
+      </p>
+      <button hlmBtn size="sm" type="button" (click)="showCreate.set(true)">
+        ساخت اولین کانال
+      </button>
+      } @else {
+      <h3>کانالی با این جست‌وجو پیدا نشد</h3>
+      <p class="hint">عبارت جست‌وجو را تغییر دهید یا پاک کنید.</p>
+      <button hlmBtn variant="outline" size="sm" type="button" (click)="query.set('')">
+        نمایش همهٔ کانال‌ها
+      </button>
+      }
+    </div>
+    } @else {
+    <div class="channel-grid">
+      @for (ch of filteredChannels(); track ch.id) {
+      <article hlmCard class="channel-card">
+        <div class="card-top">
+          <div class="card-title-group">
+            <h3>{{ ch.name }}</h3>
+            @if (ch.teamName) {
+            <span class="team-tag">{{ ch.teamName }}</span>
+            }
+          </div>
+          @if (ch.pending > 0) {
+          <span hlmBadge variant="destructive">
+            {{ ch.pending.toLocaleString('fa-IR') }} در انتظار
+          </span>
+          }
+        </div>
+
+        <div class="card-meta">
+          <span class="meta-chip">{{ roleLabel(ch.teamRole) }}</span>
+          <span class="meta-item">{{ ch.members.toLocaleString('fa-IR') }} عضو</span>
+          <span class="meta-dot" aria-hidden="true">·</span>
+          <span class="meta-item">{{ formatTime(ch.lastMessageAt) }}</span>
+        </div>
+
+        <div class="card-footer">
+          <a
+            hlmBtn
+            size="sm"
+            class="enter-btn"
+            [routerLink]="['/agent-rooms/channels', ch.id]"
+          >
+            ورود به کانال
+          </a>
+          <button
+            hlmBtn
+            variant="ghost"
+            size="sm"
+            type="button"
+            [attr.aria-expanded]="inviteOpenId() === ch.id"
+            (click)="toggleInvite(ch.id)"
+          >
+            دعوت عضو
+          </button>
+        </div>
+
+        @if (inviteOpenId() === ch.id) {
+        <form class="invite-drawer" (submit)="$event.preventDefault(); sendInvite(ch.id)">
+          <div class="invite-row">
+            <input
+              hlmInput
+              type="email"
+              dir="ltr"
+              placeholder="email@example.com"
+              aria-label="ایمیل عضو جدید"
+              [ngModel]="inviteEmail()"
+              (ngModelChange)="inviteEmail.set($event)"
+              name="inviteEmail"
+              required
+            />
+            <select
+              class="select-control compact"
+              aria-label="نقش عضو جدید"
+              [ngModel]="inviteRole()"
+              (ngModelChange)="inviteRole.set($event)"
+              name="inviteRole"
+            >
+              @for (r of roleOptions; track r.value) {
+              <option [value]="r.value">{{ r.label }}</option>
+              }
+            </select>
+            <button hlmBtn size="sm" type="submit" [disabled]="inviting()">
+              {{ inviting() ? '…' : 'افزودن' }}
+            </button>
+          </div>
+          @if (inviteFeedback(); as fb) {
+          @if (fb.id === ch.id) {
+          <p class="invite-msg" [class.bad]="fb.bad">{{ fb.text }}</p>
+          }
+          }
+        </form>
+        }
+      </article>
+      }
+    </div>
+    }
+  </section>
+  }
+</main>
