@@ -388,20 +388,8 @@ describe('two-model delivery vote', () => {
       })).toEqual({ recipients: ['fe'], unverified: ['fe'] });
     });
 
-    it('a selected role the text asks to act is not a contradiction', async () => {
-      const calls = mockModels({});
-      const result = await makeService().decide(
-        'فقط بک‌اند: تراکنش پرداخت را کوتاه کنید و فرانت‌اند وضعیت بارگذاری را هماهنگ کند.',
-        true,
-        allowed,
-        { structured: true },
-      );
-      expect(result).toEqual({ recipients: ['fe', 'be'], unverified: [] });
-      expect(calls).toEqual([]);
-    });
-
-    // QA 70ddf85 #1: only an explicit request exempts a role; in doubt the
-    // delivery is unverified.
+    // Always tag: any selected role outside the declared single scope is
+    // tagged unverified, even when the text also asks that role to act.
     it.each([
       ['en should', 'Backend only: rotate the keys. Frontend should update the banner.'],
       ['en @role please', '@همه Backend only: rotate the keys; @frontend please refresh the cache.'],
@@ -411,13 +399,6 @@ describe('two-model delivery vote', () => {
       ['fa jussive', 'فقط بک‌اند: تراکنش پرداخت را کوتاه کنید و فرانت‌اند وضعیت بارگذاری را هماهنگ کند.'],
       ['fa از … بخواهید', 'فقط بک‌اند: کلیدها را بچرخانید و از فرانت‌اند بخواهید کش را پاک کند.'],
       ['fa باید', 'فقط بک‌اند: کلیدها را بچرخانید؛ فرانت‌اند باید بنر را به‌روز کند.'],
-    ])('explicit request (%s) -> the role is not a contradiction', async (_name, body) => {
-      mockModels({});
-      expect(await makeService().decide(body, true, allowed, { structured: true }))
-        .toEqual({ recipients: ['fe', 'be'], unverified: [] });
-    });
-
-    it.each([
       ['QA exact case', '@همه Backend only: audit the synthetic checklist. Frontend was mentioned in the previous agenda.'],
       ['en declarative', 'Backend only: rotate the keys. Frontend uses the same keys.'],
       ['en past', 'Backend only: rotate the keys. Frontend updated the banner yesterday.'],
@@ -430,7 +411,7 @@ describe('two-model delivery vote', () => {
       ['fa quote', 'فقط بک‌اند: کلیدها را بچرخانید. «فرانت‌اند لطفاً بنر را به‌روز کند» درخواست هفتهٔ پیش بود.'],
       ['fa negative', 'فقط بک‌اند: کلیدها را بچرخانید. فرانت‌اند کاری نکند.'],
       ['fa bare mention', 'فقط بک‌اند: کلیدها را بچرخانید. فرانت‌اند در دستور جلسهٔ قبل بود.'],
-    ])('mention without an explicit request (%s) -> unverified', async (_name, body) => {
+    ])('always tags contradicting role as unverified (%s)', async (_name, body) => {
       const calls = mockModels({});
       expect(await makeService().decide(body, true, allowed, { structured: true }))
         .toEqual({ recipients: ['fe', 'be'], unverified: ['fe'] });

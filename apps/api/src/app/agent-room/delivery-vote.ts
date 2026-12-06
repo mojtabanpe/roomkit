@@ -122,48 +122,6 @@ const EXCLUDE_BEFORE =
 const EXCLUDE_AFTER =
   /^\s*(?:(?:team|تیم|ها|members?)\s+)?(?:(?:هم|نیز)\s+)?(?:نباید|نبیند|ن(?:گیرد|دهد|خواند|شنود|رسد)|دریافت\s+نکند|لازم\s+نیست|در\s+جریان\s+نباشد|must\s+not|should\s+not|shouldn['’]t|mustn['’]t|need\s+not|needn['’]t|does\s+not\s+need|doesn['’]t\s+need|is\s+not|isn['’]t|are\s+not|aren['’]t|will\s+not|won['’]t|cannot|can['’]t|not)(?=$|[^\p{L}\p{N}])/iu;
 
-// An explicit request for a role to act: the role is the addressee of a
-// request or imperative ("Frontend should…", "@frontend please…",
-// «فرانت‌اند لطفاً…», «فرانت‌اند … را هماهنگ کند»). A bare mention, a past or
-// declarative mention, or a mention inside parentheses or quotes is not.
-const REQUEST_AFTER =
-  /^\s*(?:(?:team|تیم)\s+)?(?:(?:هم|نیز|also|too)\s+)?[:,،]?\s*(?:please\b|kindly\b|should(?!\s*n['’]?t|\s+not)\b|must(?!\s*n['’]?t|\s+not)\b|needs?\s+to\b|has\s+to\b|have\s+to\b|is\s+(?:asked|requested)\s+to\b|to\s+(?!be\b)\p{L}|can\s+you\b|could\s+you\b|لطفاً|لطفا|باید(?!\s*ن)|بی?زحمت|موظف)/iu;
-const REQUEST_BEFORE =
-  /(?:^|[^\p{L}\p{N}])(?:please|kindly|ask|asking|asks|request|requesting|tell|need|want|لطفاً|لطفا|از)\s+(?:the\s+|(?:تیم)\s+)?$/iu;
-// Persian third-person subjunctive in the role's own clause («… را هماهنگ کند»).
-const FA_JUSSIVE =
-  /(?:^|\s)(?:کند|کنند|بکند|بکنند|بدهد|بدهند|بسازد|بسازند|بفرستد|بفرستند|ببیند|ببینند|بخواند|بخوانند|بنویسد|بنویسند|بگیرد|بگیرند|بزند|بزنند|بیاورد|باشد|باشند|بخواهد)(?=$|[\s.؛!?،,])/u;
-const ASK_LATER = /^[^.؛!?\n]*(?:بخواه|بخواهید|بخواهیم|to\s+\p{L})/iu;
-
-/** Roles the text explicitly asks to act (see REQUEST_AFTER and friends). */
-export function requestedRoles(body: string, candidateRoles: string[]): string[] {
-  // Parentheses and quotes are references, never requests.
-  const text = body.replace(/\([^)]*\)|\[[^\]]*\]|«[^»]*»|"[^"]*"|“[^”]*”|'[^']*'/gu, ' ');
-  const requested = new Set<string>();
-  for (const role of candidateRoles) {
-    const cue = ROLE_CUES[role];
-    if (!cue) continue;
-    for (const match of text.matchAll(ROLE_MENTION(cue))) {
-      const start = (match.index ?? 0) + (match[0].length - match[0].trimStart().length);
-      const end = (match.index ?? 0) + match[0].length;
-      const before = text.slice(Math.max(0, start - 24), start).replace(/@$/u, '');
-      const after = text.slice(end);
-      const clause = after.split(/[.؛!?\n]/u)[0];
-      if (EXCLUDE_BEFORE.test(before) || EXCLUDE_AFTER.test(after.slice(0, 40))) continue;
-      if (
-        REQUEST_AFTER.test(after) ||
-        (REQUEST_BEFORE.test(before) && ASK_LATER.test(after)) ||
-        (/(?:please|kindly|لطفاً|لطفا)\s*[,،]?\s*$/iu.test(before)) ||
-        (!/(?:^|\s)(?:می‌|می\s|ن)\S*کن/u.test(clause.split(/[،,]/u)[0]) && FA_JUSSIVE.test(clause.split(/[،,]/u)[0]))
-      ) {
-        requested.add(role);
-        break;
-      }
-    }
-  }
-  return [...requested];
-}
-
 const RESTRICTION_CUE =
   /(?:^|[^\p{L}\p{N}])(?:فقط|تنها|صرفاً|صرفا|انحصاری|به\s*جز|بجز|غیر\s+از|only|exclusively|solely|except|excluding)(?=$|[^\p{L}\p{N}])/iu;
 

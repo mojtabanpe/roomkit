@@ -11,7 +11,6 @@ import {
   qwenSchema,
   readMiniLmVerdict,
   readQwenVerdicts,
-  requestedRoles,
   ScopeInfo,
   Verdict,
 } from './delivery-vote';
@@ -106,9 +105,8 @@ export class MessageDeliveryService implements OnModuleInit {
    * - the text excludes a selected role («فرانت‌اند نبیند», "not for X",
    *   "except X") -> that role is unverified;
    * - the text declares a single scope («فقط بک‌اند», "QA only") and a
-   *   selected role is neither that scope nor explicitly asked to act
-   *   (requestedRoles: "Frontend should…", «فرانت‌اند لطفاً…»; a bare, past,
-   *   declarative or quoted mention does not count) -> unverified.
+   *   selected role is not that scope -> always unverified (no explicit-
+   *   request exemption).
    * `channelRoles` lets the rules see a scope role that is not a candidate
    * (for example "QA only" sent to frontend). Only a restriction cue with no
    * declared or excluded role still goes to the models (not when addressed).
@@ -125,13 +123,12 @@ export class MessageDeliveryService implements OnModuleInit {
       const roles = [...new Set([...channelRoles, ...candidates.map(({ role }) => role)].map((r) => r.trim().toLowerCase()))];
       const scope = detectScope(body, roles);
       if (scope && (scope.role || scope.excluded.length > 0)) {
-        // Only an explicit request for that role to act is not a
-        // contradiction; a bare, past, declarative or quoted mention is.
-        const requested = requestedRoles(body, roles);
+        // Always tag: any selected role that contradicts the declared scope
+        // or explicit exclusion is delivered unverified (no exemption).
         const unverified = candidates
           .filter(({ role }) =>
             scope.excluded.includes(role) ||
-            (scope.role !== null && role !== scope.role && !requested.includes(role)))
+            (scope.role !== null && role !== scope.role))
           .map(({ id }) => id);
         this.logger.log(`Delivery vote ${JSON.stringify({ structured: true, rule: 'explicit', unverified: unverified.length })}`);
         return { recipients: ids, unverified };

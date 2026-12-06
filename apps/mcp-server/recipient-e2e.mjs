@@ -1122,14 +1122,18 @@ try {
     assert.equal(frontendSse.items.find((e) => e.message.id === m.id).delivery.verification, 'unverified', m.body);
     assert.equal((await read(outsider)).find(({ id }) => id === m.id).unverifiedRecipients.length, 1, m.body);
   }
-  // An explicit request for that role to act is not a contradiction.
+  // Always tag: even an explicit request for another role under a single-scope
+  // heading ("Backend only" / «فقط بک‌اند») is tagged unverified, never verified.
   for (const body of [
     '@همه Backend only: audit the synthetic checklist. Frontend should update the checklist banner.',
     'فقط بک‌اند: چک‌لیست مصنوعی را بازبینی کنید. فرانت‌اند لطفاً بنر چک‌لیست را به‌روز کند.',
   ]) {
     const m = await send(body, { type: 'status', audience: { only: ['backend', 'frontend'] } });
     await waitFor(() => frontendSse.items.some((e) => e.message.id === m.id));
-    assert.equal(frontendSse.items.find((e) => e.message.id === m.id).delivery.verification, 'verified', body);
+    assert.equal(frontendSse.items.find((e) => e.message.id === m.id).delivery.verification, 'unverified', body);
+    assert.equal((await read(outsider)).find(({ id }) => id === m.id).unverifiedRecipients.length, 1, body);
+    await waitFor(() => backendSse.items.some((e) => e.message.id === m.id));
+    assert.equal(backendSse.items.find((e) => e.message.id === m.id).delivery.verification, 'verified', body);
   }
 
   // Invalid input -> 400 with a clear reason (MCP and REST), nothing stored.
