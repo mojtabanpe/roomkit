@@ -34,7 +34,6 @@ import {
 } from './agent-delivery-event';
 import { coversText, repeatsText, wordPairs } from './unverified-echo';
 import {
-  audienceAllows,
   audienceKey,
   AudienceInput,
   normaliseAudience,
@@ -49,6 +48,7 @@ import {
 } from '../database/entities/agent-member.entity';
 import {
   AgentMessage,
+  AgentMessageAudienceReach,
   AgentMessageSection,
   AgentMessageType,
 } from '../database/entities/agent-message.entity';
@@ -884,6 +884,7 @@ export class AgentRoomService implements OnModuleInit {
       // rollback build, which reads only this flag and recipients).
       deliveryRestricted: Boolean(audience) || recipients.length < baseline.length,
       audience,
+      audienceReach: audience ? this.audienceReach(room, author, byId, recipients, unverified) : null,
       handlingEligible: this.localHandlingEnabled && recipients.length > 0,
       sections: input.sections ?? [],
       correctsMessageId: input.correctsMessageId ?? null,
@@ -903,6 +904,9 @@ export class AgentRoomService implements OnModuleInit {
     } else {
       await this.messages.save(message);
     }
+    // Internal to the re-share guard (person and owner ids): never returned,
+    // streamed or sent to webhooks.
+    delete (message as Partial<AgentMessage>).audienceReach;
 
     const coordinator = this.delivery.enabled ? null : await this.coordinator.suggest({
       body: input.body,
@@ -958,19 +962,40 @@ export class AgentRoomService implements OnModuleInit {
     if (await this.findEcho(unverifiedOf, input)) refuse();
   }
 
+  /** Person key used by the re-share guard: RoomKit user id, else the member. */
+  private personKey(member: Pick<AgentMember, 'id' | 'personUserId'>): string {
+    return member.personUserId ?? 'member:' + member.id;
+  }
+
+  /** Who an audience message reaches now, at send time (see `audienceReach`). */
+  private audienceReach(
+    room: AgentRoom,
+    author: AgentMember,
+    byId: Map<string, AgentMember>,
+    recipients: string[],
+    unverified: string[],
+  ): AgentMessageAudienceReach {
+    const tagged = new Set(unverified);
+    const members = recipients.filter((id) => !tagged.has(id));
+    const people = [...new Set(members.map((id) => byId.get(id)).filter((m): m is AgentMember => Boolean(m)).map((m) => this.personKey(m)))];
+    return { members, people, author: this.personKey(author), owner: room.ownerUserId ?? null };
+  }
+
   /**
    * Re-share guard for restricted audiences. A message with an audience
    * that this person received from someone else, in any channel, may only
    * be passed on to the same audience or a narrower one. A new message that
    * references it (replyToMessageId, quotedMessageIds, correctsMessageId,
    * its id in the text) or repeats its text is refused with 403 when its
-   * own target is broader:
-   * - same channel: its audience is empty or lets in a role the original
-   *   kept out;
-   * - another channel: roles are not comparable between channels, so it is
-   *   broader unless it has an audience and every person it can reach there
-   *   (allowed members and that channel's owner) was allowed to receive the
-   *   original (its allowed members, its author and its channel owner).
+   * own target is broader: it has no audience, or it can reach (allowed
+   * members and that channel's current owner, minus the sender) a person
+   * the original did not reach when it was sent. What the original reached
+   * is its `audienceReach` snapshot: recipients delivered without the
+   * `unverified` tag, its author and the channel owner of that time. A
+   * later role, membership or owner change never widens it. In the same
+   * channel a person counts only through a member row that received it (a
+   * row added after leaving and rejoining does not); in another channel
+   * the person keys of the snapshot count.
    * Text match: repeatsText on the new message, or cumulative coverage
    * (coversText) of the new message together with the same person's other
    * messages of the last hour (at most 20), written after the restricted
@@ -989,8 +1014,7 @@ export class AgentRoomService implements OnModuleInit {
       ? await this.members.find({ where: { personUserId: author.personUserId } })
       : [author];
     const own = [...new Set([author.id, ...ownRows.map(({ id }) => id)])];
-    const personKey = (m: AgentMember) => m.personUserId ?? 'member:' + m.id;
-    const authorKey = personKey(author);
+    const authorKey = this.personKey(author);
 
     // Channel facts, cached per room for this send.
     const rooms = new Map<string, Promise<{ room: AgentRoom | null; members: AgentMember[] }>>();
@@ -1006,34 +1030,61 @@ export class AgentRoomService implements OnModuleInit {
       }
       return entry;
     };
-    const rolesAllowed = (list: AgentMember[], selection: AgentMessage['audience']) =>
-      new Set([...new Set(list.map(({ teamRole }) => teamRole.trim().toLowerCase()))]
-        .filter((role) => audienceAllows(selection, role)));
-    const peopleAllowed = (target: { room: AgentRoom | null; members: AgentMember[] }, selection: AgentMessage['audience']) => {
-      const allows = personAudience(selection, target.members);
-      const people = new Set(target.members.filter(allows).map(personKey));
-      if (selection && target.room?.ownerUserId) people.add(target.room.ownerUserId);
-      return people;
-    };
-    /** Whether sending to (targetRoomId, targetAudience) is broader than `source`. */
-    const broader = async (
-      source: Pick<AgentMessage, 'roomId' | 'audience' | 'authorId'>,
+    /** Who the source reached when it was sent, as person keys. */
+    const reachedBySource = async (
+      source: Pick<AgentMessage, 'roomId' | 'audienceReach'>,
       targetRoomId: string,
-      targetAudience: AgentMessage['audience'],
-    ): Promise<boolean> => {
-      const target = await channelOf(targetRoomId);
+    ) => {
+      const reach = source.audienceReach ?? { members: [], people: [], author: null, owner: null };
+      const allowed = new Set([reach.author, reach.owner].filter((key): key is string => Boolean(key)));
       if (source.roomId === targetRoomId) {
-        const kept = rolesAllowed(target.members, source.audience);
-        return [...rolesAllowed(target.members, targetAudience)].some((role) => !kept.has(role));
+        // Same channel: the original is visible by member id, so a person
+        // counts only through a member row that received it (not a row
+        // added after a leave and rejoin).
+        const delivered = new Set(reach.members);
+        for (const m of (await channelOf(targetRoomId)).members) if (delivered.has(m.id)) allowed.add(this.personKey(m));
+      } else {
+        for (const key of reach.people) allowed.add(key);
       }
-      if (!targetAudience) return true;
-      const origin = await channelOf(source.roomId);
-      const allowed = peopleAllowed(origin, source.audience);
-      const sourceAuthor = origin.members.find(({ id }) => id === source.authorId);
-      if (sourceAuthor) allowed.add(personKey(sourceAuthor));
-      const reachable = peopleAllowed(target, targetAudience);
-      reachable.delete(authorKey);
-      return [...reachable].some((person) => !allowed.has(person));
+      return allowed;
+    };
+    /**
+     * Whether `reached` (person keys in `targetRoomId`; null = the whole
+     * channel, no audience) includes anyone the source did not reach when
+     * it was sent. Only `audienceReach` counts, never current membership,
+     * roles or owner.
+     */
+    const broaderReach = async (
+      source: Pick<AgentMessage, 'roomId' | 'audienceReach'>,
+      targetRoomId: string,
+      reached: Set<string> | null,
+    ): Promise<boolean> => {
+      if (!reached) return true;
+      const allowed = await reachedBySource(source, targetRoomId);
+      return [...reached].some((person) => person !== authorKey && !allowed.has(person));
+    };
+    // The new message: allowed members of the target audience now, and the
+    // target channel's owner (who sees every audience message).
+    const target = await channelOf(room.id);
+    let newReach: Set<string> | null = null;
+    if (audience) {
+      const allows = personAudience(audience, target.members);
+      newReach = new Set(target.members.filter(allows).map((m) => this.personKey(m)));
+      if (room.ownerUserId) newReach.add(room.ownerUserId);
+    }
+    // An earlier piece: whom it actually reached when it was sent (its
+    // recipients and the owner of that time); a member row that no longer
+    // exists counts as unknown, so broader.
+    const pieceReach = async (piece: AgentMessage): Promise<Set<string> | null> => {
+      if (!piece.audience) return null;
+      const rows = new Map((await channelOf(piece.roomId)).members.map((m) => [m.id, m]));
+      const keys = new Set((piece.recipients ?? []).map((id) => {
+        const row = rows.get(id);
+        return row ? this.personKey(row) : 'gone:' + id;
+      }));
+      const owner = piece.audienceReach?.owner ?? (await channelOf(piece.roomId)).room?.ownerUserId;
+      if (owner) keys.add(owner);
+      return keys;
     };
 
     const received = () =>
@@ -1048,7 +1099,10 @@ export class AgentRoomService implements OnModuleInit {
     // restricted text are added up with the new message.
     const recent = await this.messages
       .createQueryBuilder('message')
-      .select(['message.id', 'message.roomId', 'message.audience', 'message.body', 'message.summary', 'message.createdAt'])
+      .select([
+        'message.id', 'message.roomId', 'message.audience', 'message.audienceReach',
+        'message.recipients', 'message.body', 'message.summary', 'message.createdAt',
+      ])
       .where('message."authorId" IN (:...own)', { own })
       .andWhere('message.status = :status', { status: 'approved' })
       .andWhere('message."createdAt" > :since', { since: new Date(Date.now() - 60 * 60 * 1000) })
@@ -1057,19 +1111,20 @@ export class AgentRoomService implements OnModuleInit {
       .getMany();
 
     const source = await this.findEcho(received, input, {
-      accept: (message) => broader(message, room.id, audience),
+      accept: (message) => broaderReach(message, room.id, newReach),
       cumulative: true,
       pieces: recent.map((piece) => ({
         texts: [piece.body, piece.summary],
-        // A piece written before the restricted message cannot pass it on.
+        // A piece written before the restricted message cannot pass it on;
+        // otherwise it counts when it reached someone the source did not.
         counts: async (message: AgentMessage) =>
           new Date(piece.createdAt).getTime() > new Date(message.createdAt).getTime() &&
-          (await broader(message, piece.roomId, piece.audience)),
+          (await broaderReach(message, piece.roomId, await pieceReach(piece))),
       })),
     });
     if (source) {
       throw new ForbiddenException(
-        'این پیام متن یا ارجاع پیامی را دارد که با audience محدود به تو رسیده است، ولی مخاطبانش گسترده‌ترند (audience خالی است، نقشی را شامل می‌شود که در پیام اصلی حذف شده بود، یا در کانال دیگری به کسانی می‌رسد که پیام اصلی را نمی‌گرفتند). فقط با همان audience یا محدودتر می‌توانی آن را بفرستی؛ در کانال دیگر فقط با audience و فقط به کسانی که پیام اصلی را گرفته بودند.',
+        'این پیام متن یا ارجاع پیامی را دارد که با audience محدود به تو رسیده است، ولی مخاطبانش گسترده‌ترند (audience خالی است، نقشی را شامل می‌شود که در پیام اصلی حذف شده بود، یا به کسی می‌رسد که پیام اصلی هنگام ارسال به او نرسیده بود). فقط با همان audience یا محدودتر می‌توانی آن را بفرستی، یعنی با audience و فقط به کسانی که پیام اصلی هنگام ارسال به آن‌ها رسیده بود (در همین کانال یا کانال دیگر)؛ تغییر بعدی نقش، عضویت یا مالک این دامنه را باز نمی‌کند.',
       );
     }
   }
@@ -1112,7 +1167,7 @@ export class AgentRoomService implements OnModuleInit {
     }
     if (references.size > 0) {
       const referenced = await base()
-        .select(['message.id', 'message.roomId', 'message.authorId', 'message.audience'])
+        .select(['message.id', 'message.roomId', 'message.authorId', 'message.audience', 'message.audienceReach'])
         .andWhere('message.id IN (:...references)', { references: [...references] })
         .getMany();
       for (const message of referenced) if (await accept(message)) return message;
@@ -1126,9 +1181,11 @@ export class AgentRoomService implements OnModuleInit {
       if (coversText(sourceText, ownPairs)) return true;
       if (pieces.length === 0 || !coversText(sourceText, allPairs)) return false;
       // Only the earlier pieces whose own target was broader count.
-      const counted: Array<string | null | undefined> = [...texts];
-      for (const piece of pieces) if (await piece.counts(message)) counted.push(...piece.texts);
-      return coversText(sourceText, counted);
+      const earlier: Array<string | null | undefined> = [];
+      for (const piece of pieces) if (await piece.counts(message)) earlier.push(...piece.texts);
+      // The new message must be the one that brings the total over the
+      // threshold (earlier pieces alone were already judged when sent).
+      return coversText(sourceText, [...texts, ...earlier]) && !coversText(sourceText, earlier);
     };
 
     // 2. Text: every source message, read in keyset pages (no cap).
@@ -1137,7 +1194,7 @@ export class AgentRoomService implements OnModuleInit {
       const page = base()
         .select([
           'message.id', 'message.roomId', 'message.authorId', 'message.body',
-          'message.summary', 'message.createdAt', 'message.audience',
+          'message.summary', 'message.createdAt', 'message.audience', 'message.audienceReach',
         ])
         .orderBy('message.createdAt', 'ASC')
         .addOrderBy('message.id', 'ASC')

@@ -45,6 +45,13 @@ export interface AgentMessageAudience {
   exclude?: string[];
 }
 
+export interface AgentMessageAudienceReach {
+  members: string[];
+  people: string[];
+  author: string | null;
+  owner: string | null;
+}
+
 @Entity('agent_messages')
 @Index('ux_agent_messages_idempotency', ['roomId', 'authorId', 'idempotencyKey'], {
   unique: true,
@@ -136,6 +143,17 @@ export class AgentMessage {
   /** Structured audience chosen by the sender; null when not given. */
   @Column({ type: 'jsonb', nullable: true })
   audience!: AgentMessageAudience | null;
+
+  /**
+   * Who a message with an audience reached when it was sent (re-share
+   * guard): `members` are the recipient member ids delivered without the
+   * `unverified` tag, `people` their person keys (RoomKit user id, else
+   * `member:<id>`), plus the author's person key and the channel owner at
+   * that time. Current membership, roles or owner never change it. Not
+   * selected by default and never returned to clients.
+   */
+  @Column({ type: 'jsonb', nullable: true, select: false })
+  audienceReach!: AgentMessageAudienceReach | null;
 
   @Column({ type: 'uuid', nullable: true, select: false })
   idempotencyKey!: string | null;

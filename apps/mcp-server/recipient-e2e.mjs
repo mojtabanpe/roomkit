@@ -1378,6 +1378,131 @@ try {
   assert(!(await call(outsider, 'read_messages', { channel: otherWithFrontend, limit: 100 })).messages.some((m) => m.body === crossSource.body), 'frontend never got the full text in the other channel');
   console.log('PASS re-share guard (QA 778b29a): another channel refused unless audience reaches only allowed people; selections and pieces across messages and channels added up');
 
+  // QA c9fce7b: what the original reached is fixed when it is sent. A later
+  // role, membership or owner change, or an unverified delivery, never makes
+  // a re-share "narrower".
+  const histDb = new pg.Client({ connectionString: database.href });
+  await histDb.connect();
+  try {
+    const [delta, epsilon, late] = await Promise.all([account('دلتا'), account('اپسیلون'), account('عضو تازه')]);
+    const [deltaMcp, epsilonMcp, lateMcp] = await Promise.all(
+      [delta, epsilon, late].map(async (acc) => connect(mcp, await connection(acc))),
+    );
+    const seen = async (client, target, id) =>
+      (await call(client, 'read_messages', { channel: target, limit: 100 })).messages.some((m) => m.id === id);
+    const reshare = (target, body, audience) =>
+      b.callTool({ name: 'send_message', arguments: { channel: target, type: 'status', body, ...(audience ? { audience } : {}) } });
+    const refused = async (label, target, body, audience) => {
+      const attempt = await reshare(target, body, audience);
+      assert.equal(attempt.isError, true, label);
+      assert.match(attempt.content[0].text, /هنگام ارسال/, label);
+    };
+    const allowed = async (label, target, body, audience) => {
+      const attempt = await reshare(target, body, audience);
+      assert.notEqual(attempt.isError, true, label + ': ' + (attempt.content?.[0]?.text ?? ''));
+      return JSON.parse(attempt.content[0].text).message;
+    };
+    const userId = async (acc) =>
+      (await histDb.query('SELECT id FROM users WHERE email = $1', [acc.email])).rows[0].id;
+    const invite = (target, owner, acc, teamRole) =>
+      rpc(roomPath + '/channels/' + target + '/members', { token: owner.token, data: { email: acc.email, teamRole }, status: 201 });
+    const setRole = (target, acc, teamRole) => histDb.query(
+      'UPDATE agent_members SET "teamRole" = $3 WHERE "roomId" = $1 AND "personUserId" = (SELECT id FROM users WHERE email = $2)',
+      [target, acc.email, teamRole],
+    );
+
+    // 1. QA case: a member who joins the origin later with an allowed role
+    //    (the original stays hidden from them) does not widen the target.
+    const marker = 'Synthetic QA amber calendar exhibit uses silver lanterns by the east gallery every October evening.';
+    const qaSource = await send(marker, { type: 'status', audience: { only: ['backend'] } });
+    const safe = (await rpc(roomPath + '/channels', { token: recipient.token, data: { name: 'کانال مصنوعی امن' }, status: 201 })).id;
+    await invite(safe, recipient, sender, 'lead');
+    await allowed('safe transfer before any change', safe, marker, { only: ['lead'] });
+    await invite(safe, recipient, late, 'lead');
+    await invite(channel, sender, late, 'backend');
+    assert(!(await seen(lateMcp, channel, qaSource.id)), 'late origin member does not see the original');
+    await refused('QA c9fce7b: late matching member in the origin', safe, marker, { only: ['lead'] });
+
+    // History channel (owner آلفا): بتا and دلتا backend, اپسیلون frontend.
+    const history = (await rpc(roomPath + '/channels', { token: sender.token, data: { name: 'کانال مصنوعی تاریخچه' }, status: 201 })).id;
+    await invite(history, sender, recipient, 'backend');
+    await invite(history, sender, delta, 'backend');
+    await invite(history, sender, epsilon, 'frontend');
+    const histSource = (await call(a, 'send_message', {
+      channel: history, type: 'status', audience: { only: ['backend'] },
+      body: 'Synthetic history note: the copper greenhouse sensors recalibrate after the quarterly orchard audit closes.',
+    })).message;
+    await allowed('same audience before any change', history, 'Reminder: ' + histSource.body, { only: ['backend'] });
+
+    // 2. Role upgrade after the send, same channel.
+    await setRole(history, epsilon, 'backend');
+    await refused('role upgraded after the send (same channel)', history, 'Again: ' + histSource.body, { only: ['backend'] });
+    assert(!(await seen(epsilonMcp, history, histSource.id)), 'upgraded member still does not see the original');
+    await setRole(history, epsilon, 'frontend');
+
+    // 3. Role downgrade after the send: a person who received it may still
+    //    get it (narrower audience that reaches only them).
+    await setRole(history, delta, 'qa');
+    const toDowngraded = await allowed('role downgraded after the send', history, 'For qa: ' + histSource.body, { only: ['qa'] });
+    assert(await seen(deltaMcp, history, toDowngraded.id), 'downgraded recipient gets the narrower re-share');
+    assert(await seen(deltaMcp, history, histSource.id), 'downgraded recipient still has the original');
+
+    // 4. Owner change after the send: the new owner is not allowed, the owner
+    //    of that time still is (also from another channel).
+    const ownerSource = (await call(deltaMcp, 'send_message', {
+      channel: history, type: 'status', audience: { only: ['backend'] },
+      body: 'Synthetic owner drill: the walnut ledger mirror rotates its archive keys after every Friday rehearsal.',
+    })).message;
+    await histDb.query('UPDATE agent_rooms SET "ownerUserId" = $2 WHERE id = $1', [history, await userId(epsilon)]);
+    await refused('origin owner changed after the send', history, 'Note: ' + ownerSource.body, { only: ['qa'] });
+    await allowed('owner at send time, other channel', otherWithLead, 'FYI: ' + ownerSource.body, { only: ['lead'] });
+    await histDb.query('UPDATE agent_rooms SET "ownerUserId" = $2 WHERE id = $1', [history, await userId(sender)]);
+
+    // 5. Unverified delivery: that person does not count as reached.
+    await setRole(history, delta, 'qa');
+    const tagged = (await call(a, 'send_message', {
+      channel: history, type: 'status', audience: { only: ['backend', 'qa'] },
+      body: 'Backend only: the synthetic marble queue drains into the cold storage tier during the night window.',
+    })).message;
+    const taggedRow = (await histDb.query('SELECT "unverifiedRecipients" FROM agent_messages WHERE id = $1', [tagged.id])).rows[0];
+    assert.equal(taggedRow.unverifiedRecipients.length, 1, 'qa delivery is unverified (rule)');
+    await refused('unverified recipient does not count', history, 'Repeat: ' + tagged.body, { only: ['backend', 'qa'] });
+
+    // 6. Leave and rejoin (no API for leaving: simulated in the test
+    //    database): the new member row never received it in this channel.
+    await histDb.query(
+      'DELETE FROM agent_members WHERE "roomId" = $1 AND "personUserId" = (SELECT id FROM users WHERE email = $2)',
+      [history, delta.email],
+    );
+    await invite(history, sender, delta, 'qa');
+    assert(!(await seen(deltaMcp, history, histSource.id)), 'rejoined member does not see the original');
+    await refused('left and rejoined (same channel)', history, 'Once more: ' + histSource.body, { only: ['qa'] });
+    // In another channel the person did receive it: allowed.
+    await invite(otherWithLead, recipient, delta, 'lead');
+    await allowed('rejoined person, other channel', otherWithLead, 'Copy: ' + histSource.body, { only: ['lead'] });
+
+    // The snapshot is internal: never in tool or panel output.
+    assert(!JSON.stringify(await call(b, 'read_messages', { channel: history, limit: 100 })).includes('audienceReach'));
+    assert(!JSON.stringify(await rpc(roomPath + '/channels/' + history + '/dashboard', { token: sender.token })).includes('audienceReach'));
+    // Backfill for audience rows stored before the column existed.
+    const stored = (await histDb.query('SELECT "audienceReach" FROM agent_messages WHERE id = $1', [ownerSource.id])).rows[0].audienceReach;
+    assert.deepEqual(stored.members, [(await histDb.query(
+      'SELECT id FROM agent_members WHERE "roomId" = $1 AND "personUserId" = $2', [history, await userId(recipient)])).rows[0].id]);
+    assert.equal(stored.owner, await userId(sender), 'owner of that time');
+    await histDb.query('UPDATE agent_messages SET "audienceReach" = NULL WHERE id = $1', [ownerSource.id]);
+    await histDb.query(`DELETE FROM migrations WHERE name LIKE 'AgentAudienceReach%'`);
+    await stopServices();
+    services = await startServices();
+    [a, b, outsider] = await Promise.all([senderKey, recipientKey, thirdKey].map((key) => connect(mcp, key)));
+    const backfilled = (await histDb.query('SELECT "audienceReach" FROM agent_messages WHERE id = $1', [ownerSource.id])).rows[0].audienceReach;
+    assert.deepEqual(backfilled.members, stored.members, 'backfill: verified recipients');
+    assert.deepEqual(backfilled.people, stored.people, 'backfill: person keys');
+    assert.equal(backfilled.owner, stored.owner, 'backfill: owner (unchanged since)');
+  } finally {
+    await histDb.end();
+  }
+  console.log('PASS re-share guard (QA c9fce7b): reach fixed at send time: late member, role up/down, owner change, unverified recipient, leave and rejoin; snapshot internal and backfilled');
+
   // Load: 400 newer audience messages to the same person; the oldest is still
   // found by reference and by text, with no recency window.
   const reshareDb = new pg.Client({ connectionString: database.href });
