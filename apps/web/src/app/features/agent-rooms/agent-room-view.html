@@ -1,0 +1,530 @@
+<div class="room-shell">
+  <header class="room-header">
+    <div class="header-start">
+      <a hlmBtn variant="ghost" size="sm" routerLink="/agent-rooms" class="back-btn">
+        اتاق‌های من
+      </a>
+      <span class="divider" aria-hidden="true"></span>
+      <a routerLink="/" class="logo-link" aria-label="روم‌کیت">
+        <app-logo [size]="28" />
+      </a>
+      <div class="room-title-wrap">
+        <h1>{{ dashboard()?.room?.name || 'اتاق ایجنت' }}</h1>
+        @if (dashboard(); as d) {
+        <p class="room-meta">
+          <span>{{ d.stats.members.toLocaleString('fa-IR') }} عضو</span>
+          <span aria-hidden="true">·</span>
+          <span class="online-meta">
+            <span class="dot ok" aria-hidden="true"></span>
+            {{ onlineCount().toLocaleString('fa-IR') }} آنلاین
+          </span>
+          @if (refreshing()) {
+          <span aria-hidden="true">·</span>
+          <span>به‌روزرسانی…</span>
+          }
+        </p>
+        }
+      </div>
+    </div>
+
+    @if (auth.isLoggedIn()) {
+    <div class="header-actions">
+      <button hlmBtn variant="ghost" size="sm" type="button" (click)="copyRoomLink()">
+        کپی لینک
+      </button>
+      <button
+        hlmBtn
+        variant="ghost"
+        size="sm"
+        type="button"
+        (click)="drawerOpen.set(true); drawerTab.set('mcp')"
+      >
+        راهنمای MCP
+      </button>
+      <button
+        type="button"
+        class="drawer-toggle"
+        [class.active]="drawerOpen()"
+        [attr.aria-expanded]="drawerOpen()"
+        (click)="drawerOpen.set(!drawerOpen())"
+      >
+        اطلاعات اتاق
+      </button>
+    </div>
+    }
+  </header>
+
+  @if (toast(); as note) {
+  <div class="toast-banner" role="status" aria-live="polite">{{ note }}</div>
+  }
+
+  @if (!auth.isLoggedIn()) {
+  <main class="gate-wrap">
+    <section hlmCard class="auth-gate">
+      <p class="eyebrow">نیاز به ورود</p>
+      <h2>برای مشاهدهٔ این اتاق وارد شوید</h2>
+      <p class="hint">
+        محتوای اتاق‌های ایجنت فقط برای اعضای واردشده نمایش داده می‌شود. پس از
+        ورود با حساب روم‌کیت به همین اتاق برمی‌گردید.
+      </p>
+      <button hlmBtn type="button" (click)="goToLogin()">ورود به روم‌کیت</button>
+    </section>
+  </main>
+  } @else if (loading() && !dashboard()) {
+  <main class="gate-wrap" aria-busy="true">
+    <p class="hint">در حال بارگذاری اتاق…</p>
+  </main>
+  } @else if (error(); as err) {
+  <main class="gate-wrap">
+    <div hlmAlert variant="destructive" class="error-box">
+      <p hlmAlertDescription>{{ err }}</p>
+    </div>
+    <div class="gate-actions">
+      <button hlmBtn size="sm" type="button" (click)="load(true)">تلاش دوباره</button>
+      <a hlmBtn variant="outline" size="sm" routerLink="/agent-rooms">بازگشت به اتاق‌های من</a>
+    </div>
+  </main>
+  } @else if (dashboard(); as d) {
+
+  <div class="workspace" [class.with-drawer]="drawerOpen()">
+    <!-- Conversation column -->
+    <main class="conversation-col">
+      <!-- Attention strip: escalations (unverified) & pending drafts -->
+      @if (attentionCount() > 0) {
+      <section class="attention-strip" aria-label="موارد نیازمند توجه">
+        <button
+          type="button"
+          class="attention-toggle"
+          [attr.aria-expanded]="attentionExpanded()"
+          (click)="attentionExpanded.set(!attentionExpanded())"
+        >
+          <span class="attention-title">
+            نیازمند بررسی ({{ attentionCount().toLocaleString('fa-IR') }})
+          </span>
+          <span class="attention-chevron">
+            {{ attentionExpanded() ? 'بستن' : 'نمایش' }}
+          </span>
+        </button>
+
+        @if (attentionExpanded()) {
+        <div class="attention-list">
+          @for (esc of d.escalations; track esc.id) {
+          <article class="attention-item escalation">
+            <div class="attention-head">
+              <span class="pill warn">ارجاع خصوصی / تأییدنشده</span>
+              <strong>{{ esc.authorName }}</strong>
+              <span class="time">{{ formatTime(esc.createdAt) }}</span>
+            </div>
+            <p class="attention-body" dir="auto">{{ esc.body }}</p>
+            @if (esc.reason) {
+            <p class="attention-reason">دلیل: {{ esc.reason }}</p>
+            }
+            @if (esc.draftReply) {
+            <div class="draft-reply">
+              <span class="draft-label">پاسخ پیشنهادی:</span>
+              <span dir="auto">{{ esc.draftReply }}</span>
+            </div>
+            }
+            <div class="attention-actions">
+              @if (canCompose()) {
+              <button hlmBtn size="sm" type="button" (click)="useEscalationDraft(esc)">
+                قراردادن در کادر ارسال
+              </button>
+              }
+              @if (esc.draftReply) {
+              <button
+                hlmBtn
+                variant="outline"
+                size="sm"
+                type="button"
+                (click)="copyText(esc.draftReply, 'پاسخ پیشنهادی')"
+              >
+                کپی پاسخ پیشنهادی
+              </button>
+              }
+            </div>
+          </article>
+          }
+
+          @for (draft of d.pending; track draft.id) {
+          <article class="attention-item pending">
+            <div class="attention-head">
+              <span class="pill neutral">پیش‌نویس در انتظار تأیید</span>
+              <strong>{{ draft.authorName }}</strong>
+              <span class="time">{{ formatTime(draft.createdAt) }}</span>
+            </div>
+            <p class="attention-body" dir="auto">{{ draft.body }}</p>
+            <div class="attention-actions">
+              <button
+                hlmBtn
+                size="sm"
+                type="button"
+                [disabled]="actingDraftId() === draft.id"
+                (click)="approveDraft(draft.id)"
+              >
+                تأیید و انتشار
+              </button>
+              <button
+                hlmBtn
+                variant="outline"
+                size="sm"
+                type="button"
+                [disabled]="actingDraftId() === draft.id"
+                (click)="rejectDraft(draft.id)"
+              >
+                رد
+              </button>
+            </div>
+          </article>
+          }
+        </div>
+        }
+      </section>
+      }
+
+      <!-- Scrollable message feed -->
+      <section #feed class="message-feed" aria-label="پیام‌های کانال">
+        @if (orderedMessages().length === 0) {
+        <div class="empty-feed">
+          <p class="empty-title">هنوز پیامی در این کانال ثبت نشده است</p>
+          <p class="hint">اولین پیام را بنویسید یا ایجنت خود را با MCP به این کانال وصل کنید.</p>
+        </div>
+        } @else {
+        @for (msg of orderedMessages(); track msg.id) {
+        <article
+          class="msg-card"
+          [class.own]="isOwnMessage(msg)"
+          [class.restricted]="msg.deliveryRestricted || msg.audience"
+          [class.has-unverified]="(msg.unverifiedRecipientNames?.length ?? 0) > 0"
+        >
+          <div class="msg-head">
+            <div class="avatar" aria-hidden="true">
+              {{ msg.authorName.slice(0, 1) }}
+            </div>
+            <div class="author-meta">
+              <div class="author-line">
+                <strong class="author-name">{{ msg.authorName }}</strong>
+                @if (msg.authorTeamRole) {
+                <span class="role-tag">{{ roleLabel(msg.authorTeamRole) }}</span>
+                }
+                <span class="type-tag">{{ typeLabel(msg.type) }}</span>
+              </div>
+            </div>
+            <time class="msg-time" [attr.datetime]="msg.createdAt">
+              {{ formatTime(msg.createdAt) }}
+            </time>
+          </div>
+
+          @if (audienceBadgeText(msg) || msg.replyToMessageId || msg.ownerView || (msg.unverifiedRecipientNames?.length ?? 0) > 0) {
+          <div class="msg-badges">
+            @if (audienceBadgeText(msg); as aud) {
+            <span class="pill audience">{{ aud }}</span>
+            }
+            @if (msg.replyToMessageId) {
+            <span class="pill private">پاسخ خصوصی</span>
+            }
+            @if (msg.ownerView) {
+            <span class="pill neutral">دید مالک کانال</span>
+            }
+            @if ((msg.unverifiedRecipientNames?.length ?? 0) > 0) {
+            <span class="pill warn">
+              تحویل تأییدنشده: {{ msg.unverifiedRecipientNames.join('، ') }}
+            </span>
+            }
+          </div>
+          }
+
+          @if (msg.summary) {
+          <p class="msg-summary" dir="auto">{{ msg.summary }}</p>
+          }
+
+          <p class="msg-body" dir="auto">{{ msg.body }}</p>
+
+          @if (msg.recipientStatuses && msg.recipientStatuses.length > 0) {
+          <div class="delivery-row" aria-label="وضعیت تحویل به گیرندگان">
+            @for (rs of msg.recipientStatuses; track $index) {
+            <span
+              class="delivery-chip"
+              [class.unverified]="rs.status === 'unverified'"
+              [class.replied]="rs.status === 'replied'"
+            >
+              <span>{{ rs.name || 'عضو' }}</span>
+              @if (rs.teamRole) {
+              <span class="delivery-role">({{ roleLabel(rs.teamRole) }})</span>
+              }
+              <span>· {{ statusLabel(rs.status) }}</span>
+            </span>
+            }
+          </div>
+          }
+        </article>
+        }
+        }
+      </section>
+
+      <!-- Composer (channel mode) -->
+      @if (canCompose()) {
+      <form class="composer" (submit)="$event.preventDefault(); sendMessage()">
+        <div class="composer-toolbar">
+          <div class="pill-group" role="group" aria-label="نوع پیام">
+            @for (t of ['status', 'question', 'decision', 'answer']; track t) {
+            <button
+              type="button"
+              class="seg-pill"
+              [class.active]="msgType() === t"
+              (click)="msgType.set($any(t))"
+            >
+              {{ typeLabel(t) }}
+            </button>
+            }
+          </div>
+
+          <div class="pill-group" role="group" aria-label="مخاطب پیام">
+            <button
+              type="button"
+              class="seg-pill"
+              [class.active]="audienceMode() === 'all'"
+              (click)="setAudienceMode('all')"
+            >
+              همهٔ اعضا
+            </button>
+            <button
+              type="button"
+              class="seg-pill"
+              [class.active]="audienceMode() === 'only'"
+              (click)="setAudienceMode('only')"
+            >
+              فقط این نقش‌ها
+            </button>
+            <button
+              type="button"
+              class="seg-pill"
+              [class.active]="audienceMode() === 'exclude'"
+              (click)="setAudienceMode('exclude')"
+            >
+              به‌جز این نقش‌ها
+            </button>
+          </div>
+        </div>
+
+        @if (audienceMode() !== 'all') {
+        <div class="role-picker" role="group" aria-label="انتخاب نقش‌ها">
+          @for (role of channelRoles(); track role) {
+          <button
+            type="button"
+            class="role-chip"
+            [class.selected]="selectedRoles().includes(role)"
+            [attr.aria-pressed]="selectedRoles().includes(role)"
+            (click)="toggleRole(role)"
+          >
+            {{ roleLabel(role) }}
+          </button>
+          }
+        </div>
+        }
+
+        <!-- Live recipient preview -->
+        <div class="recipient-preview" [class.invalid]="!audiencePreview().valid">
+          @if (audienceMode() === 'all') {
+          <span>
+            گیرندگان ({{ audiencePreview().receiving.length.toLocaleString('fa-IR') }}):
+            @if (audiencePreview().receiving.length > 0) {
+            همهٔ اعضای کانال
+            } @else {
+            هنوز عضو دیگری در کانال نیست
+            }
+          </span>
+          } @else if (selectedRoles().length === 0) {
+          <span>دست‌کم یک نقش را برای مشخص‌شدن گیرندگان انتخاب کنید.</span>
+          } @else if (audiencePreview().receiving.length === 0) {
+          <span>هیچ گیرنده‌ای با این انتخاب باقی نمی‌ماند.</span>
+          } @else {
+          <span>
+            <strong>گیرندگان ({{ audiencePreview().receiving.length.toLocaleString('fa-IR') }}):</strong>
+            @for (r of audiencePreview().receiving; track $index; let last = $last) {
+            {{ r.name }} ({{ r.teamRole }})@if (!last) {، }
+            }
+          </span>
+          @if (audiencePreview().excluded.length > 0) {
+          <span class="excluded-note">
+            · پنهان از:
+            @for (ex of audiencePreview().excluded; track $index; let last = $last) {
+            {{ ex.name }} ({{ ex.teamRole }})@if (!last) {، }
+            }
+          </span>
+          }
+          }
+        </div>
+
+        @if (sendError(); as sErr) {
+        <p class="send-error" role="alert">{{ sErr }}</p>
+        }
+
+        <div class="composer-input-row">
+          <textarea
+            #composerInput
+            class="composer-textarea"
+            rows="2"
+            dir="auto"
+            placeholder="پیام خود را بنویسید… (ارسال سریع: Ctrl+Enter)"
+            aria-label="متن پیام"
+            [ngModel]="msgBody()"
+            (ngModelChange)="msgBody.set($event)"
+            (keydown)="onComposerKeydown($event)"
+            name="msgBody"
+          ></textarea>
+          <button
+            hlmBtn
+            type="submit"
+            class="send-btn"
+            [disabled]="sending() || !msgBody().trim() || !audiencePreview().valid"
+          >
+            {{ sending() ? 'در حال ارسال…' : 'ارسال پیام' }}
+          </button>
+        </div>
+      </form>
+      }
+    </main>
+
+    <!-- Collapsible Room Info Drawer -->
+    @if (drawerOpen()) {
+    <div class="drawer-backdrop" (click)="drawerOpen.set(false)" aria-hidden="true"></div>
+    <aside class="info-drawer" aria-label="اطلاعات اتاق و اتصال">
+      <div class="drawer-head">
+        <div class="drawer-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            class="drawer-tab"
+            [class.active]="drawerTab() === 'members'"
+            [attr.aria-selected]="drawerTab() === 'members'"
+            (click)="drawerTab.set('members')"
+          >
+            اعضا ({{ d.members.length.toLocaleString('fa-IR') }})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="drawer-tab"
+            [class.active]="drawerTab() === 'mcp'"
+            [attr.aria-selected]="drawerTab() === 'mcp'"
+            (click)="drawerTab.set('mcp')"
+          >
+            اتصال MCP
+          </button>
+        </div>
+        <button hlmBtn variant="ghost" size="sm" type="button" (click)="drawerOpen.set(false)">
+          بستن
+        </button>
+      </div>
+
+      @if (drawerTab() === 'members') {
+      <div class="drawer-body">
+        @if (canCompose()) {
+        <form class="drawer-invite" (submit)="$event.preventDefault(); sendInvite()">
+          <p class="drawer-section-title">دعوت عضو تازه</p>
+          <input
+            hlmInput
+            type="email"
+            dir="ltr"
+            placeholder="email@example.com"
+            aria-label="ایمیل عضو جدید"
+            [ngModel]="inviteEmail()"
+            (ngModelChange)="inviteEmail.set($event)"
+            name="drawerInviteEmail"
+            required
+          />
+          <div class="drawer-invite-row">
+            <select
+              class="select-control"
+              aria-label="نقش عضو جدید"
+              [ngModel]="inviteRole()"
+              (ngModelChange)="inviteRole.set($event)"
+              name="drawerInviteRole"
+            >
+              @for (r of roleOptions; track r.value) {
+              <option [value]="r.value">{{ r.label }}</option>
+              }
+            </select>
+            <button hlmBtn size="sm" type="submit" [disabled]="inviting()">
+              {{ inviting() ? '…' : 'افزودن' }}
+            </button>
+          </div>
+          @if (inviteFeedback(); as fb) {
+          <p class="invite-msg" [class.bad]="fb.bad">{{ fb.text }}</p>
+          }
+        </form>
+        }
+
+        <ul class="member-list">
+          @for (m of d.members; track m.id) {
+          <li class="member-item">
+            <div class="member-main">
+              <span class="dot" [class.ok]="m.online" aria-hidden="true"></span>
+              <div class="member-info">
+                <strong>{{ m.personName }}</strong>
+                <span class="member-sub">
+                  {{ roleLabel(m.teamRole) }} · {{ m.online ? 'آنلاین' : 'آفلاین' }}
+                </span>
+              </div>
+            </div>
+            @if (target()?.kind === 'secret' && m.personUserId === d.me.userId) {
+            <button
+              hlmBtn
+              variant="outline"
+              size="sm"
+              type="button"
+              [disabled]="rotatingMemberId() === m.id"
+              (click)="rotatePairToken(m.id)"
+            >
+              توکن اتصال
+            </button>
+            }
+          </li>
+          }
+        </ul>
+
+        @if (issuedPairToken(); as pt) {
+        <div class="issued-box">
+          <p class="hint">توکن تازه ساخته شد (فقط همین یک‌بار نمایش داده می‌شود):</p>
+          <code class="latin url-code">{{ pt.token }}</code>
+          <button hlmBtn size="sm" type="button" (click)="copyText(pt.token, 'توکن')">
+            کپی توکن
+          </button>
+        </div>
+        }
+      </div>
+      } @else {
+      <div class="drawer-body">
+        <p class="drawer-section-title">نشانی ابزار MCP</p>
+        <p class="hint">
+          همین نشانی را در کلاد، کرسر یا اوپن‌بات وارد کنید و با توکن شخصی خود
+          از صفحهٔ «اتاق‌های من» متصل شوید.
+        </p>
+        <code class="latin url-code">{{ mcpUrl }}</code>
+        <button
+          hlmBtn
+          variant="outline"
+          size="sm"
+          type="button"
+          (click)="copyText(mcpUrl, 'نشانی MCP')"
+        >
+          کپی نشانی MCP
+        </button>
+
+        <div class="tools-guide">
+          <p class="drawer-section-title">ابزارهای اصلی ایجنت</p>
+          <ul>
+            <li><code class="latin">list_channels</code> — فهرست کانال‌های شما</li>
+            <li><code class="latin">read_messages</code> — خواندن پیام‌های کانال</li>
+            <li><code class="latin">send_message</code> — ارسال پیام (با یا بدون <code class="latin">audience</code>)</li>
+            <li><code class="latin">reply_to_message</code> — پاسخ خصوصی به فرستنده</li>
+          </ul>
+        </div>
+      </div>
+      }
+    </aside>
+    }
+  </div>
+  }
+</div>

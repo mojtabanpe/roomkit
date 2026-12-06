@@ -85,7 +85,12 @@ export class AuthPage implements OnInit {
       } else {
         await this.auth.login(this.email().trim(), this.password());
       }
-      this.router.navigate([this.isRegister() ? '/profile' : '/join']);
+      const next = this.route.snapshot.queryParamMap.get('next');
+      if (next && next.startsWith('/') && !next.startsWith('//')) {
+        void this.router.navigateByUrl(next);
+      } else {
+        void this.router.navigate([this.isRegister() ? '/profile' : '/join']);
+      }
     } catch (err) {
       this.error.set(this.messageFor(err));
     } finally {
