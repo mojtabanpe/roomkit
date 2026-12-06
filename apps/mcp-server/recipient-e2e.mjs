@@ -1654,6 +1654,38 @@ try {
     console.log('NOTE busy channel, several senders: false refusals', busyRefusals, 'of', busy.length);
     assert.equal(busyRefusals, 0, 'no false refusals in a busy channel');
 
+    // QA bc2ce05: the cap is per person. Heavy traffic in channels the
+    // outside person is not in never pushes their first piece out.
+    await call(a, 'send_message', {
+      channel: guestRoom, type: 'status', audience: { only: ['backend'] },
+      body: 'Ivory lamps mark narrow bridges near emerald roofs and canvas sheets during evening lessons.',
+    });
+    assert.notEqual((await b.callTool({ name: 'send_message', arguments: { channel: guestRoom, type: 'status', body: 'Ivory lamps mark narrow bridges.' } })).isError, true);
+    const noiseRooms = [strangerRoom, otherWithLead, history];
+    for (const noiseRoom of noiseRooms) {
+      const inside = (await histDb.query('SELECT 1 FROM agent_members WHERE "roomId" = $1 AND "personUserId" = $2', [noiseRoom, await userId(third)])).rowCount;
+      assert.equal(inside, 0, 'noise channel without the outside person');
+      const [noiseSender] = (await histDb.query('SELECT id, "personUserId" AS uid FROM agent_members WHERE "roomId" = $1 AND "personUserId" IS NOT NULL LIMIT 1', [noiseRoom])).rows;
+      const noise = await histDb.query(
+        `INSERT INTO agent_messages ("roomId","authorId","authorIdentity","authorName",type,status,body,"createdAt","publishedAt")
+         SELECT $1::uuid, $2::uuid, $3, 'noise', 'status', 'approved', 'Synthetic timetable discussion item ' || n, now(), now()
+         FROM generate_series(1, 150) n`,
+        [noiseRoom, noiseSender.id, noiseSender.uid],
+      );
+      assert.equal(noise.rowCount, 150);
+    }
+    let started = Date.now();
+    const afterNoise = await outsider.callTool({ name: 'send_message', arguments: { channel: guestRoom, type: 'status', body: 'Emerald roofs and canvas sheets.' } });
+    const refusedMs = Date.now() - started;
+    assert.equal(afterNoise.isError, true, 'QA bc2ce05: 450 unrelated messages in three other channels do not push the first piece out');
+    const noiseTimes = [];
+    for (const body of ['Evening lessons start at six in room four.', 'The canvas order arrived for the art class.', 'Bridge club meets after lunch.', 'Lamps in the hallway were replaced.', 'Roof inspection is scheduled for Friday.']) {
+      started = Date.now();
+      assert.notEqual((await outsider.callTool({ name: 'send_message', arguments: { channel: guestRoom, type: 'status', body } })).isError, true, body);
+      noiseTimes.push(Date.now() - started);
+    }
+    console.log('NOTE after 450 unrelated messages: refused piece', refusedMs, 'ms; ordinary sends ms', JSON.stringify(noiseTimes));
+
     // QA case 2: an upgrade from 1b1b183 data. An unverified-only recipient
     // whose row was removed before the upgrade, with no trace: flagged, so
     // the same account cannot publish it after rejoining. A removed row with
@@ -1704,7 +1736,7 @@ try {
     assert.equal(legacyRelay.isError, true, 'QA 394a667: legacy unverified recipient removed before upgrade, rejoined');
     const tracedRelay = await b.callTool({ name: 'send_message', arguments: { channel: legacyRoom, type: 'status', body: tracedOnly.body } });
     assert.equal(tracedRelay.isError, true, 'traced account, rejoined, no audience');
-    console.log('PASS re-share guard (QA 394a667): unresolved reach (accountless or untraced removed recipient) guards every sender and the author; traces only bind (never resolve); pieces of two accounts add up per outside person; same or narrower allowed; 0 of', benign.length, 'and 0 of', busy.length, 'ordinary messages refused');
+    console.log('PASS re-share guard (QA 394a667): unresolved reach (accountless or untraced removed recipient) guards every sender and the author; traces only bind (never resolve); pieces of two accounts add up per outside person (cap per person, unrelated traffic ignored); same or narrower allowed; 0 of', benign.length, 'and 0 of', busy.length, 'ordinary messages refused');
 
   } finally {
     await histDb.end();

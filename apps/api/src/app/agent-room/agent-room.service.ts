@@ -130,11 +130,13 @@ export interface InviteMemberInput {
 
 /**
  * Re-share guard: at most this many recent messages (last hour, any sender)
- * are added up per person the new message reaches. Measured false positives
+ * are added up per person the new message reaches (counted per person:
+ * only messages that reached that person). Measured false positives
  * of "the new message crosses the threshold" on the 146 benchmark messages:
  * 0.07% with 20 or 50 earlier messages, 0.14% with 100.
  */
 const RECIPIENT_PIECES = 100;
+const NO_ID = '00000000-0000-0000-0000-000000000000';
 
 const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const MENTION_PATTERN = /(?:^|\s)@([\p{L}\p{N}_\-\u200c]+)/gu;
@@ -1204,46 +1206,55 @@ export class AgentRoomService implements OnModuleInit {
       ...target.members.map((m) => this.personKey(m)),
       ...(room.ownerUserId ? [room.ownerUserId] : []),
     ]);
-    // Recent messages of any sender that reached those people, in any of
-    // their channels (newest RECIPIENT_PIECES within the hour), with the
-    // people each one reached. Loaded once, only when needed.
-    type Reached = { piece: AgentMessage; people: Set<string> };
-    let reachRecent: Promise<Reached[]> | null = null;
+    // Per person the new message reaches (and the sender): the newest
+    // RECIPIENT_PIECES messages of the last hour that actually reached that
+    // person, from any sender, in any channel they belong to (open messages
+    // of their channels, messages delivered to one of their member rows, and
+    // audience messages of channels they own). The cap is per person, so
+    // traffic that did not reach someone never pushes their pieces out. One
+    // query (lateral per person); loaded once, only when needed.
+    type Piece = Pick<AgentMessage, 'id' | 'body' | 'summary' | 'createdAt'>;
+    let reachRecent: Promise<Map<string, Piece[]>> | null = null;
     const loadReached = () => (reachRecent ??= (async () => {
-      const accounts = [...targetPeople].filter((key) => !key.startsWith('member:'));
-      const rows = await this.members.createQueryBuilder('member')
-        .select(['member.roomId'])
-        .where('member."personUserId" IN (:...accounts)', { accounts: accounts.length ? accounts : ['00000000-0000-0000-0000-000000000000'] })
-        .getMany();
-      const roomIds = [...new Set([room.id, ...rows.map(({ roomId }) => roomId)])];
-      const [pieces, roomMembers, roomRows] = await Promise.all([
-        this.messages.createQueryBuilder('message')
-          .select([
-            'message.id', 'message.roomId', 'message.audience', 'message.deliveryRestricted',
-            'message.recipients', 'message.body', 'message.summary', 'message.createdAt',
-          ])
-          .where('message."roomId" IN (:...roomIds)', { roomIds })
-          .andWhere('message.status = :status', { status: 'approved' })
-          .andWhere('message."createdAt" > :since', { since })
-          .orderBy('message.createdAt', 'DESC')
-          .take(RECIPIENT_PIECES)
+      const people = [...new Set([...targetPeople, authorKey])];
+      const accounts = people.filter((key) => !key.startsWith('member:'));
+      const [rows, owned] = await Promise.all([
+        this.members.createQueryBuilder('member')
+          .select(['member.id', 'member.roomId', 'member.personUserId'])
+          .where('member."personUserId" IN (:...accounts)', { accounts: accounts.length ? accounts : [NO_ID] })
+          .orWhere('member.id IN (:...rowIds)', {
+            rowIds: [NO_ID, ...people.filter((key) => key.startsWith('member:')).map((key) => key.slice(7))],
+          })
           .getMany(),
-        this.members.find({ where: { roomId: In(roomIds) } }),
-        this.rooms.find({ where: { id: In(roomIds) } }),
+        this.rooms.find({ where: { ownerUserId: In(accounts.length ? accounts : [NO_ID]) }, select: { id: true, ownerUserId: true } }),
       ]);
-      const byRoom = new Map<string, AgentMember[]>();
-      for (const m of roomMembers) byRoom.set(m.roomId, [...(byRoom.get(m.roomId) ?? []), m]);
-      const owners = new Map(roomRows.map((r) => [r.id, r.ownerUserId]));
-      return pieces.map((piece) => {
-        const list = byRoom.get(piece.roomId) ?? [];
-        const open = !piece.deliveryRestricted && !piece.audience;
-        const rowsReached = open ? list : list.filter(({ id }) => (piece.recipients ?? []).includes(id));
-        const people = new Set(rowsReached.map((m) => this.personKey(m)));
-        const owner = owners.get(piece.roomId);
-        if (owner) people.add(owner);
-        for (const key of [...people]) if (!targetPeople.has(key) && key !== authorKey) people.delete(key);
-        return { piece, people };
-      });
+      const persons = people.map((key) => {
+        const mine = rows.filter((m) => this.personKey(m) === key);
+        return {
+          key,
+          members: mine.map(({ id }) => id),
+          rooms: [...new Set(mine.map(({ roomId }) => roomId))],
+          owned: owned.filter(({ ownerUserId }) => ownerUserId === key).map(({ id }) => id),
+        };
+      }).filter(({ rooms, owned: own }) => rooms.length + own.length > 0);
+      const result = new Map<string, Piece[]>();
+      if (persons.length === 0) return result;
+      const found: Array<{ person: string; id: string; body: string; summary: string | null; createdAt: Date }> =
+        await this.messages.query(
+          `SELECT p.key AS person, m.id, m.body, m.summary, m."createdAt"
+           FROM jsonb_to_recordset($1::jsonb) AS p(key text, members text[], rooms uuid[], owned uuid[])
+           CROSS JOIN LATERAL (
+             SELECT x.id, x.body, x.summary, x."createdAt" FROM agent_messages x
+             WHERE x."roomId" = ANY(p.rooms || p.owned) AND x.status = 'approved' AND x."createdAt" > $2
+               AND ((NOT x."deliveryRestricted" AND x.audience IS NULL AND x."roomId" = ANY(p.rooms))
+                    OR x.recipients ?| p.members
+                    OR (x.audience IS NOT NULL AND x."roomId" = ANY(p.owned)))
+             ORDER BY x."createdAt" DESC LIMIT $3
+           ) m`,
+          [JSON.stringify(persons), since, RECIPIENT_PIECES],
+        );
+      for (const row of found) result.set(row.person, [...(result.get(row.person) ?? []), row]);
+      return result;
     })());
 
     const source = await this.findEcho(received, input, {
@@ -1251,7 +1262,7 @@ export class AgentRoomService implements OnModuleInit {
       cumulative: true,
       groups: async (message) => {
         const sourceAt = new Date(message.createdAt).getTime();
-        const later = (piece: AgentMessage) => new Date(piece.createdAt).getTime() > sourceAt;
+        const later = (piece: Pick<AgentMessage, 'createdAt'>) => new Date(piece.createdAt).getTime() > sourceAt;
         const groups: Array<Array<string | null | undefined>> = [];
         // 1. This person's own pieces that reached someone the source did
         //    not (any channel).
@@ -1269,9 +1280,9 @@ export class AgentRoomService implements OnModuleInit {
         const allowed = await reachedBySource(await withReach(message), room.id);
         const outside = [...new Set([...targetPeople, authorKey])].filter((key) => !allowed.has(key));
         if (outside.length > 0) {
-          const reached = (await loadReached()).filter(({ piece }) => later(piece));
+          const reached = await loadReached();
           for (const person of outside) {
-            const texts = reached.filter(({ people }) => people.has(person)).flatMap(({ piece }) => [piece.body, piece.summary]);
+            const texts = (reached.get(person) ?? []).filter(later).flatMap((piece) => [piece.body, piece.summary]);
             if (texts.length > 0) groups.push(texts);
           }
         }
@@ -1279,7 +1290,8 @@ export class AgentRoomService implements OnModuleInit {
       },
       groupTexts: async () => [
         ...(await loadOwn()).flatMap((piece) => [piece.body, piece.summary]),
-        ...(await loadReached()).flatMap(({ piece }) => [piece.body, piece.summary]),
+        ...[...new Map([...(await loadReached()).values()].flat().map((piece) => [piece.id, piece])).values()]
+          .flatMap((piece) => [piece.body, piece.summary]),
       ],
     });
     if (source) {
