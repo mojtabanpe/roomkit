@@ -178,6 +178,15 @@ export class AgentMessage {
   @Column({ type: 'boolean', default: false, select: false })
   reachUnresolved!: boolean;
 
+  /**
+   * Counting word pairs of body and summary (re-share guard: the piece
+   * window reads only messages sharing wording with the original). NULL
+   * for rows written by the rollback build (treated as sharing). Internal,
+   * never returned.
+   */
+  @Column({ type: 'text', array: true, nullable: true, select: false })
+  wordPairs!: string[] | null;
+
   @Column({ type: 'uuid', nullable: true, select: false })
   idempotencyKey!: string | null;
 

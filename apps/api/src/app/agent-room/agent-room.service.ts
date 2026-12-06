@@ -32,7 +32,7 @@ import {
   isUnverifiedFor,
   parseDeliveryEventId,
 } from './agent-delivery-event';
-import { coversText, normalize, repeatsText, wordPairs } from './unverified-echo';
+import { countingPairs, coversText, normalize, repeatsText, wordPairs } from './unverified-echo';
 import {
   audienceKey,
   AudienceInput,
@@ -878,6 +878,7 @@ export class AgentRoomService implements OnModuleInit {
     );
 
     const now = new Date();
+    const restricted = Boolean(audience) || recipients.length < baseline.length;
     const message = this.messages.create({
       roomId: room.id,
       authorId: author.id,
@@ -893,9 +894,13 @@ export class AgentRoomService implements OnModuleInit {
       // Every message with an audience is restricted, whatever its mentions:
       // panel, hub and Teams then follow recipients only (also in the
       // rollback build, which reads only this flag and recipients).
-      deliveryRestricted: Boolean(audience) || recipients.length < baseline.length,
+      deliveryRestricted: restricted,
       audience,
-      audienceReach: audience ? this.audienceReach(room, author, byId, recipients, unverified) : null,
+      // Every restricted message (with or without an audience) keeps who it
+      // reached by identity, so a piece still counts for that person after
+      // they leave and rejoin.
+      audienceReach: restricted ? this.audienceReach(room, author, byId, recipients, unverified) : null,
+      wordPairs: [...wordPairs([input.body, input.summary])],
       // A recipient without an account has no stable identity: the guard
       // then applies to every sender for this message.
       reachUnresolved: Boolean(audience) && recipients.some((id) => !byId.get(id)?.personUserId),
@@ -920,9 +925,7 @@ export class AgentRoomService implements OnModuleInit {
     }
     // Internal to the re-share guard (person and owner ids): never returned,
     // streamed or sent to webhooks.
-    delete (message as Partial<AgentMessage>).audienceReach;
-    delete (message as Partial<AgentMessage>).authorIdentity;
-    delete (message as Partial<AgentMessage>).reachUnresolved;
+    this.stripInternal(message);
 
     const coordinator = this.delivery.enabled ? null : await this.coordinator.suggest({
       body: input.body,
@@ -976,6 +979,23 @@ export class AgentRoomService implements OnModuleInit {
         .andWhere('message."unverifiedRecipients" ?| ARRAY[:...own]::text[]', { own });
 
     if (await this.findEcho(unverifiedOf, input)) refuse();
+  }
+
+  /** Fields internal to the re-share guard: never returned, streamed or sent. */
+  private stripInternal(message: AgentMessage): void {
+    delete (message as Partial<AgentMessage>).audienceReach;
+    delete (message as Partial<AgentMessage>).authorIdentity;
+    delete (message as Partial<AgentMessage>).reachUnresolved;
+    delete (message as Partial<AgentMessage>).wordPairs;
+  }
+
+  /** Member rows of these accounts that were removed (agent_member_exits). */
+  private async exitsOf(accounts: string[]): Promise<Array<{ memberId: string; roomId: string; personUserId: string; leftAt: Date }>> {
+    if (accounts.length === 0) return [];
+    return this.messages.query(
+      'SELECT "memberId", "roomId", "personUserId", "leftAt" FROM agent_member_exits WHERE "personUserId" = ANY($1::uuid[])',
+      [accounts],
+    );
   }
 
   /** Person key used by the re-share guard: RoomKit user id, else the member. */
@@ -1056,7 +1076,9 @@ export class AgentRoomService implements OnModuleInit {
     const ownRows = author.personUserId
       ? await this.members.find({ where: { personUserId: author.personUserId } })
       : [author];
-    const own = [...new Set([author.id, ...ownRows.map(({ id }) => id)])];
+    // Removed rows of the same account count too (their recipients ids).
+    const ownExits = author.personUserId ? await this.exitsOf([author.personUserId]) : [];
+    const own = [...new Set([author.id, ...ownRows.map(({ id }) => id), ...ownExits.map(({ memberId }) => memberId)])];
     const authorKey = this.personKey(author);
 
     // Channel facts, cached per room for this send.
@@ -1208,28 +1230,33 @@ export class AgentRoomService implements OnModuleInit {
     ]);
     // Per person the new message reaches (and the sender): the newest
     // RECIPIENT_PIECES messages of the last hour that reached that person,
-    // from any sender, in any channel. "Reached" is by person, as for the
-    // sources: open messages of their channels; restricted messages whose
-    // recipients hold one of their member rows, whose "received" holds one
-    // of their identities (any membership, also a removed one), or whose
-    // owner at send time was them; audience messages of channels they own;
-    // and messages they acknowledged. The cap is per person: traffic that
-    // did not reach someone never pushes their pieces out. Open messages are
-    // read once per channel (shared by its members); restricted ones are
-    // matched per person through their identities in one query.
+    // from any sender, in any channel, and that share a counting word pair
+    // with a candidate original (only those can add coverage; stored
+    // `wordPairs`, GIN; a row without pairs counts as sharing). "Reached" is
+    // by person, as for the sources: open messages of the channels they are
+    // in or left in the last hour (agent_member_exits); restricted messages
+    // whose recipients hold one of their member rows (current or removed),
+    // whose "received" holds one of their identities, or whose owner at
+    // send time was them; restricted messages of channels they own; and
+    // messages they acknowledged. The cap is per person and counts only
+    // messages sharing wording: no other traffic pushes their pieces out.
+    // Open messages are read once per channel (shared by its members).
     type Piece = { id: string; body: string; summary: string | null; at: number };
+    let windowPairs: string[] = [];
     let reachRecent: Promise<{ pieces: Map<string, Piece>; byPerson: Map<string, string[]> }> | null = null;
     const loadReached = () => (reachRecent ??= (async () => {
+      if (windowPairs.length === 0) return { pieces: new Map<string, Piece>(), byPerson: new Map<string, string[]>() };
       const people = [...new Set([...targetPeople, authorKey])];
       const accounts = people.filter((key) => !key.startsWith('member:'));
       const accountless = people.filter((key) => key.startsWith('member:')).map((key) => key.slice(7));
-      const [rows, owned] = await Promise.all([
+      const [rows, owned, exits] = await Promise.all([
         this.members.createQueryBuilder('member')
           .select(['member.id', 'member.roomId', 'member.personUserId', 'member.personName'])
           .where('member."personUserId" IN (:...accounts)', { accounts: accounts.length ? accounts : [NO_ID] })
           .orWhere('member.id IN (:...rowIds)', { rowIds: [NO_ID, ...accountless] })
           .getMany(),
         this.rooms.find({ where: { ownerUserId: In(accounts.length ? accounts : [NO_ID]) }, select: { id: true, ownerUserId: true } }),
+        this.exitsOf(accounts),
       ]);
       const persons = new Map(people.map((key) => [key, { key, members: [] as string[], idents: new Set<string>(), rooms: new Set<string>(), owned: [] as string[] }]));
       for (const m of rows) {
@@ -1239,33 +1266,46 @@ export class AgentRoomService implements OnModuleInit {
         person.rooms.add(m.roomId);
         for (const key of this.identityKeys(m)) person.idents.add(key);
       }
+      // Removed rows: their id still names this person in old recipients;
+      // a channel left in the last hour still showed them its open messages.
+      for (const exit of exits) {
+        const person = persons.get(exit.personUserId);
+        if (!person) continue;
+        person.members.push(exit.memberId);
+        if (new Date(exit.leftAt).getTime() > since.getTime()) person.rooms.add(exit.roomId);
+      }
       for (const key of accounts) persons.get(key)?.idents.add(key);
       for (const r of owned) if (r.ownerUserId) persons.get(r.ownerUserId)?.owned.push(r.id);
       const list = [...persons.values()].map((p) => ({ ...p, idents: [...p.idents], rooms: [...p.rooms] }));
       const roomIds = [...new Set(list.flatMap((p) => p.rooms))];
+      const shares = '(x."wordPairs" && $PAIRS::text[] OR x."wordPairs" IS NULL)';
+      const hitList = list.map(({ key, members, idents, owned }) => ({ key, members, idents, owned }));
       const [open, restricted] = await Promise.all([
         // Open window, once per channel.
         roomIds.length === 0 ? [] : this.messages.query(
-          `SELECT r.room, o.id, o."createdAt" FROM unnest($1::uuid[]) AS r(room)
-           CROSS JOIN LATERAL (
-             SELECT x.id, x."createdAt" FROM agent_messages x
-             WHERE x."roomId" = r.room AND x.status = 'approved' AND x."createdAt" > $2
-               AND NOT x."deliveryRestricted" AND x.audience IS NULL
-             ORDER BY x."createdAt" DESC LIMIT $3
-           ) o`,
-          [roomIds, since, RECIPIENT_PIECES],
+          `SELECT room, id, "createdAt" FROM (
+             SELECT x."roomId" AS room, x.id, x."createdAt",
+               row_number() OVER (PARTITION BY x."roomId" ORDER BY x."createdAt" DESC, x.id) AS n
+             FROM agent_messages x
+             WHERE x."roomId" = ANY($1::uuid[]) AND x.status = 'approved' AND x."createdAt" > $2
+               AND NOT x."deliveryRestricted" AND x.audience IS NULL AND ${shares.replace('$PAIRS', '$4')}
+           ) o WHERE n <= $3`,
+          [roomIds, since, RECIPIENT_PIECES, windowPairs],
         ) as Promise<Array<{ room: string; id: string; createdAt: Date }>>,
-        // Restricted messages and acks, per person by identity.
+        // Restricted messages and acks, per person by identity (single GIN scan).
         this.messages.query(
-          `WITH p AS (SELECT * FROM jsonb_to_recordset($1::jsonb) AS p(key text, members text[], idents text[], rooms uuid[], owned uuid[])),
+          `WITH p AS (SELECT * FROM jsonb_to_recordset($1::jsonb) AS p(key text, members text[], idents text[], owned uuid[])),
            tok AS MATERIALIZED (SELECT p.key, t AS token FROM p, unnest(p.members || p.idents) AS t),
            own AS MATERIALIZED (SELECT p.key, unnest(p.owned) AS room FROM p),
-           lim AS MATERIALIZED (
-             -- Every restricted message of the last hour (partial index on
-             -- createdAt); people are matched by a hash join on tokens.
-             SELECT x.id, x."roomId", x."createdAt", x.recipients, x.audience, x."audienceReach" AS reach
+           shared AS MATERIALIZED (
+             -- Messages of the last hour sharing wording with a candidate
+             -- original (GIN on wordPairs, scanned once).
+             SELECT x.id, x."roomId", x."createdAt", x.recipients, x."deliveryRestricted", x.audience, x."audienceReach" AS reach
              FROM agent_messages x
-             WHERE x.status = 'approved' AND x."createdAt" > $2 AND (x."deliveryRestricted" OR x.audience IS NOT NULL)),
+             WHERE x.status = 'approved' AND x."createdAt" > $2 AND ${shares.replace('$PAIRS', '$5')}),
+           lim AS MATERIALIZED (
+             SELECT id, "roomId", "createdAt", recipients, reach FROM shared
+             WHERE "deliveryRestricted" OR audience IS NOT NULL),
            limtok AS MATERIALIZED (
              SELECT l.id, l."createdAt", s.t AS token FROM lim l
              CROSS JOIN LATERAL (
@@ -1275,13 +1315,13 @@ export class AgentRoomService implements OnModuleInit {
              ) AS s(t) WHERE s.t IS NOT NULL),
            hits AS (
              SELECT tok.key, lt.id, lt."createdAt" FROM limtok lt JOIN tok ON tok.token = lt.token
-             UNION SELECT own.key, l.id, l."createdAt" FROM lim l JOIN own ON own.room = l."roomId" AND l.audience IS NOT NULL
-             UNION SELECT a."userId"::text, x.id, x."createdAt" FROM agent_inbox_acks a
-               JOIN agent_messages x ON x.id = a."messageId"
-               WHERE a."userId"::text = ANY($4::text[]) AND x.status = 'approved' AND x."createdAt" > $2),
+             UNION SELECT own.key, l.id, l."createdAt" FROM lim l JOIN own ON own.room = l."roomId"
+             UNION SELECT a."userId"::text, s.id, s."createdAt" FROM agent_inbox_acks a
+               JOIN shared s ON s.id = a."messageId"
+               WHERE a."userId" = ANY($4::uuid[])),
            ranked AS (SELECT key, id, "createdAt", row_number() OVER (PARTITION BY key ORDER BY "createdAt" DESC, id) AS n FROM hits)
            SELECT key, id, "createdAt" FROM ranked WHERE n <= $3`,
-          [JSON.stringify(list), since, RECIPIENT_PIECES, accounts.length ? accounts : [NO_ID]],
+          [JSON.stringify(hitList), since, RECIPIENT_PIECES, accounts.length ? accounts : [NO_ID], windowPairs],
         ) as Promise<Array<{ key: string; id: string; createdAt: Date }>>,
       ]);
       // Per person: merge their channels' open windows with their own
@@ -1326,6 +1366,11 @@ export class AgentRoomService implements OnModuleInit {
     const source = await this.findEcho(received, input, {
       accept: async (message) => broaderReach(await withReach(message), room.id, newReach),
       cumulative: true,
+      // The piece window reads only messages sharing a counting word pair
+      // with one of the candidate originals.
+      prepare: (candidates) => {
+        windowPairs = countingPairs(candidates.flatMap((c) => [c.body, c.summary]));
+      },
       groups: async (message) => {
         const sourceAt = new Date(message.createdAt).getTime();
         const later = (piece: Pick<AgentMessage, 'createdAt'>) => new Date(piece.createdAt).getTime() > sourceAt;
@@ -1388,6 +1433,7 @@ export class AgentRoomService implements OnModuleInit {
       cumulative = false,
       groups,
       groupPairs,
+      prepare,
     }: {
       accept?: (message: AgentMessage) => boolean | Promise<boolean>;
       cumulative?: boolean;
@@ -1395,6 +1441,8 @@ export class AgentRoomService implements OnModuleInit {
       groups?: (message: AgentMessage) => Promise<Array<(pair: string) => boolean>>;
       /** Every word pair any group may hold (cheap superset check first). */
       groupPairs?: () => Promise<(pair: string) => boolean>;
+      /** Called once with every text candidate (shares a word pair) before any is judged. */
+      prepare?: (candidates: AgentMessage[]) => void;
     } = {},
   ): Promise<AgentMessage | null> {
     const texts = [
@@ -1453,9 +1501,12 @@ export class AgentRoomService implements OnModuleInit {
       return false;
     };
 
-    // 2. Text: every source message, read in keyset pages by primary key
-    //    (no sort, no cap), as raw rows (no entity hydration).
+    // 2. Text: source messages sharing at least one word pair with the new
+    //    send (exact pre-filter, GIN on wordPairs; NULL rows always pass).
+    if (ownPairs.size === 0) return null;
+    const ownPairList = [...ownPairs];
     const pageSize = 2000;
+    const candidates: AgentMessage[] = [];
     let afterId: string | null = null;
     for (;;) {
       const page = base()
@@ -1464,28 +1515,32 @@ export class AgentRoomService implements OnModuleInit {
           'message.body AS body', 'message.summary AS summary', 'message.createdAt AS "createdAt"',
           'message.audience AS audience',
         ])
+        .andWhere('(message."wordPairs" && :ownPairList OR message."wordPairs" IS NULL)', { ownPairList })
         .orderBy('message.id', 'ASC')
         .limit(pageSize);
       if (afterId) page.andWhere('message.id > :afterId', { afterId });
       const rows = await page.getRawMany<Pick<AgentMessage, 'id' | 'roomId' | 'authorId' | 'body' | 'summary' | 'createdAt' | 'audience'>>();
       for (const row of rows) {
         const message = row as AgentMessage;
-        // Exact pre-filter: every match (a run, trigrams, a whole short
-        // source, or coverage) needs at least one shared word pair.
-        if (!sharesPair(message.body) && !(message.summary && sharesPair(message.summary))) continue;
-        const repeated = texts.some(
-          (text) =>
-            typeof text === 'string' &&
-            (repeatsText(message.body, text) || (message.summary ? repeatsText(message.summary, text) : false)),
-        );
-        const matched = repeated ||
-          (await covers(message, message.body)) ||
-          (message.summary ? await covers(message, message.summary) : false);
-        if (matched && (await accept(message))) return message;
+        if (sharesPair(message.body) || (message.summary && sharesPair(message.summary))) candidates.push(message);
       }
-      if (rows.length < pageSize) return null;
+      if (rows.length < pageSize) break;
       afterId = rows[rows.length - 1].id;
     }
+    if (candidates.length === 0) return null;
+    prepare?.(candidates);
+    for (const message of candidates) {
+      const repeated = texts.some(
+        (text) =>
+          typeof text === 'string' &&
+          (repeatsText(message.body, text) || (message.summary ? repeatsText(message.summary, text) : false)),
+      );
+      const matched = repeated ||
+        (await covers(message, message.body)) ||
+        (message.summary ? await covers(message, message.summary) : false);
+      if (matched && (await accept(message))) return message;
+    }
+    return null;
   }
 
   private emitUserDeliveries(
@@ -1700,6 +1755,26 @@ export class AgentRoomService implements OnModuleInit {
 
       // The response destination is the stored author. A tool caller cannot
       // supply another destination or trigger a new handling loop.
+      // A private reply is a restricted message: it keeps whom it reached by
+      // identity (the parent's author), so it still counts as a piece for
+      // that person after a leave and rejoin.
+      let replyReach: AgentMessage['audienceReach'] = null;
+      if (input.action === 'reply') {
+        const [parentAuthor, parentIdentity] = await Promise.all([
+          manager.getRepository(AgentMember).findOneBy({ id: parent.authorId }),
+          messages.createQueryBuilder('m').select(['m.id', 'm.authorIdentity']).where('m.id = :id', { id: parent.id })
+            .getOne().then((row) => row?.authorIdentity ?? null),
+        ]);
+        const received = new Set(parentAuthor ? this.identityKeys(parentAuthor) : ['member:' + parent.authorId]);
+        if (parentIdentity) received.add(parentIdentity);
+        replyReach = {
+          members: [parent.authorId],
+          people: [parentAuthor ? this.personKey(parentAuthor) : 'member:' + parent.authorId],
+          author: this.personKey(channel.member),
+          owner: channel.room.ownerUserId ?? null,
+          received: [...received],
+        };
+      }
       const reply =
         input.action === 'reply'
           ? await messages.save(
@@ -1717,10 +1792,13 @@ export class AgentRoomService implements OnModuleInit {
                 recipients: [parent.authorId],
                 replyToMessageId: parent.id,
                 deliveryRestricted: true,
+                audienceReach: replyReach,
+                wordPairs: [...wordPairs([input.body?.trim()])],
                 handlingEligible: false,
               }),
             )
           : null;
+      if (reply) this.stripInternal(reply);
       const handling = await handlings.save(
         handlings.create({
           ...key,

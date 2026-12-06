@@ -1481,15 +1481,15 @@ try {
     await invite(otherWithLead, recipient, delta, 'lead');
     await allowed('rejoined person, other channel', otherWithLead, 'Copy: ' + histSource.body, { only: ['lead'] });
 
-    // The snapshot is internal: never in tool or panel output.
+    // The internal guard fields are never in tool or panel output.
     const plainSend = JSON.stringify(await call(a, 'send_message', { channel: history, type: 'status', body: 'Plain status check after the drills.' }));
     const readOut = JSON.stringify(await call(b, 'read_messages', { channel: history, limit: 100 }));
-    for (const field of ['audienceReach', 'authorIdentity']) {
+    const dashOut = JSON.stringify(await rpc(roomPath + '/channels/' + history + '/dashboard', { token: sender.token }));
+    for (const field of ['audienceReach', 'authorIdentity', 'reachUnresolved', 'wordPairs']) {
       assert(!plainSend.includes(field), 'send output: ' + field);
       assert(!readOut.includes(field), 'read output: ' + field);
+      assert(!dashOut.includes(field), 'panel output: ' + field);
     }
-    const dashOut = JSON.stringify(await rpc(roomPath + '/channels/' + history + '/dashboard', { token: sender.token }));
-    assert(!dashOut.includes('audienceReach') && !dashOut.includes('authorIdentity'), 'panel output');
     // Backfill for audience rows stored before the column existed.
     const stored = (await histDb.query('SELECT "audienceReach" FROM agent_messages WHERE id = $1', [ownerSource.id])).rows[0].audienceReach;
     assert.deepEqual(stored.members, [(await histDb.query(
@@ -1700,6 +1700,52 @@ try {
     const rejoinedPiece = await deltaNow.callTool({ name: 'send_message', arguments: { channel: otherWithFrontend, type: 'status', body: 'Mica shelves and walnut baskets.' } });
     assert.equal(rejoinedPiece.isError, true, 'QA 766e927: piece delivered before the outside person rejoined still counts');
 
+    // QA 70190a6 (1): private reply (deliveryRestricted=true, audience=null,
+    // no inbox_ack) + leave and rejoin of the outside person.
+    await call(a, 'send_message', {
+      channel: guestRoom, type: 'status', audience: { only: ['backend'] },
+      body: 'Quartz beacons line pebble harbors near linen sails and cedar crates overnight.',
+    });
+    const thirdPrompt = (await call(outsider, 'send_message', {
+      channel: guestRoom, type: 'question', body: 'Quick status question for the backend team?',
+    })).message;
+    const privReplyRes = await call(b, 'reply_to_message', {
+      channel: guestRoom, messageId: thirdPrompt.id, body: 'Quartz beacons line pebble harbors.',
+    });
+    const privReplyStr = JSON.stringify(privReplyRes);
+    for (const field of ['audienceReach', 'authorIdentity', 'reachUnresolved', 'wordPairs']) {
+      assert(!privReplyStr.includes(field), 'reply_to_message output: ' + field);
+    }
+    assert(await seen(outsider, guestRoom, privReplyRes.replyId), 'outside person read the private reply (no inbox_ack)');
+    await histDb.query('DELETE FROM agent_members WHERE "roomId" = $1 AND "personUserId" = $2', [guestRoom, await userId(third)]);
+    await invite(guestRoom, sender, third, 'frontend');
+    const afterPrivRejoin = await deltaNow.callTool({
+      name: 'send_message',
+      arguments: { channel: otherWithFrontend, type: 'status', body: 'Linen sails and cedar crates overnight.' },
+    });
+    assert.equal(afterPrivRejoin.isError, true, 'QA 70190a6 (1): private reply piece still counts after leave and rejoin without inbox_ack');
+
+    // QA 70190a6 (2): open piece (deliveryRestricted=false, audience=null) +
+    // leave the first channel without returning.
+    const openExitRoom = (await rpc(roomPath + '/channels', { token: sender.token, data: { name: 'کانال باز خروج' }, status: 201 })).id;
+    await invite(openExitRoom, sender, recipient, 'backend');
+    await invite(openExitRoom, sender, delta, 'backend');
+    await invite(openExitRoom, sender, third, 'frontend');
+    await call(a, 'send_message', {
+      channel: openExitRoom, type: 'status', audience: { only: ['backend'] },
+      body: 'Cobalt ferries cross mossy canals near brass pulleys and willow docks at dusk.',
+    });
+    const openPiece = (await call(b, 'send_message', {
+      channel: openExitRoom, type: 'status', body: 'Cobalt ferries cross mossy canals.',
+    })).message;
+    assert(await seen(outsider, openExitRoom, openPiece.id), 'outside person read the open piece');
+    await histDb.query('DELETE FROM agent_members WHERE "roomId" = $1 AND "personUserId" = $2', [openExitRoom, await userId(third)]);
+    const afterOpenLeave = await deltaNow.callTool({
+      name: 'send_message',
+      arguments: { channel: otherWithFrontend, type: 'status', body: 'Brass pulleys and willow docks at dusk.' },
+    });
+    assert.equal(afterOpenLeave.isError, true, 'QA 70190a6 (2): open piece still counts after leaving the first channel without returning');
+
     // QA case 2: an upgrade from 1b1b183 data. An unverified-only recipient
     // whose row was removed before the upgrade, with no trace: flagged, so
     // the same account cannot publish it after rejoining. A removed row with
@@ -1723,13 +1769,21 @@ try {
     const legacyRow = (await histDb.query('SELECT recipients, "unverifiedRecipients" FROM agent_messages WHERE id = $1', [legacyTagged.id])).rows[0];
     assert.equal(legacyRow.unverifiedRecipients.length, 1, 'frontend delivery is unverified');
     const [thirdUser, recipientUser] = [await userId(third), await userId(recipient)];
-    // 1b1b183 state: no "received", no flag; then both rows are removed.
+    // 1b1b183 / 70190a6 state: no "received", no flag, legacy private reply
+    // with audienceReach=NULL and wordPairs=NULL; then rows are removed.
+    const legacyPrivPrompt = (await call(outsider, 'send_message', {
+      channel: legacyRoom, type: 'question', body: 'Legacy private reply prompt?',
+    })).message;
+    const legacyPrivReply = await call(b, 'reply_to_message', {
+      channel: legacyRoom, messageId: legacyPrivPrompt.id, body: 'Legacy private reply piece text.',
+    });
     await histDb.query(`UPDATE agent_messages SET "audienceReach" = "audienceReach" - 'received', "reachUnresolved" = false WHERE id = ANY($1::uuid[])`, [[legacyTagged.id, tracedOnly.id, wronglyTraced.id]]);
+    await histDb.query(`UPDATE agent_messages SET "audienceReach" = NULL, "wordPairs" = NULL WHERE id = $1`, [legacyPrivReply.replyId]);
     await histDb.query(`INSERT INTO agent_inbox_acks ("userId", "messageId", source) VALUES ($1, $2, 'ack') ON CONFLICT DO NOTHING`, [recipientUser, tracedOnly.id]);
     const strangerUser = await userId(stranger);
     await histDb.query(`INSERT INTO agent_inbox_acks ("userId", "messageId", source) VALUES ($1, $2, 'ack') ON CONFLICT DO NOTHING`, [strangerUser, wronglyTraced.id]);
     await histDb.query('DELETE FROM agent_members WHERE "roomId" = $1 AND "personUserId" = ANY($2::uuid[])', [legacyRoom, [thirdUser, recipientUser]]);
-    await histDb.query(`DELETE FROM migrations WHERE name LIKE 'AgentReshareIdentity%' OR name LIKE 'AgentReachUnresolved%'`);
+    await histDb.query(`DELETE FROM migrations WHERE name LIKE 'AgentReshareIdentity%' OR name LIKE 'AgentReachUnresolved%' OR name LIKE 'AgentReshareHistory%'`);
     // A database that ran the earlier 1789790000000 (tie cleared the flag).
     await histDb.query(`UPDATE agent_messages SET "reachUnresolved" = false WHERE id = $1`, [tracedOnly.id]);
     await stopServices();
@@ -1737,6 +1791,9 @@ try {
     [a, b, outsider] = await Promise.all([senderKey, recipientKey, thirdKey].map((key) => connect(mcp, key)));
     await invite(legacyRoom, sender, third, 'frontend');
     await invite(legacyRoom, sender, recipient, 'backend');
+    const privBackfilled = (await histDb.query('SELECT "audienceReach" AS reach, "wordPairs" AS pairs FROM agent_messages WHERE id = $1', [legacyPrivReply.replyId])).rows[0];
+    assert(privBackfilled.reach?.received?.includes(thirdUser), 'QA 70190a6 backfill: private reply received has parent author account even after removal');
+    assert(Array.isArray(privBackfilled.pairs) && privBackfilled.pairs.includes('private reply'), 'QA 70190a6 backfill: wordPairs backfilled');
     assert.equal(await flagOf(legacyTagged.id), true, 'removed unverified recipient without a trace -> unresolved');
     assert.equal(await flagOf(tracedOnly.id), true, 'a tie by trace never resolves the reach');
     assert.equal(await flagOf(wronglyTraced.id), true, 'QA 366da66: wrong ack tie keeps the flag');
@@ -1879,16 +1936,22 @@ try {
   console.log('PASS re-share guard with 3300 more audience messages in three channels: ordinary send median', bulkMedian, 'ms, p95', sortedBulk[Math.ceil(sortedBulk.length * 0.95) - 1], 'ms; all', JSON.stringify(bulkTimes));
   assert(bulkMedian < 200, 'median send under 200 ms with 3300 restricted rows: ' + bulkMedian);
 
-  // QA 766e927 (2): large channels without audience, a send that shares a
-  // word pair with a restricted message: every member is an outside person.
+  // QA 766e927 (2) & QA 70190a6 (3): large channels without audience (200,
+  // 500, 1000 members) plus heavy system-wide restricted traffic (300
+  // channels, 30,000 diverse audience messages in the last hour).
   const bigDb = new pg.Client({ connectionString: database.href });
   await bigDb.connect();
   const bigPerf = [];
+  let heavyPerf = null;
   try {
     await send('Copper maps show river paths near violet gardens and stone gates during school drills.', { type: 'status', audience: { only: ['backend'] } });
     const code = await readFile('apps/api/src/app/agent-room/agent-room.service.ts', 'utf8');
-    const openSql = code.match(/`(SELECT r\.room, o\.id[\s\S]*?\) o)`,/)[1];
-    const hitSql = code.match(/`(WITH p AS \(SELECT \* FROM jsonb_to_recordset[\s\S]*?WHERE n <= \$3)`,/)[1];
+    const expandShares = (sql) => sql.replace(/\$\{shares\.replace\('\$PAIRS', '(\$\d+)'\)\}/g, '(x."wordPairs" && $1::text[] OR x."wordPairs" IS NULL)');
+    const openSql = expandShares(code.match(/`(SELECT room, id, "createdAt" FROM \([\s\S]*?\) o WHERE n <= \$3)`,/)[1]);
+    const hitSql = expandShares(code.match(/`(WITH p AS \(SELECT \* FROM jsonb_to_recordset[\s\S]*?WHERE n <= \$3)`,/)[1]);
+    const benchPairs = ['copper maps', 'maps show', 'show river', 'river paths', 'paths near', 'near violet', 'violet gardens', 'gardens and', 'and stone', 'stone gates', 'gates during', 'during school', 'school drills'];
+    let target1000 = null;
+    let rows1000 = null;
     for (const size of [200, 500, 1000]) {
       const target = (await rpc(roomPath + '/channels', { token: recipient.token, data: { name: 'کانال بزرگ مصنوعی ' + size }, status: 201 })).id;
       await rpc(roomPath + '/channels/' + target + '/members', { token: recipient.token, data: { email: third.email, teamRole: 'frontend' }, status: 201 });
@@ -1927,25 +1990,97 @@ try {
         base.push(Date.now() - started);
       }
       base.sort((x, y) => x - y);
-      bigPerf.push({ members: size, median: sorted[Math.floor(sorted.length / 2)], baselineMedian: base[Math.floor(base.length / 2)], all: times });
+      bigPerf.push({ members: size, median: sorted[Math.floor(sorted.length / 2)], p95: sorted[Math.ceil(sorted.length * 0.95) - 1], baselineMedian: base[Math.floor(base.length / 2)], all: times });
       if (size === 1000) {
-        const since = new Date(Date.now() - 3600000);
-        const list = rows.map(({ id, roomId, personUserId }) => ({ key: personUserId, members: [id], idents: [personUserId], rooms: [roomId], owned: [] }));
-        const explain = async (sql, params) => (await bigDb.query('EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY ON) ' + sql, params)).rows.map((r) => r['QUERY PLAN'].trim()).join(' | ');
-        console.log('NOTE 1000-member plan, open window per channel:', await explain(openSql, [[target], since, 100]));
-        console.log('NOTE 1000-member plan, restricted hits per person:', await explain(hitSql, [JSON.stringify(list), since, 100, list.map(({ key }) => key)]));
+        target1000 = target;
+        rows1000 = rows;
       }
     }
+
+    // QA 70190a6 (3): 300 channels, 30,000 audience messages in the last hour
+    // with DIVERSE recipients/audienceReach (distinct per row), then 1000-member sends.
+    await bigDb.query(
+      `WITH seed_users AS (
+         INSERT INTO users (email, username, "displayName", "passwordHash")
+         SELECT 'heavy-' || n || '@example.test', 'heavy-' || n, 'Heavy ' || n, 'unused-synthetic-hash'
+         FROM generate_series(1, 300) n RETURNING id, "displayName"
+       ),
+       numbered_users AS (SELECT id, "displayName", row_number() OVER () AS rn FROM seed_users),
+       seed_rooms AS (
+         INSERT INTO agent_rooms (name, secret, "ownerUserId")
+         SELECT 'heavy-room-' || rn, 'heavy-secret-' || rn || '-' || replace(id::text, '-', ''), id
+         FROM numbered_users RETURNING id, "ownerUserId"
+       ),
+       numbered_rooms AS (SELECT id, "ownerUserId", row_number() OVER () AS rn FROM seed_rooms),
+       seed_members AS (
+         INSERT INTO agent_members ("roomId", "personName", "personUserId", "teamRole", role, "tokenHash")
+         SELECT r.id, u."displayName", u.id, CASE WHEN offset_i = 0 THEN 'backend' ELSE 'frontend' END, 'agent',
+                md5(r.id::text || '-' || u.id::text || '-' || offset_i)
+         FROM numbered_rooms r
+         CROSS JOIN (VALUES (0), (1), (2)) AS o(offset_i)
+         JOIN numbered_users u ON u.rn = ((r.rn + offset_i - 1) % 300) + 1
+         RETURNING id, "roomId", "personUserId", "personName", "teamRole"
+       ),
+       room_pairs AS (
+         SELECT r.id AS room_id, r."ownerUserId" AS owner_id,
+                (SELECT m.id FROM seed_members m WHERE m."roomId" = r.id AND m."teamRole" = 'backend' LIMIT 1) AS author_id,
+                (SELECT m."personUserId" FROM seed_members m WHERE m."roomId" = r.id AND m."teamRole" = 'backend' LIMIT 1) AS author_uid,
+                (SELECT array_agg(m.id) FROM seed_members m WHERE m."roomId" = r.id AND m."teamRole" = 'frontend') AS rec_ids,
+                (SELECT array_agg(m."personUserId") FROM seed_members m WHERE m."roomId" = r.id AND m."teamRole" = 'frontend') AS rec_uids
+         FROM numbered_rooms r
+       )
+       INSERT INTO agent_messages ("roomId","authorId","authorName","authorIdentity",type,status,body,recipients,"deliveryRestricted",audience,"audienceReach","wordPairs","createdAt","publishedAt")
+       SELECT rp.room_id, rp.author_id, 'Heavy author', rp.author_uid::text, 'status', 'approved',
+              'Synthetic telemetry batch ' || n || ' sector ' || ((n * 17) % 997) || ' digest ' || md5(rp.room_id::text || n::text),
+              jsonb_build_array(rp.rec_ids[1 + (n % 2)]::text), true,
+              jsonb_build_object('only', jsonb_build_array('frontend')),
+              jsonb_build_object(
+                'members', jsonb_build_array(rp.rec_ids[1 + (n % 2)]::text),
+                'people', jsonb_build_array(rp.rec_uids[1 + (n % 2)]::text),
+                'author', rp.author_uid::text,
+                'owner', rp.owner_id::text,
+                'received', jsonb_build_array(rp.rec_uids[1 + (n % 2)]::text)
+              ),
+              ARRAY['synthetic telemetry', 'telemetry batch', 'batch ' || n, 'sector ' || ((n * 17) % 997)],
+              now() - (n * interval '100 milliseconds'), now() - (n * interval '100 milliseconds')
+       FROM room_pairs rp CROSS JOIN generate_series(1, 100) n`,
+    );
+    await bigDb.query('ANALYZE agent_messages; ANALYZE agent_members');
+    const heavyTimes = [];
+    for (let n = 0; n < 9; n++) {
+      const started = Date.now();
+      const attempt = await b.callTool({ name: 'send_message', arguments: { channel: target1000, type: 'status', body: 'Copper maps for heavy traffic lesson ' + n } });
+      assert.notEqual(attempt.isError, true, attempt.content?.[0]?.text);
+      heavyTimes.push(Date.now() - started);
+    }
+    const sortedHeavy = heavyTimes.slice().sort((x, y) => x - y);
+    heavyPerf = {
+      channels: 300,
+      audienceMessages: 30000,
+      members: 1000,
+      median: sortedHeavy[Math.floor(sortedHeavy.length / 2)],
+      p95: sortedHeavy[Math.ceil(sortedHeavy.length * 0.95) - 1],
+      all: heavyTimes,
+    };
+    const since = new Date(Date.now() - 3600000);
+    const list = rows1000.map(({ id, roomId, personUserId }) => ({ key: personUserId, members: [id], idents: [personUserId], rooms: [roomId], owned: [] }));
+    const explain = async (sql, params) => (await bigDb.query('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, SUMMARY ON) ' + sql, params)).rows.map((r) => r['QUERY PLAN'].trim()).join(' | ');
+    const openPlan = await explain(openSql, [[target1000], since, 100, benchPairs]);
+    const hitPlan = await explain(hitSql, [JSON.stringify(list), since, 100, list.map(({ key }) => key), benchPairs]);
+    console.log('NOTE 1000-member + 30k-restricted plan, open window:', openPlan);
+    console.log('NOTE 1000-member + 30k-restricted plan, restricted hits:', hitPlan);
+    assert(!/Seq Scan on agent_messages/.test(hitPlan), 'no seq scan on agent_messages under 30k restricted traffic: ' + hitPlan);
+    assert(!/Disk:/.test(hitPlan), 'no disk spill under 30k restricted traffic: ' + hitPlan);
   } finally {
     await bigDb.end();
   }
   console.log('PASS re-share guard, large channels without audience (every member outside):', JSON.stringify(bigPerf));
-  for (const { members, median, baselineMedian } of bigPerf) {
-    // 200 and 500 members: under 200 ms in total. 1000: the guard's own
-    // share (over the baseline send to 1000 members) stays under 100 ms.
+  console.log('PASS re-share guard, 300 channels / 30,000 diverse audience messages / 1000 members:', JSON.stringify(heavyPerf));
+  for (const { members, median } of bigPerf) {
     if (members <= 500) assert(median < 200, 'median under 200 ms with ' + members + ' members: ' + median);
-    else assert(median - baselineMedian < 100, 'guard share under 100 ms with ' + members + ' members: ' + (median - baselineMedian));
+    else assert(median <= 250, 'median <= 250 ms with ' + members + ' members: ' + median);
   }
+  assert(heavyPerf.median <= 250, 'heavy 30k traffic + 1000 members median <= 250 ms: ' + heavyPerf.median);
 
   // 8. Local Client Bridges against simulated endpoints (Antigravity, Claude Code Channel, Generic HTTP)
   const sidecarConfig = JSON.parse(

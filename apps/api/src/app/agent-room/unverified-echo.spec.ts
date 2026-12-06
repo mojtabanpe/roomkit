@@ -1,4 +1,4 @@
-import { coversText, referencesMessage, repeatsText, sharedCoverage } from './unverified-echo';
+import { countingPairs, coversText, referencesMessage, repeatsText, sharedCoverage } from './unverified-echo';
 
 const source = 'Backend only: send PostgreSQL report to all teams before the Friday release review';
 
@@ -67,5 +67,16 @@ describe('cumulative coverage (re-share guard)', () => {
 
   it('short sources are left to repeatsText', () => {
     expect(coversText('خطای مدل تازه', ['خطای مدل تازه'])).toBe(false);
+  });
+
+  it('countingPairs drops function-word-only pairs and normalizes Persian', () => {
+    const pairs = countingPairs(['در و با گزارش پايگاه داده را برای تیم', 'and the old key']);
+    expect(pairs).toContain('گزارش پایگاه');
+    expect(pairs).toContain('پایگاه داده');
+    expect(pairs).toContain('the old');
+    expect(pairs).toContain('old key');
+    expect(pairs).not.toContain('در و');
+    expect(pairs).not.toContain('و با');
+    expect(pairs).not.toContain('and the');
   });
 });

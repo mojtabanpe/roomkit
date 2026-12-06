@@ -99,6 +99,24 @@ export function wordPairs(candidates: Array<string | null | undefined>): Set<str
   return pairs;
 }
 
+/**
+ * Word pairs that can count for coverage (not made only of function words),
+ * stored per message (`wordPairs`) so the re-share guard can read just the
+ * messages that share wording with a restricted original.
+ */
+export function countingPairs(texts: Array<string | null | undefined>): string[] {
+  const pairs = new Set<string>();
+  for (const text of texts) {
+    if (typeof text !== 'string') continue;
+    const b = normalize(text);
+    for (let i = 0; i + 1 < b.length; i++) {
+      if (STOPWORDS.has(b[i]) && STOPWORDS.has(b[i + 1])) continue;
+      pairs.add(b[i] + ' ' + b[i + 1]);
+    }
+  }
+  return [...pairs];
+}
+
 export function sharedCoverage(
   source: string,
   candidates: Array<string | null | undefined> | Set<string> | ((pair: string) => boolean),
