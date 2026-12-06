@@ -1324,6 +1324,60 @@ try {
   }
   console.log('PASS re-share guard: exact text, quote, summary, ids and broader audience refused (MCP, REST, panel); same or narrower audience allowed');
 
+  // QA 778b29a: (1) another channel, (2) several short pieces.
+  const pieceSource = await send('کاوش‌گر گزارش نمونه را امروز کنار بایگانی کاغذی برای تمرین گروه ثبت کرد.', {
+    type: 'status', summary: 'خلاصه تمرین ساختگی ارغوان', audience: { exclude: ['frontend'] },
+  });
+  const words = pieceSource.body.split(' ');
+  const qaSelections = words.slice(0, 4).join(' ') + ' … ' + words.slice(-4).join(' ');
+  const piecesRefused = await b.callTool({ name: 'send_message', arguments: { channel, type: 'status', body: qaSelections } });
+  assert.equal(piecesRefused.isError, true, 'QA selections case (first and last words) refused');
+  assert.match(piecesRefused.content[0].text, /همان audience یا محدودتر/);
+  // Pieces in consecutive messages: the first passes alone, the one that
+  // brings the total over the threshold is refused.
+  const piece1 = await call(b, 'send_message', { channel, type: 'status', body: 'یادداشت: امروز کنار بایگانی کاغذی جلسه بود.' });
+  assert(piece1.message.id, 'one short piece alone is below the threshold');
+  const piece2 = await b.callTool({ name: 'send_message', arguments: { channel, type: 'status', body: 'و کاوش‌گر گزارش نمونه هم آماده است.' } });
+  assert.equal(piece2.isError, true, 'second piece completes the restricted text -> refused');
+  // A piece sent to the same audience does not count towards a broader send.
+  const pieceSource2 = await send('Synthetic drill: the orchard sensor dashboard migrates to the new cluster on Thursday evening after the backup.', {
+    type: 'status', audience: { exclude: ['frontend'] },
+  });
+  await call(b, 'send_message', { channel, type: 'status', body: 'Note: the orchard sensor dashboard migrates soon.', audience: { exclude: ['frontend'] } });
+  const afterSamePiece = await call(b, 'send_message', { channel, type: 'status', body: 'Also: new cluster, Thursday evening.' });
+  assert(afterSamePiece.message.id, 'pieces sent to the same audience are not added up');
+  void pieceSource2;
+
+  // Another channel: roles are not comparable; refused unless the target has
+  // an audience and reaches only people who could receive the original.
+  const otherWithFrontend = (await rpc(roomPath + '/channels', { token: recipient.token, data: { name: 'کانال مصنوعی دیگر ۱' }, status: 201 })).id;
+  await rpc(roomPath + '/channels/' + otherWithFrontend + '/members', { token: recipient.token, data: { email: third.email, teamRole: 'frontend' }, status: 201 });
+  const otherWithLead = (await rpc(roomPath + '/channels', { token: recipient.token, data: { name: 'کانال مصنوعی دیگر ۲' }, status: 201 })).id;
+  await rpc(roomPath + '/channels/' + otherWithLead + '/members', { token: recipient.token, data: { email: sender.email, teamRole: 'lead' }, status: 201 });
+  const crossSource = await send('Synthetic drill two: the lighthouse ledger export moves to the archive bucket on Monday morning before standup.', {
+    type: 'status', audience: { exclude: ['frontend'] },
+  });
+  for (const [label, target, extra] of [
+    ['QA case: exact text, other channel, no audience', otherWithFrontend, {}],
+    ['other channel, audience reaches a removed person', otherWithFrontend, { audience: { only: ['frontend'] } }],
+    ['other channel, no audience even if only allowed people are there', otherWithLead, {}],
+    ['other channel, reference by id', otherWithFrontend, { body: 'See ' + crossSource.id, audience: { only: ['frontend'] } }],
+  ]) {
+    const attempt = await b.callTool({ name: 'send_message', arguments: { channel: target, type: 'status', body: crossSource.body, ...extra } });
+    assert.equal(attempt.isError, true, label);
+    assert.match(attempt.content[0].text, /کانال دیگر/, label);
+  }
+  // Only people who received or could receive the original: allowed.
+  const crossAllowed = await call(b, 'send_message', { channel: otherWithLead, type: 'status', body: 'FYI: ' + crossSource.body, audience: { only: ['lead'] } });
+  assert(crossAllowed.message.id, 'other channel with an audience of allowed people only');
+  // Pieces across channels add up too.
+  const crossPiece1 = await call(b, 'send_message', { channel: otherWithFrontend, type: 'status', body: 'Heads-up: the lighthouse ledger export is moving.' });
+  assert(crossPiece1.message.id);
+  const crossPiece2 = await b.callTool({ name: 'send_message', arguments: { channel, type: 'status', body: 'It goes to archive bucket, Monday morning before standup.' } });
+  assert.equal(crossPiece2.isError, true, 'pieces in two channels are added up');
+  assert(!(await call(outsider, 'read_messages', { channel: otherWithFrontend, limit: 100 })).messages.some((m) => m.body === crossSource.body), 'frontend never got the full text in the other channel');
+  console.log('PASS re-share guard (QA 778b29a): another channel refused unless audience reaches only allowed people; selections and pieces across messages and channels added up');
+
   // Load: 400 newer audience messages to the same person; the oldest is still
   // found by reference and by text, with no recency window.
   const reshareDb = new pg.Client({ connectionString: database.href });

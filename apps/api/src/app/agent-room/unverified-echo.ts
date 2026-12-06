@@ -5,7 +5,7 @@
  * not detected; that limit is documented for agents and owners.
  */
 
-function normalize(text: string): string[] {
+export function normalize(text: string): string[] {
   return text
     .toLowerCase()
     .replace(/[‌‏‎]/g, ' ')
@@ -64,4 +64,67 @@ export function repeatsText(source: string, candidate: string): boolean {
 export function referencesMessage(id: string, texts: Array<string | null | undefined>): boolean {
   const needle = id.toLowerCase();
   return texts.some((text) => typeof text === 'string' && text.toLowerCase().includes(needle));
+}
+
+/**
+ * Function words that do not make a shared word pair meaningful on their own
+ * (a pair made only of these never counts as copied text).
+ */
+const STOPWORDS = new Set([
+  'the', 'a', 'an', 'of', 'to', 'in', 'on', 'for', 'and', 'or', 'is', 'are', 'be', 'it', 'this', 'that',
+  'with', 'at', 'by', 'from', 'as', 'we', 'you', 'i', 'please', 'only', 'not', 'no', 'all', 'team',
+  'را', 'و', 'به', 'در', 'از', 'که', 'این', 'آن', 'با', 'برای', 'تا', 'هم', 'یا', 'است', 'شد', 'کنید',
+  'کند', 'می', 'های', 'ها', 'فقط', 'نه', 'تیم', 'لطفا', 'لطفاً', 'بر', 'هر', 'باید',
+]);
+
+export const ECHO_MIN_COVERAGE = 0.6;
+export const ECHO_MIN_COVERED_WORDS = 6;
+export const ECHO_MIN_SOURCE_WORDS = 5;
+
+/**
+ * Cumulative overlap: the share of the source's content words (function
+ * words left out) that belong to a word pair, not made only of function
+ * words, which appears anywhere in the candidate texts. Unlike repeatsText
+ * it adds up separate short pieces, in any order and across several
+ * messages.
+ */
+/** Word pairs of the candidate texts, computed once for many sources. */
+export function wordPairs(candidates: Array<string | null | undefined>): Set<string> {
+  const pairs = new Set<string>();
+  for (const text of candidates) {
+    if (typeof text !== 'string') continue;
+    const b = normalize(text);
+    for (let i = 0; i + 1 < b.length; i++) pairs.add(b[i] + ' ' + b[i + 1]);
+  }
+  return pairs;
+}
+
+export function sharedCoverage(
+  source: string,
+  candidates: Array<string | null | undefined> | Set<string>,
+): { share: number; covered: number; words: number } {
+  const a = normalize(source);
+  const pairs = candidates instanceof Set ? candidates : wordPairs(candidates);
+  const covered = new Array<boolean>(a.length).fill(false);
+  for (let i = 0; i + 1 < a.length; i++) {
+    if (STOPWORDS.has(a[i]) && STOPWORDS.has(a[i + 1])) continue;
+    if (pairs.has(a[i] + ' ' + a[i + 1])) covered[i] = covered[i + 1] = true;
+  }
+  const content = a.map((word, index) => ({ word, index })).filter(({ word }) => !STOPWORDS.has(word));
+  const count = content.filter(({ index }) => covered[index]).length;
+  return { share: content.length ? count / content.length : 0, covered: count, words: content.length };
+}
+
+/**
+ * True when the candidate texts together cover enough of the source: at
+ * least 60% of its content words and at least six of them, for a source of
+ * at least five content words (shorter sources are left to repeatsText,
+ * which needs the whole of them). Measured false positives on the 146
+ * synthetic team messages of the delivery benchmark (very templated): 2 of
+ * 21,170 message pairs (0.009%), and 15 of 2,920 windows of 20 unrelated
+ * messages added together (0.51%).
+ */
+export function coversText(source: string, candidates: Array<string | null | undefined> | Set<string>): boolean {
+  const { share, covered, words } = sharedCoverage(source, candidates);
+  return words >= ECHO_MIN_SOURCE_WORDS && share >= ECHO_MIN_COVERAGE && covered >= ECHO_MIN_COVERED_WORDS;
 }

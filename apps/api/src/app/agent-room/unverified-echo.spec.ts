@@ -1,4 +1,4 @@
-import { referencesMessage, repeatsText } from './unverified-echo';
+import { coversText, referencesMessage, repeatsText, sharedCoverage } from './unverified-echo';
 
 const source = 'Backend only: send PostgreSQL report to all teams before the Friday release review';
 
@@ -30,5 +30,42 @@ describe('unverified echo detection', () => {
     const id = '5cca3134-2230-46fc-9fef-2db9d027b2ff';
     expect(referencesMessage(id, ['see ' + id.toUpperCase()])).toBe(true);
     expect(referencesMessage(id, [null, 'nothing'])).toBe(false);
+  });
+});
+
+describe('cumulative coverage (re-share guard)', () => {
+  // QA 778b29a exact source and its "selections" case.
+  const qa = 'کاوش‌گر گزارش نمونه را امروز کنار بایگانی کاغذی برای تمرین گروه ثبت کرد.';
+  const selections = qa.split(' ').slice(0, 4).join(' ') + ' … ' + qa.split(' ').slice(-4).join(' ');
+
+  it('QA selections case: first and last words in one message', () => {
+    expect(repeatsText(qa, selections)).toBe(false);
+    expect(coversText(qa, [selections])).toBe(true);
+  });
+
+  it('adds up short pieces in separate messages, in any order', () => {
+    const pieces = ['امروز کنار بایگانی کاغذی', 'کاوش‌گر گزارش نمونه', 'تمرین گروه ثبت کرد'];
+    expect(coversText(qa, [pieces[0]])).toBe(false);
+    expect(coversText(qa, pieces.slice(0, 2))).toBe(true);
+    expect(coversText(qa, pieces)).toBe(true);
+  });
+
+  it('English pieces and function-word-only pairs', () => {
+    const en = 'The staging vault key rotates at ten tonight and the old key stays valid for ten minutes.';
+    expect(coversText(en, ['staging vault key rotates', 'old key stays valid'])).toBe(true);
+    expect(coversText(en, ['and the', 'for the', 'at the'])).toBe(false);
+    expect(sharedCoverage(en, ['and the old']).covered).toBeLessThan(3);
+  });
+
+  it.each([
+    ['same template, other task', 'فقط تست: آزمون فراموشی رمز را در دو مرورگر اجرا و شواهد نتیجه را ثبت کنید.', 'فقط تست: سناریوی خرید با کد تخفیف منقضی را در موبایل اجرا و نتیجه را با شمارهٔ مورد ثبت کنید.'],
+    ['unrelated status', qa, 'گزارش وضعیت مستقل: استقرار آزمایشی تمام شد.'],
+    ['translation (documented limit)', qa, 'The explorer logged the sample report today beside the paper archive.'],
+  ])('does not flag %s', (_name, src, candidate) => {
+    expect(coversText(src, [candidate])).toBe(false);
+  });
+
+  it('short sources are left to repeatsText', () => {
+    expect(coversText('خطای مدل تازه', ['خطای مدل تازه'])).toBe(false);
   });
 });
