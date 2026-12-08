@@ -21,6 +21,7 @@ import {
 } from '@angular/platform-browser';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { appRoutes } from './app.routes';
+import { AdtraceService } from './core/adtrace';
 import { authInterceptor } from './core/auth.interceptor';
 import { AuthService } from './core/auth.service';
 import { SeoService } from './core/seo.service';
@@ -36,6 +37,8 @@ export const appConfig: ApplicationConfig = {
     provideHttpClient(withFetch(), withInterceptors([authInterceptor])),
     provideRouter(appRoutes, withComponentInputBinding()),
     provideEnvironmentInitializer(() => inject(SeoService).init()),
+    // Fire-and-forget: browser-only, once per page load, lazy-loaded chunk.
+    provideEnvironmentInitializer(() => void inject(AdtraceService).init()),
     // Resolve the stored session before the first render in the browser so the
     // header does not flash "sign in" at an already signed-in user.
     provideAppInitializer(() => {
