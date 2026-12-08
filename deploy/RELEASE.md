@@ -81,3 +81,18 @@ python3 -B -m unittest discover -s tools/tests -p test_roomkit_release.py -v
 دریافت زوج پیش از راه‌اندازی بررسی می‌شوند. Docker، رجیستری و SSH
 در این آزمون فراخوانی واقعی ندارند. آزمون دسترسی به داده پس از
 بازگشت در `apps/mcp-server/recipient-e2e.mjs` قرار دارد.
+
+## به‌روزرسانی sitemap
+
+هر انتشاری که متن یا ساختار صفحه‌های عمومی را عوض می‌کند، پیش از merge به
+`master` تاریخ `lastmod` را در `apps/web/public/sitemap.xml` به‌روز کند:
+
+```bash
+node tools/seo/update-sitemap.mjs            # تاریخ امروز (UTC)
+node tools/seo/update-sitemap.mjs 2026-12-08 # تاریخ مشخص
+node tools/seo/update-sitemap.mjs 2026-12-08 --check  # فقط بررسی
+```
+
+صفحهٔ عمومی تازه با `robots: 'index, follow'` باید در sitemap هم بیاید.
+آزمون `sitemap.spec.ts` در `apps/web` اگر فهرست sitemap با مسیرهای
+قابل‌ایندکس فرق داشته باشد شکست می‌خورد.

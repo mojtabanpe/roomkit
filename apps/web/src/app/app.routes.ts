@@ -5,6 +5,7 @@ import {
   FULL_FAQ_SCHEMA,
   LANDING_FAQ_ITEMS,
   ONLINE_CLASS_SCHEMA,
+  ONLINE_CLASS_SCHOOLS_SCHEMA,
   PRICING_FAQ_ITEMS,
   PRICING_SOFTWARE_SCHEMA,
   WEBINAR_SCHEMA,
@@ -61,6 +62,21 @@ export const appRoutes: Route[] = [
     }),
     loadComponent: () =>
       import('./features/online-class/online-class').then((m) => m.OnlineClass),
+  },
+  {
+    path: 'online-class-schools',
+    data: seo({
+      title: 'کلاس آنلاین مدرسه و آموزشگاه، بدون نصب با سرور ایران | روم‌کیت',
+      ogTitle: 'کلاس آنلاین برای مدرسه و آموزشگاه | روم‌کیت',
+      description:
+        'کلاس آنلاین مدرسه و آموزشگاه با روم‌کیت: ورود دانش‌آموز با یک لینک و بدون نصب، سرور داخل ایران، اشتراک صفحه و چت، پنل سازمانی و پرداخت ریالی زیبال.',
+      robots: 'index, follow',
+      jsonLd: ONLINE_CLASS_SCHOOLS_SCHEMA,
+    }),
+    loadComponent: () =>
+      import('./features/online-class-schools/online-class-schools').then(
+        (m) => m.OnlineClassSchools,
+      ),
   },
   {
     path: 'webinar',

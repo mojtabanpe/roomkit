@@ -5,6 +5,7 @@ import { AppService } from './app.service';
 import { AgentRoomModule } from './agent-room/agent-room.module';
 import { AuthModule } from './auth/auth.module';
 import { BillingModule } from './billing/billing.module';
+import { ContactModule } from './contact/contact.module';
 import { DatabaseModule } from './database/database.module';
 import { LivekitModule } from './livekit/livekit.module';
 import { MetricsModule } from './metrics/metrics.module';
@@ -25,6 +26,7 @@ import { UsageModule } from './usage/usage.module';
     AgentRoomModule,
     AuthModule,
     BillingModule,
+    ContactModule,
     LivekitModule,
     MeetingsModule,
     RoomsModule,

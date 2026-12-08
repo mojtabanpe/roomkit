@@ -287,3 +287,50 @@
   line-height: 1.85;
   color: var(--outline);
 }
+
+.seo-inline-link:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Organisation (tenant) call-to-action: the main conversion for schools and
+   companies, so it gets its own tinted band instead of a single button. */
+.seo-org-cta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px 24px;
+  padding: clamp(20px, 3vw, 28px);
+  border-radius: var(--rk-radius);
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border-inline-start: 4px solid var(--primary);
+}
+
+.seo-org-cta h2,
+.seo-org-cta h3 {
+  margin: 0 0 6px;
+  font-size: clamp(19px, 2.4vw, 23px);
+  font-weight: 800;
+  line-height: 1.6;
+}
+
+.seo-org-cta p {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.9;
+}
+
+.seo-org-cta .seo-actions {
+  margin: 0;
+}
+
+@media (max-width: 780px) {
+  .seo-org-cta {
+    grid-template-columns: 1fr;
+  }
+  .seo-org-cta .seo-actions a {
+    flex: 1 1 auto;
+  }
+}

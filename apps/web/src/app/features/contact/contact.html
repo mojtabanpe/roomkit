@@ -3,19 +3,169 @@
     <section class="seo-hero">
       <h1>تماس با روم‌کیت</h1>
       <p class="seo-lede">
-        برای پشتیبانی فنی، راهنمایی انتخاب پلن، یا هماهنگی خرید و راه‌اندازی
-        سازمانی با تیم روم‌کیت در ارتباط باشید.
+        برای درخواست دموی کلاس آنلاین مدرسه، راهنمایی انتخاب پلن، هماهنگی خرید و
+        راه‌اندازی سازمانی یا پشتیبانی فنی، فرم زیر را پر کنید یا به ما ایمیل
+        بزنید.
       </p>
     </section>
 
-    <section class="seo-section">
-      <h2>راه‌های ارتباطی رسمی</h2>
-      <div class="seo-grid cols-3">
+    <section
+      class="seo-section contact-layout"
+      aria-labelledby="contact-form-title"
+    >
+      <div hlmCard class="seo-panel glass contact-form-card">
+        @if (sent()) {
+        <div class="contact-done" role="status" aria-live="polite">
+          <h2 id="contact-form-title">درخواست‌تان ثبت شد</h2>
+          <p>
+            ممنون از پیام‌تان. همکاران ما در ساعات کاری با همان راه ارتباطی که
+            نوشتید با شما تماس می‌گیرند.
+          </p>
+          <div class="seo-actions">
+            <a hlmBtn routerLink="/online-class-schools">راهنمای مدارس</a>
+            <button hlmBtn variant="outline" type="button" (click)="reset()">
+              ارسال درخواست دیگر
+            </button>
+          </div>
+        </div>
+        } @else {
+        <form
+          class="contact-form"
+          novalidate
+          (submit)="$event.preventDefault(); submit()"
+        >
+          <h2 id="contact-form-title">درخواست دمو یا مشاوره</h2>
+          <p class="contact-hint">
+            مدیر مدرسه، آموزشگاه یا سازمان هستید؟ چند خط بنویسید تا راه‌اندازی
+            کلاس‌ها را با شما هماهنگ کنیم.
+          </p>
+
+          @if (error(); as message) {
+          <div hlmAlert variant="destructive" role="alert">
+            <p hlmAlertDescription>{{ message }}</p>
+          </div>
+          }
+
+          <fieldset class="topic-group">
+            <legend hlmLabel>موضوع</legend>
+            <div class="topic-pills">
+              @for (t of topics; track t.value) {
+              <label class="topic-pill" [class.active]="topic() === t.value">
+                <input
+                  type="radio"
+                  name="topic"
+                  [value]="t.value"
+                  [checked]="topic() === t.value"
+                  (change)="topic.set(t.value)"
+                />
+                <span>{{ t.label }}</span>
+              </label>
+              }
+            </div>
+          </fieldset>
+
+          <div class="field-row">
+            <label class="field">
+              <span hlmLabel>نام و نام خانوادگی</span>
+              <input
+                hlmInput
+                type="text"
+                name="name"
+                autocomplete="name"
+                maxlength="80"
+                required
+                [ngModel]="name()"
+                (ngModelChange)="name.set($event)"
+              />
+            </label>
+
+            <label class="field">
+              <span hlmLabel>نام مدرسه، آموزشگاه یا سازمان</span>
+              <input
+                hlmInput
+                type="text"
+                name="organization"
+                autocomplete="organization"
+                maxlength="120"
+                required
+                [ngModel]="organization()"
+                (ngModelChange)="organization.set($event)"
+              />
+            </label>
+          </div>
+
+          <label class="field">
+            <span hlmLabel>شمارهٔ تماس یا ایمیل</span>
+            <input
+              hlmInput
+              type="text"
+              dir="auto"
+              name="contact"
+              inputmode="email"
+              autocomplete="email"
+              maxlength="160"
+              required
+              aria-describedby="contact-help"
+              [attr.aria-invalid]="contactInvalid()"
+              [ngModel]="contact()"
+              (ngModelChange)="contact.set($event)"
+              (blur)="touchedContact.set(true)"
+            />
+            <small id="contact-help" [class.invalid]="contactInvalid()">
+              @if (contactInvalid()) { شماره یا ایمیل معتبر بنویسید، مثلاً
+              <bdi dir="ltr">name&#64;school.ir</bdi> یا
+              <bdi dir="ltr">0912xxxxxxx</bdi>
+              } @else { فقط برای پاسخ به همین درخواست استفاده می‌شود. }
+            </small>
+          </label>
+
+          <label class="field">
+            <span hlmLabel>توضیح کوتاه (اختیاری)</span>
+            <textarea
+              hlmInput
+              class="contact-textarea"
+              name="message"
+              rows="4"
+              maxlength="1000"
+              dir="auto"
+              placeholder="مثلاً تعداد کلاس‌ها و دانش‌آموزان، و زمان مناسب برای تماس"
+              [ngModel]="message()"
+              (ngModelChange)="message.set($event)"
+            ></textarea>
+            <small>{{ message().length }} / ۱۰۰۰</small>
+          </label>
+
+          <!-- Honeypot: hidden from people and assistive tech. -->
+          <div class="hp" aria-hidden="true">
+            <label>
+              وب‌سایت
+              <input
+                type="text"
+                name="website"
+                tabindex="-1"
+                autocomplete="off"
+                [ngModel]="website()"
+                (ngModelChange)="website.set($event)"
+              />
+            </label>
+          </div>
+
+          <div class="seo-actions">
+            <button hlmBtn size="lg" type="submit" [disabled]="!canSubmit()">
+              @if (busy()) {
+              <hlm-spinner class="size-4" />
+              } ارسال درخواست
+            </button>
+          </div>
+        </form>
+        }
+      </div>
+
+      <div class="contact-side">
         <article hlmCard class="seo-card glass">
           <h3 hlmCardTitle>ایمیل پشتیبانی و فروش سازمانی</h3>
           <p hlmCardDescription>
-            برای ارسال پیام، گزارش مشکل فنی یا درخواست مشاورهٔ سازمانی به نشانی
-            زیر ایمیل بزنید:
+            برای گزارش مشکل فنی یا فرستادن فایل و جزئیات بیشتر:
           </p>
           <p dir="ltr">
             <a class="seo-inline-link" href="mailto:info@roomkit.ir">
@@ -32,10 +182,9 @@
         <article hlmCard class="seo-card glass">
           <h3 hlmCardTitle>پاسخگویی سریع</h3>
           <p hlmCardDescription>
-            پاسخ بیشتر پرسش‌های فنی، تعرفه‌ها و مدیریت اتاق‌ها در صفحهٔ
+            پاسخ بیشتر پرسش‌ها در
             <a class="seo-inline-link" routerLink="/faq">سؤالات متداول</a>
             آمده است. برای راه‌اندازی پنل اختصاصی سازمان هم می‌توانید مستقیم از
-            صفحهٔ
             <a class="seo-inline-link" routerLink="/tenant/register"
               >ثبت سازمان</a
             >
@@ -49,11 +198,11 @@
       <h2>آمادهٔ شروع هستید؟</h2>
       <div class="seo-actions">
         <a hlmBtn size="lg" routerLink="/join">شروع جلسهٔ رایگان</a>
+        <a hlmBtn size="lg" variant="outline" routerLink="/tenant/register">
+          ثبت فضای سازمانی
+        </a>
         <a hlmBtn size="lg" variant="outline" routerLink="/pricing">
           مشاهدهٔ تعرفه‌ها
-        </a>
-        <a hlmBtn size="lg" variant="outline" routerLink="/tenant/register">
-          ثبت سازمان
         </a>
       </div>
     </section>

@@ -87,6 +87,49 @@ export const ONLINE_CLASS_FAQ_ITEMS: readonly FaqItem[] = [
     answer:
       'اگر هر روز کلاس دارید، پلن پرو با هزینهٔ ثابت ماهانه مقرون‌به‌صرفه‌تر است. اگر کلاس‌ها نامنظم‌اند، پلن مصرفی را انتخاب کنید. هر دو را می‌توانید با حساب سازمانی مدیریت کنید.',
   },
+  {
+    question: 'چطور برای مدرسه کلاس آنلاین راه بیندازیم؟',
+    answer:
+      'از صفحهٔ «ثبت سازمان» فضای سازمانی مدرسه را بسازید. بعد در پنل سازمان برای هر کلاس یک روم ثابت با نام و ظرفیت مشخص بسازید، معلم‌ها و دانش‌آموزان را گروهی اضافه کنید و لینک ورود هر روم را در گروه همان کلاس بگذارید.',
+  },
+  {
+    question: 'آیا هر کلاس مدرسه می‌تواند اتاق ثابت و ظرفیت جداگانه داشته باشد؟',
+    answer:
+      'بله. هر روم در پنل سازمانی لینک ثابت خودش را دارد و حداکثر نفرات آن را در محدودهٔ اشتراک مدرسه خودتان تعیین می‌کنید؛ لازم نیست برای هر جلسه لینک تازه بفرستید.',
+  },
+  {
+    question: 'هزینهٔ کلاس‌های مدرسه چطور پرداخت و پیگیری می‌شود؟',
+    answer:
+      'پرداخت ریالی و آنلاین از درگاه زیبال انجام می‌شود. در پنل سازمانی کیف‌پول مدرسه را شارژ می‌کنید و مصرف و تراکنش‌ها را یک‌جا می‌بینید؛ کارت ارزی لازم نیست.',
+  },
+];
+
+export const SCHOOLS_FAQ_ITEMS: readonly FaqItem[] = [
+  {
+    question: 'دانش‌آموزان باید برنامه نصب کنند یا ثبت‌نام کنند؟',
+    answer:
+      'خیر. دانش‌آموز فقط روی لینک کلاس می‌زند، نامش را می‌نویسد و از مرورگر موبایل یا کامپیوتر وارد می‌شود.',
+  },
+  {
+    question: 'آیا کلاس آنلاین رایگان محدودیت دارد؟',
+    answer:
+      'بله، پلن رایگان تا ۱۰ نفر هم‌زمان و هر جلسه تا ۳۰ دقیقه است. برای کلاس‌های بزرگ‌تر یا طولانی‌تر، پلن مصرفی یا پرو را انتخاب کنید.',
+  },
+  {
+    question: 'آیا معلم می‌تواند اسلاید و فایل نشان دهد؟',
+    answer:
+      'بله. با اشتراک صفحه، کل صفحهٔ کامپیوتر یا یک پنجرهٔ مشخص (مثل اسلاید یا PDF) را به همهٔ دانش‌آموزان نشان می‌دهد.',
+  },
+  {
+    question: 'برای مدرسه چه پلنی مناسب است؟',
+    answer:
+      'اگر هر روز کلاس دارید، پلن پرو با هزینهٔ ثابت ماهانه به‌صرفه‌تر است. اگر کلاس‌ها نامنظم‌اند، پلن مصرفی را انتخاب کنید.',
+  },
+  {
+    question: 'پرداخت چگونه انجام می‌شود؟',
+    answer:
+      'پرداخت ریالی و آنلاین از درگاه زیبال با کارت‌های بانکی عضو شتاب انجام می‌شود و کارت ارزی لازم نیست.',
+  },
 ];
 
 export const WEBINAR_FAQ_ITEMS: readonly FaqItem[] = [
@@ -215,6 +258,18 @@ export const FULL_FAQ_CATEGORIES: readonly FaqCategory[] = [
   },
 ];
 
+function faqNode(id: string, items: readonly FaqItem[]) {
+  return {
+    '@type': 'FAQPage',
+    '@id': id,
+    mainEntity: items.map((item) => ({
+      '@type': 'Question',
+      name: item.question,
+      acceptedAnswer: { '@type': 'Answer', text: item.answer },
+    })),
+  };
+}
+
 export const ONLINE_CLASS_SCHEMA: Record<string, unknown> = {
   '@context': 'https://schema.org',
   '@graph': [
@@ -246,15 +301,49 @@ export const ONLINE_CLASS_SCHEMA: Record<string, unknown> = {
         ],
       },
     },
+    faqNode('https://roomkit.ir/online-class#faq', ONLINE_CLASS_FAQ_ITEMS),
+  ],
+};
+
+export const ONLINE_CLASS_SCHOOLS_SCHEMA: Record<string, unknown> = {
+  '@context': 'https://schema.org',
+  '@graph': [
     {
-      '@type': 'FAQPage',
-      '@id': 'https://roomkit.ir/online-class#faq',
-      mainEntity: ONLINE_CLASS_FAQ_ITEMS.map((item) => ({
-        '@type': 'Question',
-        name: item.question,
-        acceptedAnswer: { '@type': 'Answer', text: item.answer },
-      })),
+      '@type': 'WebPage',
+      '@id': 'https://roomkit.ir/online-class-schools#webpage',
+      url: 'https://roomkit.ir/online-class-schools',
+      name: 'کلاس آنلاین برای مدرسه و آموزشگاه، بدون نصب | روم‌کیت',
+      description:
+        'کلاس آنلاین مدرسه و آموزشگاه با روم‌کیت: ورود دانش‌آموز با یک لینک و بدون نصب، سرور داخل ایران، اشتراک صفحه و چت، پنل سازمانی و پرداخت ریالی زیبال.',
+      inLanguage: 'fa-IR',
+      isPartOf: { '@id': 'https://roomkit.ir/#website' },
+      about: { '@id': 'https://roomkit.ir/#software' },
+      publisher: { '@id': 'https://roomkit.ir/#org' },
+      breadcrumb: {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          {
+            '@type': 'ListItem',
+            position: 1,
+            name: 'روم‌کیت',
+            item: 'https://roomkit.ir/',
+          },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: 'کلاس آنلاین',
+            item: 'https://roomkit.ir/online-class',
+          },
+          {
+            '@type': 'ListItem',
+            position: 3,
+            name: 'کلاس آنلاین مدرسه',
+            item: 'https://roomkit.ir/online-class-schools',
+          },
+        ],
+      },
     },
+    faqNode('https://roomkit.ir/online-class-schools#faq', SCHOOLS_FAQ_ITEMS),
   ],
 };
 
@@ -289,15 +378,7 @@ export const WEBINAR_SCHEMA: Record<string, unknown> = {
         ],
       },
     },
-    {
-      '@type': 'FAQPage',
-      '@id': 'https://roomkit.ir/webinar#faq',
-      mainEntity: WEBINAR_FAQ_ITEMS.map((item) => ({
-        '@type': 'Question',
-        name: item.question,
-        acceptedAnswer: { '@type': 'Answer', text: item.answer },
-      })),
-    },
+    faqNode('https://roomkit.ir/webinar#faq', WEBINAR_FAQ_ITEMS),
   ],
 };
 
@@ -407,6 +488,7 @@ export const CONTACT_SCHEMA: Record<string, unknown> = {
 export const PRICING_SOFTWARE_SCHEMA: Record<string, unknown> = {
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
+  '@id': 'https://roomkit.ir/#software',
   name: 'روم‌کیت',
   applicationCategory: 'BusinessApplication',
   applicationSubCategory: 'Video conferencing',

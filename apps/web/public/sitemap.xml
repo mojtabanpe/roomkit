@@ -2,38 +2,52 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://roomkit.ir/</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-08</lastmod>
+    <changefreq>weekly</changefreq>
   </url>
   <url>
     <loc>https://roomkit.ir/pricing</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-08</lastmod>
+    <changefreq>monthly</changefreq>
   </url>
   <url>
     <loc>https://roomkit.ir/join</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-08</lastmod>
+    <changefreq>monthly</changefreq>
   </url>
   <url>
     <loc>https://roomkit.ir/tenant/register</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-08</lastmod>
+    <changefreq>monthly</changefreq>
   </url>
   <url>
     <loc>https://roomkit.ir/online-class</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-08</lastmod>
+    <changefreq>monthly</changefreq>
+  </url>
+  <url>
+    <loc>https://roomkit.ir/online-class-schools</loc>
+    <lastmod>2026-12-08</lastmod>
+    <changefreq>monthly</changefreq>
   </url>
   <url>
     <loc>https://roomkit.ir/webinar</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-08</lastmod>
+    <changefreq>monthly</changefreq>
   </url>
   <url>
     <loc>https://roomkit.ir/alternatives</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-08</lastmod>
+    <changefreq>monthly</changefreq>
   </url>
   <url>
     <loc>https://roomkit.ir/faq</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-08</lastmod>
+    <changefreq>monthly</changefreq>
   </url>
   <url>
     <loc>https://roomkit.ir/contact</loc>
-    <lastmod>2026-11-28</lastmod>
+    <lastmod>2026-12-08</lastmod>
+    <changefreq>monthly</changefreq>
   </url>
 </urlset>

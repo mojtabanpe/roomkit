@@ -14,6 +14,7 @@ import { AgentMessage } from './agent-message.entity';
 import { AgentRoom } from './agent-room.entity';
 import { AgentWebhookDelivery } from './agent-webhook-delivery.entity';
 import { AgentWebhook } from './agent-webhook.entity';
+import { ContactRequest } from './contact-request.entity';
 import { MeetingSession } from './meeting-session.entity';
 import { Message } from './message.entity';
 import { PaymentOrder } from './payment-order.entity';
@@ -56,4 +57,5 @@ export const ENTITIES = [
   UsageEvent,
   Recording,
   PaymentOrder,
+  ContactRequest,
 ];
