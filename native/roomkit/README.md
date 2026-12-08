@@ -14,12 +14,13 @@ Android SDK for install attribution.
 | Loads `https://roomkit.ir`, JavaScript on, user agent gets `RoomkitAndroid/<version> (<store>)` | `lib/main.dart` |
 | Android Back goes back in the WebView, then closes the app | `PopScope` in `lib/main.dart` |
 | Roomkit, Zibal and Shaparak pages stay in the app; other sites, `mailto:` and `tel:` open outside | `lib/navigation.dart` |
-| Offline page in Persian with a «تلاش مجدد» (retry) button | `OfflinePage` |
-| Camera and microphone for classes: Android runtime permission, then grant to the page | `_onPermissionRequest` |
+| Offline page in Persian with a «تلاش مجدد» (retry) button, also for an HTTP 5xx on the page | `OfflinePage`, `isMainFrameServerError` |
+| Camera and microphone for classes: only for https `roomkit.ir` / `*.roomkit.ir` pages, Android runtime permission, then grant | `_onPermissionRequest`, `isTrustedMediaOrigin` |
 | Icon and splash from `brand/roomkit-logo.png` | `python3 tools/build-app-icons.py` (repo root) |
 | Adtrace start (token missing or invalid: Adtrace stays off, app runs) | `android/app/src/main/kotlin/ir/roomkit/app/RoomkitApplication.kt` |
 
-The web app sees the `RoomkitAndroid/` marker and skips its own web Adtrace SDK, so one install is not counted twice.
+The web app sees the `RoomkitAndroid/` marker and skips its own web Adtrace SDK, so one install is not counted twice. It also registers no service worker
+inside the app, so the shell's offline page is always the one users see.
 
 ## Adtrace
 
