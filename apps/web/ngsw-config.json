@@ -1,0 +1,52 @@
+{
+  "$schema": "../../node_modules/@angular/service-worker/config/schema.json",
+  "index": "/index.csr.html",
+  "navigationRequestStrategy": "freshness",
+  "navigationUrls": [
+    "/**",
+    "!/**/*.*",
+    "!/**/*__*",
+    "!/**/*__*/**",
+    "!/api/**",
+    "!/mcp",
+    "!/mcp/**",
+    "!/mcp-oauth/**",
+    "!/.well-known/**",
+    "!/authorize",
+    "!/token",
+    "!/revoke",
+    "!/agent-room",
+    "!/agent-room/**"
+  ],
+  "assetGroups": [
+    {
+      "name": "app",
+      "installMode": "prefetch",
+      "updateMode": "prefetch",
+      "resources": {
+        "files": [
+          "/index.csr.html",
+          "/manifest.webmanifest",
+          "/favicon.ico",
+          "/*.css",
+          "/*.js",
+          "!/ngsw-worker.js",
+          "!/safety-worker.js",
+          "!/worker-basic.min.js"
+        ]
+      }
+    },
+    {
+      "name": "assets",
+      "installMode": "lazy",
+      "updateMode": "prefetch",
+      "resources": {
+        "files": [
+          "/fonts/**",
+          "/icons/**",
+          "/*.(png|svg|jpg|jpeg|webp|gif|ico|woff2)"
+        ]
+      }
+    }
+  ]
+}
