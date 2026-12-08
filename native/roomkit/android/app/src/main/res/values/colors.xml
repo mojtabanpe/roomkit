@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Roomkit brand background, same as the web manifest's background_color. -->
+    <color name="roomkit_background">#FAF8FF</color>
+    <color name="ic_launcher_background">#FAF8FF</color>
+</resources>
