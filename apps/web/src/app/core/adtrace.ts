@@ -1,10 +1,5 @@
 import { DOCUMENT, isPlatformBrowser } from '@angular/common';
-import {
-  Injectable,
-  InjectionToken,
-  PLATFORM_ID,
-  inject,
-} from '@angular/core';
+import { Injectable, InjectionToken, PLATFORM_ID, inject } from '@angular/core';
 
 /**
  * Adtrace Web SDK (install + session attribution for roomkit.ir).
@@ -81,6 +76,17 @@ export function resolveAdtraceConfig(
   return { appToken, environment };
 }
 
+/**
+ * User-agent marker of the Roomkit Android app (native/roomkit). The app runs
+ * the native Adtrace SDK, so the web SDK stays off there to avoid counting the
+ * same install twice.
+ */
+export const ROOMKIT_APP_UA_MARKER = 'RoomkitAndroid/';
+
+export function isRoomkitApp(userAgent: string | null | undefined): boolean {
+  return (userAgent ?? '').includes(ROOMKIT_APP_UA_MARKER);
+}
+
 /** Page-load-wide guard: survives a second Angular bootstrap / hydration. */
 const INIT_FLAG = '__roomkitAdtraceInit';
 
@@ -100,6 +106,7 @@ export class AdtraceService {
       | (Window & { [INIT_FLAG]?: boolean })
       | null;
     if (!win || win[INIT_FLAG]) return Promise.resolve();
+    if (isRoomkitApp(win.navigator?.userAgent)) return Promise.resolve();
 
     const config = resolveAdtraceConfig(this.doc, win.location.hostname);
     if (!config) return Promise.resolve();

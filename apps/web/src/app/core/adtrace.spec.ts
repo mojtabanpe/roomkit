@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import {
   ADTRACE_DEFAULT_APP_TOKEN,
   ADTRACE_LOADER,
+  isRoomkitApp,
   AdtraceSdk,
   AdtraceService,
   resolveAdtraceConfig,
@@ -19,9 +20,7 @@ afterEach(() => {
   document.head
     .querySelectorAll('meta[name^="roomkit-adtrace"]')
     .forEach((el) => el.remove());
-  delete (window as unknown as Record<string, unknown>)[
-    '__roomkitAdtraceInit'
-  ];
+  delete (window as unknown as Record<string, unknown>)['__roomkitAdtraceInit'];
 });
 
 describe('resolveAdtraceConfig', () => {
@@ -37,9 +36,7 @@ describe('resolveAdtraceConfig', () => {
   it.each(['localhost', '127.0.0.1', 'qa.roomkit.ir', 'tenant.roomkit.ir'])(
     'uses sandbox on %s',
     (host) =>
-      expect(resolveAdtraceConfig(document, host)?.environment).toBe(
-        'sandbox',
-      ),
+      expect(resolveAdtraceConfig(document, host)?.environment).toBe('sandbox'),
   );
 
   it('honours an environment override', () => {
@@ -114,6 +111,31 @@ describe('AdtraceService', () => {
     const { service, load } = setup('browser');
     await service.init();
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it('stays off inside the Roomkit Android app (native SDK counts it)', async () => {
+    const ua = jest
+      .spyOn(window.navigator, 'userAgent', 'get')
+      .mockReturnValue(
+        'Mozilla/5.0 (Linux; Android 14; wv) Chrome/131.0 Mobile Safari/537.36 RoomkitAndroid/1.0.0 (bazaar)',
+      );
+    try {
+      const { service, load } = setup('browser');
+      await service.init();
+      expect(load).not.toHaveBeenCalled();
+    } finally {
+      ua.mockRestore();
+    }
+  });
+
+  it('recognises only the app marker', () => {
+    expect(isRoomkitApp('Mozilla/5.0 RoomkitAndroid/1.0.0 (direct)')).toBe(
+      true,
+    );
+    expect(isRoomkitApp('Mozilla/5.0 (Linux; Android 14) Chrome/131.0')).toBe(
+      false,
+    );
+    expect(isRoomkitApp(undefined)).toBe(false);
   });
 
   it('swallows a failed load and allows a later retry', async () => {
