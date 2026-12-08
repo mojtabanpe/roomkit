@@ -3,7 +3,8 @@ import { resolve } from 'node:path';
 import { TestBed } from '@angular/core/testing';
 import { SwUpdate } from '@angular/service-worker';
 import { Subject } from 'rxjs';
-import { PwaUpdates } from './core/pwa-updates';
+import { PLATFORM_ID } from '@angular/core';
+import { PwaUpdates, serviceWorkerEnabled } from './core/pwa-updates';
 
 const webRoot = resolve(__dirname, '../..');
 const read = (p: string) => readFileSync(resolve(webRoot, p), 'utf8');
@@ -52,7 +53,9 @@ describe('PWA manifest', () => {
     }
     const sizes = (purpose: string) =>
       manifest.icons.filter((i) => i.purpose === purpose).map((i) => i.sizes);
-    expect(sizes('any')).toEqual(expect.arrayContaining(['192x192', '512x512']));
+    expect(sizes('any')).toEqual(
+      expect.arrayContaining(['192x192', '512x512']),
+    );
     expect(sizes('maskable')).toEqual(
       expect.arrayContaining(['192x192', '512x512']),
     );
@@ -60,7 +63,9 @@ describe('PWA manifest', () => {
 
   it('is linked from index.html', () => {
     const html = read('src/index.html');
-    expect(html).toContain('<link rel="manifest" href="manifest.webmanifest" />');
+    expect(html).toContain(
+      '<link rel="manifest" href="manifest.webmanifest" />',
+    );
     expect(html).toContain('icons/apple-touch-icon.png');
   });
 });
@@ -96,26 +101,63 @@ describe('service worker config', () => {
 
   it('is enabled for production builds', () => {
     const project = JSON.parse(read('project.json'));
-    expect(
-      project.targets.build.configurations.production.serviceWorker,
-    ).toBe('apps/web/ngsw-config.json');
+    expect(project.targets.build.configurations.production.serviceWorker).toBe(
+      'apps/web/ngsw-config.json',
+    );
+  });
+});
+
+const APP_UA =
+  'Mozilla/5.0 (Linux; Android 14; wv) Chrome/131.0 Mobile Safari/537.36 RoomkitAndroid/1.0.0 (direct)';
+const BROWSER_UA =
+  'Mozilla/5.0 (Linux; Android 14) Chrome/131.0 Mobile Safari/537.36';
+
+describe('serviceWorkerEnabled', () => {
+  it('registers in production browsers', () => {
+    expect(serviceWorkerEnabled(false, BROWSER_UA)).toBe(true);
+  });
+
+  it('stays off inside the Roomkit Android app', () => {
+    expect(serviceWorkerEnabled(false, APP_UA)).toBe(false);
+  });
+
+  it('stays off in dev builds', () => {
+    expect(serviceWorkerEnabled(true, BROWSER_UA)).toBe(false);
+  });
+
+  it('copes with a missing user agent (server render)', () => {
+    expect(serviceWorkerEnabled(false, undefined)).toBe(true);
   });
 });
 
 describe('PwaUpdates', () => {
-  function setup(isEnabled: boolean) {
+  function setup(
+    isEnabled: boolean,
+    userAgent = BROWSER_UA,
+    platform: 'browser' | 'server' = 'browser',
+  ) {
     const unrecoverable = new Subject<unknown>();
     const reload = jest.fn();
+    const unregister = jest.fn(() => Promise.resolve(true));
+    const getRegistrations = jest.fn(() => Promise.resolve([{ unregister }]));
     TestBed.configureTestingModule({
-      providers: [{ provide: SwUpdate, useValue: { isEnabled, unrecoverable } }],
+      providers: [
+        { provide: SwUpdate, useValue: { isEnabled, unrecoverable } },
+        { provide: PLATFORM_ID, useValue: platform },
+      ],
     });
     const service = TestBed.inject(PwaUpdates);
     Object.defineProperty(document, 'defaultView', {
       configurable: true,
-      value: { location: { reload } },
+      value: {
+        location: { reload },
+        navigator: { userAgent, serviceWorker: { getRegistrations } },
+      },
     });
-    return { service, unrecoverable, reload };
+    return { service, unrecoverable, reload, unregister, getRegistrations };
   }
+
+  const flush = () => new Promise((r) => setTimeout(r, 0));
 
   afterEach(() => {
     delete (document as unknown as Record<string, unknown>)['defaultView'];
@@ -134,5 +176,26 @@ describe('PwaUpdates', () => {
     service.init();
     unrecoverable.next({});
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('removes an earlier worker inside the Android app', async () => {
+    const { service, unregister } = setup(false, APP_UA);
+    service.init();
+    await flush();
+    expect(unregister).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the worker in a normal browser', async () => {
+    const { service, getRegistrations } = setup(true, BROWSER_UA);
+    service.init();
+    await flush();
+    expect(getRegistrations).not.toHaveBeenCalled();
+  });
+
+  it('never touches workers on the server', async () => {
+    const { service, getRegistrations } = setup(false, APP_UA, 'server');
+    service.init();
+    await flush();
+    expect(getRegistrations).not.toHaveBeenCalled();
   });
 });

@@ -32,6 +32,38 @@ bool isInAppHost(String host) {
       h.endsWith('.shaparak.ir');
 }
 
+/// Pages that may use the camera and microphone: Roomkit only, over https.
+/// The payment hosts that stay in the app never get media access.
+///
+/// webview_flutter does not expose the requesting frame's origin
+/// (Android's PermissionRequest.getOrigin), so the shell checks the top-level
+/// page. A cross-origin iframe on a Roomkit page can only ask at all when the
+/// Roomkit page grants it through the iframe's `allow` attribute.
+bool isTrustedMediaOrigin(String? pageUrl) {
+  final uri = Uri.tryParse((pageUrl ?? '').trim());
+  if (uri == null || uri.scheme.toLowerCase() != 'https' || uri.hasPort && uri.port != 443) return false;
+  final host = uri.host.toLowerCase();
+  return host == 'roomkit.ir' || host.endsWith('.roomkit.ir');
+}
+
+String _pageKey(Uri uri) {
+  final clean = uri.removeFragment();
+  return (clean.path.isEmpty ? clean.replace(path: '/') : clean).toString();
+}
+
+/// Whether an HTTP error report is a 5xx for the page itself (not an image,
+/// script or API call on it). Android reports HTTP errors for every resource,
+/// so the error URL is matched against the page URLs the shell has seen.
+bool isMainFrameServerError({required Uri? errorUrl, required int? statusCode, required Iterable<String?> pageUrls}) {
+  if (errorUrl == null || statusCode == null || statusCode < 500 || statusCode > 599) return false;
+  final key = _pageKey(errorUrl);
+  for (final page in pageUrls) {
+    final uri = page == null ? null : Uri.tryParse(page);
+    if (uri != null && _pageKey(uri) == key) return true;
+  }
+  return false;
+}
+
 const Set<String> _externalSchemes = {'mailto', 'tel', 'sms', 'market', 'bazaar', 'myket', 'tg', 'whatsapp'};
 
 /// Decides how to open [url]. Only main-frame navigations should be routed

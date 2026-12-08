@@ -24,7 +24,7 @@ import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { appRoutes } from './app.routes';
 import { provideServiceWorker } from '@angular/service-worker';
 import { AdtraceService } from './core/adtrace';
-import { PwaUpdates } from './core/pwa-updates';
+import { PwaUpdates, serviceWorkerEnabled } from './core/pwa-updates';
 import { authInterceptor } from './core/auth.interceptor';
 import { AuthService } from './core/auth.service';
 import { SeoService } from './core/seo.service';
@@ -42,11 +42,15 @@ export const appConfig: ApplicationConfig = {
     provideEnvironmentInitializer(() => inject(SeoService).init()),
     // Fire-and-forget: browser-only, once per page load, lazy-loaded chunk.
     provideEnvironmentInitializer(() => void inject(AdtraceService).init()),
-    // PWA: production builds only (ngsw.json is emitted only there). Registered
-    // once the app is stable so it never competes with hydration or a call
-    // that is starting. Never caches /api; navigations stay network-first.
+    // PWA: production builds only (ngsw.json is emitted only there), and never
+    // inside the Roomkit Android app (its own offline page must show).
+    // Registered once the app is stable so it never competes with hydration or
+    // a call that is starting. Never caches /api; navigations stay network-first.
     provideServiceWorker('ngsw-worker.js', {
-      enabled: !isDevMode(),
+      enabled: serviceWorkerEnabled(
+        isDevMode(),
+        globalThis.navigator?.userAgent,
+      ),
       registrationStrategy: 'registerWhenStable:30000',
     }),
     provideEnvironmentInitializer(() => inject(PwaUpdates).init()),

@@ -65,6 +65,11 @@ class _RoomkitShellState extends State<RoomkitShell> {
   bool _failed = false;
   int _progress = 0;
 
+  /// Main-frame URLs of the current load: the requested one and the started one
+  /// (they differ after a redirect). Used to tell a page 5xx from a resource 5xx.
+  String? _requestedUrl;
+  String? _startedUrl;
+
   @override
   void initState() {
     super.initState();
@@ -75,9 +80,18 @@ class _RoomkitShellState extends State<RoomkitShell> {
         NavigationDelegate(
           onNavigationRequest: _onNavigationRequest,
           onProgress: (value) => setState(() => _progress = value),
-          onPageStarted: (_) => setState(() => _failed = false),
+          onPageStarted: (url) => _startedUrl = url,
+          onUrlChange: (change) => _startedUrl = change.url ?? _startedUrl,
           onWebResourceError: (error) {
             if (error.isForMainFrame ?? true) setState(() => _failed = true);
+          },
+          onHttpError: (error) {
+            final isPageError = isMainFrameServerError(
+              errorUrl: error.request?.uri,
+              statusCode: error.response?.statusCode,
+              pageUrls: [_requestedUrl, _startedUrl],
+            );
+            if (isPageError) setState(() => _failed = true);
           },
         ),
       );
@@ -97,13 +111,20 @@ class _RoomkitShellState extends State<RoomkitShell> {
     } on Object catch (error) {
       debugPrint('Roomkit: user agent not set: $error');
     }
-    await _controller.loadRequest(roomkitHome);
+    await _load(roomkitHome);
+  }
+
+  Future<void> _load(Uri url) {
+    _requestedUrl = url.toString();
+    return _controller.loadRequest(url);
   }
 
   Future<NavigationDecision> _onNavigationRequest(NavigationRequest request) async {
     if (!request.isMainFrame) return NavigationDecision.navigate;
     switch (classifyNavigation(request.url)) {
       case LinkAction.inApp:
+        _requestedUrl = request.url;
+        if (_failed) setState(() => _failed = false);
         return NavigationDecision.navigate;
       case LinkAction.external:
         final uri = Uri.parse(request.url);
@@ -118,8 +139,13 @@ class _RoomkitShellState extends State<RoomkitShell> {
     }
   }
 
-  /// WebRTC asks for the camera or microphone: ask Android first, then answer the page.
+  /// WebRTC asks for the camera or microphone: only a Roomkit page may, and
+  /// Android asks the user first; then the page gets the answer.
   Future<void> _onPermissionRequest(WebViewPermissionRequest request) async {
+    if (!isTrustedMediaOrigin(await _controller.currentUrl())) {
+      await request.deny();
+      return;
+    }
     final wanted = <Permission>[
       if (request.types.contains(WebViewPermissionResourceType.camera)) Permission.camera,
       if (request.types.contains(WebViewPermissionResourceType.microphone)) Permission.microphone,
@@ -141,14 +167,16 @@ class _RoomkitShellState extends State<RoomkitShell> {
     setState(() => _failed = false);
     final current = await _controller.currentUrl();
     if (current == null || current.isEmpty || current == 'about:blank') {
-      await _controller.loadRequest(roomkitHome);
+      await _load(roomkitHome);
     } else {
+      _requestedUrl = current;
       await _controller.reload();
     }
   }
 
   Future<void> _onBack() async {
     if (await _controller.canGoBack()) {
+      if (_failed) setState(() => _failed = false);
       await _controller.goBack();
     } else {
       await SystemNavigator.pop();
@@ -178,7 +206,7 @@ class _RoomkitShellState extends State<RoomkitShell> {
   }
 }
 
-/// Shown when roomkit.ir cannot be reached (no internet, DNS or server error).
+/// Shown when roomkit.ir cannot be reached: no internet, DNS, or an HTTP 5xx page.
 class OfflinePage extends StatelessWidget {
   const OfflinePage({super.key, required this.onRetry});
 

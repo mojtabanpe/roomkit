@@ -69,4 +69,71 @@ void main() {
   test('home is https roomkit.ir', () {
     expect(roomkitHome.toString(), 'https://roomkit.ir/');
   });
+
+  group('isTrustedMediaOrigin', () {
+    test('allows Roomkit pages over https', () {
+      expect(isTrustedMediaOrigin('https://roomkit.ir/room/abc'), isTrue);
+      expect(isTrustedMediaOrigin('https://www.roomkit.ir/join'), isTrue);
+      expect(isTrustedMediaOrigin('https://class.roomkit.ir/'), isTrue);
+      expect(isTrustedMediaOrigin('https://roomkit.ir:443/room/x'), isTrue);
+    });
+
+    test('refuses other origins, payment pages and odd URLs', () {
+      expect(isTrustedMediaOrigin('https://gateway.zibal.ir/start/1'), isFalse);
+      expect(isTrustedMediaOrigin('https://sep.shaparak.ir/'), isFalse);
+      expect(isTrustedMediaOrigin('https://roomkit.ir.evil.com/'), isFalse);
+      expect(isTrustedMediaOrigin('https://evilroomkit.ir/'), isFalse);
+      expect(isTrustedMediaOrigin('http://roomkit.ir/'), isFalse);
+      expect(isTrustedMediaOrigin('https://roomkit.ir:8443/'), isFalse);
+      expect(isTrustedMediaOrigin('about:blank'), isFalse);
+      expect(isTrustedMediaOrigin(null), isFalse);
+      expect(isTrustedMediaOrigin(''), isFalse);
+    });
+  });
+
+  group('isMainFrameServerError', () {
+    final pages = ['https://roomkit.ir/', 'https://roomkit.ir/pricing'];
+
+    test('shows the retry page for a 5xx on the page itself', () {
+      for (final code in [500, 502, 503, 504]) {
+        expect(
+          isMainFrameServerError(errorUrl: Uri.parse('https://roomkit.ir/pricing'), statusCode: code, pageUrls: pages),
+          isTrue,
+          reason: 'status $code',
+        );
+      }
+      expect(
+        isMainFrameServerError(errorUrl: Uri.parse('https://roomkit.ir'), statusCode: 502, pageUrls: pages),
+        isTrue,
+      );
+      expect(
+        isMainFrameServerError(
+          errorUrl: Uri.parse('https://roomkit.ir/pricing#plans'),
+          statusCode: 500,
+          pageUrls: pages,
+        ),
+        isTrue,
+      );
+    });
+
+    test('ignores 5xx of images, scripts and API calls', () {
+      expect(
+        isMainFrameServerError(errorUrl: Uri.parse('https://roomkit.ir/api/me'), statusCode: 503, pageUrls: pages),
+        isFalse,
+      );
+      expect(
+        isMainFrameServerError(errorUrl: Uri.parse('https://roomkit.ir/main.js'), statusCode: 500, pageUrls: pages),
+        isFalse,
+      );
+    });
+
+    test('ignores non-5xx codes and missing data', () {
+      for (final code in [200, 301, 404, 499, 600]) {
+        expect(isMainFrameServerError(errorUrl: Uri.parse(pages.first), statusCode: code, pageUrls: pages), isFalse);
+      }
+      expect(isMainFrameServerError(errorUrl: null, statusCode: 500, pageUrls: pages), isFalse);
+      expect(isMainFrameServerError(errorUrl: Uri.parse(pages.first), statusCode: null, pageUrls: pages), isFalse);
+      expect(isMainFrameServerError(errorUrl: Uri.parse(pages.first), statusCode: 500, pageUrls: [null]), isFalse);
+    });
+  });
 }
