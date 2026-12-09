@@ -5,7 +5,7 @@
   "description": "روم‌کیت پلتفرم ایرانی ویدیوکنفرانس برای جلسهٔ آنلاین، وبینار و کلاس مجازی است؛ بدون نصب برنامه، مستقیم در مرورگر.",
   "lang": "fa",
   "dir": "rtl",
-  "start_url": "/",
+  "start_url": "/join",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
@@ -28,6 +28,6 @@
   ],
   "shortcuts": [
     { "name": "ورود به جلسه", "short_name": "ورود به جلسه", "url": "/join", "icons": [{ "src": "icons/icon-96.png", "sizes": "96x96" }] },
-    { "name": "تعرفه‌ها", "short_name": "تعرفه‌ها", "url": "/pricing", "icons": [{ "src": "icons/icon-96.png", "sizes": "96x96" }] }
+    { "name": "حساب کاربری", "short_name": "حساب کاربری", "url": "/profile", "icons": [{ "src": "icons/icon-96.png", "sizes": "96x96" }] }
   ]
 }

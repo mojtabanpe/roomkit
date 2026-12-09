@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -135,6 +137,10 @@ class _RoomkitShellState extends State<RoomkitShell> {
         }
         return NavigationDecision.prevent;
       case LinkAction.block:
+        return NavigationDecision.prevent;
+      case LinkAction.appHome:
+        if (_failed) setState(() => _failed = false);
+        unawaited(_load(roomkitHome));
         return NavigationDecision.prevent;
     }
   }

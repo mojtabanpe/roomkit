@@ -2,8 +2,8 @@
 /// Flutter plugins so they are unit-testable.
 library;
 
-/// The site the app wraps.
-final Uri roomkitHome = Uri.parse('https://roomkit.ir/');
+/// Where the app starts: the join page, not the website's landing page.
+final Uri roomkitHome = Uri.parse('https://roomkit.ir/join');
 
 /// Marker the web app looks for in the user agent (it then skips its own web
 /// Adtrace SDK, because the native SDK already attributes this install).
@@ -19,6 +19,36 @@ enum LinkAction {
 
   /// Ignore it (unsupported or unsafe schemes such as `file:` or `intent:`).
   block,
+
+  /// The website's landing page: load the app home ([roomkitHome]) instead.
+  appHome,
+}
+
+/// The website itself (landing and marketing pages live here).
+const Set<String> _siteHosts = {'roomkit.ir', 'www.roomkit.ir'};
+
+/// First path segments of the app's own pages on the website host: join, calls,
+/// tenant rooms, account, checkout, agent rooms, admin, and the API (payment
+/// callback). Everything else there is the website and opens in the browser.
+const Set<String> appPathSegments = {
+  'join',
+  'room',
+  't',
+  'login',
+  'register',
+  'profile',
+  'checkout',
+  'agent-rooms',
+  'agent-room',
+  'admin',
+  'api',
+};
+
+/// How a page on roomkit.ir / www.roomkit.ir opens in the app.
+LinkAction classifySitePath(String path) {
+  final segments = path.split('/').where((s) => s.isNotEmpty).toList();
+  if (segments.isEmpty) return LinkAction.appHome;
+  return appPathSegments.contains(segments.first) ? LinkAction.inApp : LinkAction.external;
 }
 
 /// Hosts that stay inside the WebView: Roomkit itself, plus the Zibal payment
@@ -78,6 +108,9 @@ LinkAction classifyNavigation(String url) {
     case 'blob':
       return LinkAction.inApp;
     case 'https':
+      if (_siteHosts.contains(uri.host.toLowerCase()) && (!uri.hasPort || uri.port == 443)) {
+        return classifySitePath(uri.path);
+      }
       return isInAppHost(uri.host) ? LinkAction.inApp : LinkAction.external;
     case 'http':
       // Cleartext is disabled in the app; let the browser deal with it.

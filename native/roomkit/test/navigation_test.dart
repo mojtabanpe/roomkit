@@ -3,10 +3,54 @@ import 'package:roomkit_app/navigation.dart';
 
 void main() {
   group('classifyNavigation', () {
-    test('keeps Roomkit pages in the app', () {
-      expect(classifyNavigation('https://roomkit.ir/'), LinkAction.inApp);
-      expect(classifyNavigation('https://www.roomkit.ir/pricing'), LinkAction.inApp);
-      expect(classifyNavigation('https://ROOMKIT.ir/join?code=abc'), LinkAction.inApp);
+    test('keeps the app pages of roomkit.ir in the app', () {
+      for (final url in [
+        'https://roomkit.ir/join',
+        'https://ROOMKIT.ir/join?code=abc',
+        'https://www.roomkit.ir/join',
+        'https://roomkit.ir/room/standup',
+        'https://roomkit.ir/t/acme/standup',
+        'https://roomkit.ir/t/acme/standup/call',
+        'https://roomkit.ir/login',
+        'https://roomkit.ir/register',
+        'https://roomkit.ir/profile',
+        'https://roomkit.ir/checkout/pro',
+        'https://roomkit.ir/agent-rooms',
+        'https://roomkit.ir/agent-rooms/channels/7',
+        'https://roomkit.ir/agent-rooms/s3cret',
+        'https://roomkit.ir/agent-room/panel',
+        'https://roomkit.ir/admin',
+        'https://roomkit.ir/api/payments/callback?trackId=1',
+      ]) {
+        expect(classifyNavigation(url), LinkAction.inApp, reason: url);
+      }
+    });
+
+    test('opens the website pages in the browser', () {
+      for (final path in [
+        'online-class',
+        'online-class-schools',
+        'webinar',
+        'alternatives',
+        'faq',
+        'contact',
+        'pricing',
+        'tenant/register',
+      ]) {
+        expect(classifyNavigation('https://roomkit.ir/$path'), LinkAction.external, reason: path);
+        expect(classifyNavigation('https://www.roomkit.ir/$path'), LinkAction.external, reason: path);
+      }
+    });
+
+    test('sends the landing page to the app home', () {
+      expect(classifyNavigation('https://roomkit.ir'), LinkAction.appHome);
+      expect(classifyNavigation('https://roomkit.ir/'), LinkAction.appHome);
+      expect(classifyNavigation('https://www.roomkit.ir/?utm_source=x#top'), LinkAction.appHome);
+    });
+
+    test('keeps the Roomkit portals in the app', () {
+      expect(classifyNavigation('https://tenant.roomkit.ir/'), LinkAction.inApp);
+      expect(classifyNavigation('https://dashboard.roomkit.ir/x'), LinkAction.inApp);
     });
 
     test('keeps the payment round trip in the app', () {
@@ -67,7 +111,8 @@ void main() {
   });
 
   test('home is https roomkit.ir', () {
-    expect(roomkitHome.toString(), 'https://roomkit.ir/');
+    expect(roomkitHome.toString(), 'https://roomkit.ir/join');
+    expect(classifyNavigation(roomkitHome.toString()), LinkAction.inApp);
   });
 
   group('isTrustedMediaOrigin', () {

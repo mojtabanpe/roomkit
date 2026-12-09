@@ -4,6 +4,7 @@
     ><app-logo [size]="30"
   /></a>
 
+  @if (!appMode.shown()) {
   <nav class="links" aria-label="ناوبری اصلی">
     <a
       routerLink="/"
@@ -17,6 +18,8 @@
     <a routerLink="/pricing" routerLinkActive="active">پلن‌ها</a>
     <a routerLink="/faq" routerLinkActive="active">سؤالات متداول</a>
   </nav>
+
+  }
 
   <div class="nav-account">
     @if (auth.user(); as user) {
@@ -47,6 +50,7 @@
     }
   </div>
 
+  @if (!appMode.shown()) {
   <details class="menu">
     <summary aria-label="منو"><span></span></summary>
     <nav aria-label="منوی موبایل">
@@ -71,10 +75,12 @@
       <a routerLink="/join" [queryParams]="{ mode: 'guest' }">ورود به اتاق</a>
     </nav>
   </details>
+  }
 </header>
 
 <ng-content />
 
+@if (!appMode.shown()) {
 <footer class="foot">
   <div class="cols">
     <div class="col about">
@@ -137,3 +143,4 @@
     </a>
   </div>
 </footer>
+}

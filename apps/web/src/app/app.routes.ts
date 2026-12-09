@@ -12,12 +12,14 @@ import {
   faqPageSchema,
 } from './core/seo.data';
 import { RouteSeoData } from './core/seo.service';
+import { websiteOnlyGuard } from './core/app-mode';
 
 const seo = (data: RouteSeoData) => ({ seo: data });
 
 export const appRoutes: Route[] = [
   {
     path: '',
+    canActivate: [websiteOnlyGuard],
     data: seo({
       title: 'روم‌کیت | ویدیوکنفرانس و کلاس آنلاین ایرانی بدون نصب',
       description:
@@ -40,6 +42,7 @@ export const appRoutes: Route[] = [
   },
   {
     path: 'pricing',
+    canActivate: [websiteOnlyGuard],
     data: seo({
       title: 'تعرفه ویدیوکنفرانس، کلاس آنلاین و وبینار | روم‌کیت',
       description:
@@ -52,6 +55,7 @@ export const appRoutes: Route[] = [
   },
   {
     path: 'online-class',
+    canActivate: [websiteOnlyGuard],
     data: seo({
       title: 'پلتفرم کلاس آنلاین ایرانی بدون نصب | روم‌کیت',
       ogTitle: 'پلتفرم کلاس آنلاین ایرانی | روم‌کیت',
@@ -65,6 +69,7 @@ export const appRoutes: Route[] = [
   },
   {
     path: 'online-class-schools',
+    canActivate: [websiteOnlyGuard],
     data: seo({
       title: 'کلاس آنلاین مدرسه و آموزشگاه، بدون نصب با سرور ایران | روم‌کیت',
       ogTitle: 'کلاس آنلاین برای مدرسه و آموزشگاه | روم‌کیت',
@@ -80,6 +85,7 @@ export const appRoutes: Route[] = [
   },
   {
     path: 'webinar',
+    canActivate: [websiteOnlyGuard],
     data: seo({
       title: 'برگزاری وبینار آنلاین تا ۳۰۰ نفر با کیفیت FHD | روم‌کیت',
       ogTitle: 'پلتفرم برگزاری وبینار ایرانی | روم‌کیت',
@@ -93,6 +99,7 @@ export const appRoutes: Route[] = [
   },
   {
     path: 'alternatives',
+    canActivate: [websiteOnlyGuard],
     data: seo({
       title: 'جایگزین ایرانی گوگل میت، زوم و اسکای‌روم | مقایسهٔ روم‌کیت',
       ogTitle: 'جایگزین ایرانی گوگل میت و زوم | روم‌کیت',
@@ -108,6 +115,7 @@ export const appRoutes: Route[] = [
   },
   {
     path: 'faq',
+    canActivate: [websiteOnlyGuard],
     data: seo({
       title: 'سؤالات متداول روم‌کیت | ورود، تعرفه، حساب سازمانی و پیش‌نیازها',
       description:
@@ -119,6 +127,7 @@ export const appRoutes: Route[] = [
   },
   {
     path: 'contact',
+    canActivate: [websiteOnlyGuard],
     data: seo({
       title: 'تماس با ما | پشتیبانی و ارتباط با روم‌کیت',
       description:
@@ -140,6 +149,7 @@ export const appRoutes: Route[] = [
   },
   {
     path: 'tenant/register',
+    canActivate: [websiteOnlyGuard],
     data: seo({
       title: 'ویدیوکنفرانس سازمانی | ثبت سازمان در روم‌کیت',
       description:

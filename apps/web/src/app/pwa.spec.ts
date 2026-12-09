@@ -20,6 +20,7 @@ interface Manifest {
   theme_color: string;
   background_color: string;
   icons: { src: string; sizes: string; purpose: string }[];
+  shortcuts: { name: string; url: string }[];
 }
 
 interface NgswConfig {
@@ -40,11 +41,18 @@ describe('PWA manifest', () => {
       lang: 'fa',
       dir: 'rtl',
       display: 'standalone',
-      start_url: '/',
+      start_url: '/join',
       scope: '/',
     });
     expect(manifest.theme_color).toMatch(/^#[0-9a-f]{6}$/i);
     expect(manifest.background_color).toMatch(/^#[0-9a-f]{6}$/i);
+  });
+
+  it('opens the app, not the website (start_url and shortcuts)', () => {
+    expect(manifest.shortcuts.map((s) => [s.name, s.url])).toEqual([
+      ['ورود به جلسه', '/join'],
+      ['حساب کاربری', '/profile'],
+    ]);
   });
 
   it('ships every icon it lists, with installable sizes', () => {

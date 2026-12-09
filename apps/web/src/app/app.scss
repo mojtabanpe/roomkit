@@ -1,0 +1,5 @@
+/* App Mode: room under the content for the fixed bottom navigation. */
+:host.with-app-nav {
+  display: block;
+  padding-bottom: calc(68px + env(safe-area-inset-bottom));
+}

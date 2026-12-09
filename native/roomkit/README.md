@@ -11,9 +11,9 @@ Android SDK for install attribution.
 
 | Feature | Where |
 | --- | --- |
-| Loads `https://roomkit.ir`, JavaScript on, user agent gets `RoomkitAndroid/<version> (<store>)` | `lib/main.dart` |
+| Loads `https://roomkit.ir/join` (the app, not the website), JavaScript on, user agent gets `RoomkitAndroid/<version> (<store>)` | `lib/main.dart` |
 | Android Back goes back in the WebView, then closes the app | `PopScope` in `lib/main.dart` |
-| Roomkit, Zibal and Shaparak pages stay in the app; other sites, `mailto:` and `tel:` open outside | `lib/navigation.dart` |
+| App pages of roomkit.ir (`/join`, `/room`, `/t`, `/login`, `/register`, `/profile`, `/checkout`, `/agent-rooms`, `/admin`, `/api`), Roomkit portals, Zibal and Shaparak stay in the app; website pages (`/pricing`, `/faq`, ...), other sites, `mailto:` and `tel:` open outside; `/` loads `/join` | `lib/navigation.dart` |
 | Offline page in Persian with a «تلاش مجدد» (retry) button, also for an HTTP 5xx on the page | `OfflinePage`, `isMainFrameServerError` |
 | Camera and microphone for classes: only for https `roomkit.ir` / `*.roomkit.ir` pages, Android runtime permission, then grant | `_onPermissionRequest`, `isTrustedMediaOrigin` |
 | Icon and splash from `brand/roomkit-logo.png` | `python3 tools/build-app-icons.py` (repo root) |
