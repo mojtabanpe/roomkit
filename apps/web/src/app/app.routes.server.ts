@@ -11,6 +11,7 @@ export const serverRoutes: ServerRoute[] = [
   { path: 'alternatives', renderMode: RenderMode.Prerender },
   { path: 'faq', renderMode: RenderMode.Prerender },
   { path: 'contact', renderMode: RenderMode.Prerender },
+  { path: 'privacy', renderMode: RenderMode.Prerender },
   {
     path: 'checkout/:plan',
     renderMode: RenderMode.Prerender,

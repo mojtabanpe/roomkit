@@ -81,6 +81,7 @@ describe('App Mode routing', () => {
     'agent-rooms/channels/:id',
     'agent-rooms/:secret',
     'admin',
+    'privacy',
   ];
 
   it('guards exactly the website pages', () => {

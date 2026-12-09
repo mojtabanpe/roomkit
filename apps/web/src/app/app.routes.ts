@@ -139,6 +139,18 @@ export const appRoutes: Route[] = [
       import('./features/contact/contact').then((m) => m.Contact),
   },
   {
+    // Store listings link here, so it stays reachable in App Mode (no guard).
+    path: 'privacy',
+    data: seo({
+      title: 'سیاست حفظ حریم خصوصی | روم‌کیت',
+      description:
+        'روم‌کیت چه اطلاعاتی را نگه می‌دارد: نام نمایشی، حساب اختیاری، پیام‌های گفتگو، دسترسی دوربین و میکروفون با اجازهٔ شما، ابزار سنجش نصب Adtrace و راه درخواست حذف حساب.',
+      robots: 'index, follow',
+    }),
+    loadComponent: () =>
+      import('./features/privacy/privacy').then((m) => m.Privacy),
+  },
+  {
     path: 'checkout/:plan',
     data: seo({
       title: 'تکمیل سفارش | روم‌کیت',
