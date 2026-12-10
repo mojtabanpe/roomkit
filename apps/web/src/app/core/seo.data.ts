@@ -11,8 +11,7 @@ export const LANDING_FAQ_ITEMS: readonly FaqItem[] = [
   },
   {
     question: 'برای ورود به جلسه باید برنامه نصب کنم یا ثبت‌نام کنم؟',
-    answer:
-      'خیر. شرکت‌کنندگان با وارد کردن نام از مرورگر وارد اتاق می‌شوند.',
+    answer: 'خیر. شرکت‌کنندگان با وارد کردن نام از مرورگر وارد اتاق می‌شوند.',
   },
   {
     question: 'از موبایل هم می‌شود استفاده کرد؟',
@@ -93,7 +92,8 @@ export const ONLINE_CLASS_FAQ_ITEMS: readonly FaqItem[] = [
       'از صفحهٔ «ثبت سازمان» فضای سازمانی مدرسه را بسازید. بعد در پنل سازمان برای هر کلاس یک روم ثابت با نام و ظرفیت مشخص بسازید، معلم‌ها و دانش‌آموزان را گروهی اضافه کنید و لینک ورود هر روم را در گروه همان کلاس بگذارید.',
   },
   {
-    question: 'آیا هر کلاس مدرسه می‌تواند اتاق ثابت و ظرفیت جداگانه داشته باشد؟',
+    question:
+      'آیا هر کلاس مدرسه می‌تواند اتاق ثابت و ظرفیت جداگانه داشته باشد؟',
     answer:
       'بله. هر روم در پنل سازمانی لینک ثابت خودش را دارد و حداکثر نفرات آن را در محدودهٔ اشتراک مدرسه خودتان تعیین می‌کنید؛ لازم نیست برای هر جلسه لینک تازه بفرستید.',
   },
@@ -105,6 +105,11 @@ export const ONLINE_CLASS_FAQ_ITEMS: readonly FaqItem[] = [
 ];
 
 export const SCHOOLS_FAQ_ITEMS: readonly FaqItem[] = [
+  {
+    question: 'روم کیت چیست و برای مدرسه چه کاری انجام می‌دهد؟',
+    answer:
+      'روم‌کیت یک پلتفرم ایرانی کلاس آنلاین و وبینار در مرورگر است. معلم‌ها کلاس می‌سازند، دانش‌آموزان با لینک وارد می‌شوند و مدیر مدرسه از پنل سازمانی اتاق‌ها، اعضا و کیف‌پول را مدیریت می‌کند.',
+  },
   {
     question: 'دانش‌آموزان باید برنامه نصب کنند یا ثبت‌نام کنند؟',
     answer:
@@ -277,7 +282,7 @@ export const ONLINE_CLASS_SCHEMA: Record<string, unknown> = {
       '@type': 'WebPage',
       '@id': 'https://roomkit.ir/online-class#webpage',
       url: 'https://roomkit.ir/online-class',
-      name: 'پلتفرم کلاس آنلاین و آموزش مجازی ایرانی | روم‌کیت',
+      name: 'کلاس آنلاین و کلاس مجازی بدون نصب، پلتفرم ایرانی | روم‌کیت',
       description:
         'برگزاری کلاس آنلاین برای مدرسه، آموزشگاه و مدرس مستقل با روم‌کیت؛ ورود با یک لینک از موبایل و کامپیوتر، بدون نصب، سرور داخل ایران و پرداخت ریالی.',
       inLanguage: 'fa-IR',
@@ -312,9 +317,9 @@ export const ONLINE_CLASS_SCHOOLS_SCHEMA: Record<string, unknown> = {
       '@type': 'WebPage',
       '@id': 'https://roomkit.ir/online-class-schools#webpage',
       url: 'https://roomkit.ir/online-class-schools',
-      name: 'کلاس آنلاین برای مدرسه و آموزشگاه، بدون نصب | روم‌کیت',
+      name: 'کلاس آنلاین مدرسه و کلاس مجازی مدارس، بدون نصب | روم‌کیت',
       description:
-        'کلاس آنلاین مدرسه و آموزشگاه با روم‌کیت: ورود دانش‌آموز با یک لینک و بدون نصب، سرور داخل ایران، اشتراک صفحه و چت، پنل سازمانی و پرداخت ریالی زیبال.',
+        'کلاس مجازی مدرسه و آموزشگاه با روم‌کیت: دانش‌آموز با یک لینک و بدون نصب وارد می‌شود، مدیر برای هر کلاس روم ثابت می‌سازد و هزینه را ریالی با زیبال می‌پردازد. شروع رایگان تا ۱۰ نفر.',
       inLanguage: 'fa-IR',
       isPartOf: { '@id': 'https://roomkit.ir/#website' },
       about: { '@id': 'https://roomkit.ir/#software' },
@@ -382,35 +387,53 @@ export const WEBINAR_SCHEMA: Record<string, unknown> = {
   ],
 };
 
+export const ALTERNATIVES_FAQ_ITEMS: readonly FaqItem[] = [
+  {
+    question: 'میت ایرانی چیست؟',
+    answer:
+      'منظور از «میت ایرانی» سرویس جلسه و کلاس آنلاین است که مثل Google Meet در مرورگر کار می‌کند اما سرورش داخل ایران است و پرداخت ریالی دارد. روم‌کیت چنین سرویسی است: مهمان‌ها با یک لینک و بدون نصب وارد می‌شوند.',
+  },
+  {
+    question: 'جایگزین رایگان گوگل میت وجود دارد؟',
+    answer:
+      'بله، با محدودیت. پلن رایگان روم‌کیت تا ۱۰ نفر هم‌زمان، هر جلسه تا ۳۰ دقیقه و کیفیت ۴۸۰p است. برای جلسه‌های بلندتر یا بزرگ‌تر، پلن مصرفی (نفری دقیقه‌ای ۱۰۰ تومان) یا پلن پرو (تا ۳۰۰ نفر) لازم است.',
+  },
+];
+
 export const ALTERNATIVES_SCHEMA: Record<string, unknown> = {
   '@context': 'https://schema.org',
-  '@type': 'WebPage',
-  '@id': 'https://roomkit.ir/alternatives#webpage',
-  url: 'https://roomkit.ir/alternatives',
-  name: 'جایگزین ایرانی گوگل میت، زوم و اسکای‌روم | مقایسهٔ روم‌کیت',
-  description:
-    'مقایسهٔ منصفانهٔ روم‌کیت با Google Meet، Zoom و اسکای‌روم: دسترسی بدون فیلترشکن در ایران، ورود بدون نصب، پرداخت ریالی، ظرفیت تا ۳۰۰ نفر و تعرفهٔ رایگان، مصرفی و پرو.',
-  inLanguage: 'fa-IR',
-  isPartOf: { '@id': 'https://roomkit.ir/#website' },
-  about: { '@id': 'https://roomkit.ir/#software' },
-  dateModified: '2026-11-28',
-  breadcrumb: {
-    '@type': 'BreadcrumbList',
-    itemListElement: [
-      {
-        '@type': 'ListItem',
-        position: 1,
-        name: 'روم‌کیت',
-        item: 'https://roomkit.ir/',
+  '@graph': [
+    {
+      '@type': 'WebPage',
+      '@id': 'https://roomkit.ir/alternatives#webpage',
+      url: 'https://roomkit.ir/alternatives',
+      name: 'میت ایرانی: جایگزین گوگل میت، زوم و اسکای‌روم | روم‌کیت',
+      description:
+        'مقایسهٔ منصفانهٔ روم‌کیت با Google Meet، Zoom و اسکای‌روم: سرور ایران، ورود بدون نصب، پرداخت ریالی، شروع رایگان تا ۱۰ نفر و پرو تا ۳۰۰ نفر.',
+      inLanguage: 'fa-IR',
+      isPartOf: { '@id': 'https://roomkit.ir/#website' },
+      about: { '@id': 'https://roomkit.ir/#software' },
+      dateModified: '2026-12-10',
+      breadcrumb: {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          {
+            '@type': 'ListItem',
+            position: 1,
+            name: 'روم‌کیت',
+            item: 'https://roomkit.ir/',
+          },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: 'مقایسه با رقبا',
+            item: 'https://roomkit.ir/alternatives',
+          },
+        ],
       },
-      {
-        '@type': 'ListItem',
-        position: 2,
-        name: 'مقایسه با رقبا',
-        item: 'https://roomkit.ir/alternatives',
-      },
-    ],
-  },
+    },
+    faqNode('https://roomkit.ir/alternatives#faq', ALTERNATIVES_FAQ_ITEMS),
+  ],
 };
 
 export const FULL_FAQ_SCHEMA: Record<string, unknown> = {
