@@ -193,7 +193,7 @@ export const appRoutes: Route[] = [
         title: 'ساخت حساب میزبان رایگان | روم‌کیت',
         description:
           'حساب رایگان روم‌کیت بسازید، اتاق‌های ثابت جلسه و کلاس آنلاین ایجاد کنید و تاریخچهٔ جلسات و اشتراک خود را یک‌جا مدیریت کنید.',
-        robots: 'index, follow',
+        robots: 'noindex, follow',
       }),
     },
     loadComponent: () =>
