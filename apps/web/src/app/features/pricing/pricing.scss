@@ -29,6 +29,20 @@ header {
 .intro span {
   color: var(--on-surface-variant);
 }
+.plan-guide {
+  max-width: 720px;
+  margin: 28px auto 0;
+  text-align: center;
+  color: var(--on-surface-variant);
+}
+.plan-guide a {
+  color: var(--primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+.plan-guide a:hover {
+  text-decoration: underline;
+}
 .plans {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
