@@ -11,6 +11,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { HlmAlertImports, HlmButton, HlmInput, HlmLabel } from '@org/ui';
 import { Analytics } from '../../core/analytics.service';
+import { AdtraceService } from '../../core/adtrace';
 import { AuthService } from '../../core/auth.service';
 import { BrandPanel } from '../../shared/brand-panel';
 import { Logo } from '../../shared/logo';
@@ -44,6 +45,7 @@ export class AuthPage implements OnInit {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly analytics = inject(Analytics);
+  private readonly adtrace = inject(AdtraceService);
 
   protected readonly email = signal('');
   protected readonly displayName = signal('');
@@ -86,6 +88,7 @@ export class AuthPage implements OnInit {
           this.password(),
           this.tenantKey,
         );
+        this.adtrace.track('sign_up');
       } else {
         await this.auth.login(this.email().trim(), this.password());
       }

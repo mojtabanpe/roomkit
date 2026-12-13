@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { HlmButton, HlmInput, HlmLabel } from '@org/ui';
+import { AdtraceService } from '../../core/adtrace';
 import { AuthService } from '../../core/auth.service';
 import { Icon } from '../../shared/icon';
 import { BrandPanel } from '../../shared/brand-panel';
@@ -40,6 +41,7 @@ export class Lobby {
   private readonly route = inject(ActivatedRoute);
   private readonly http = inject(HttpClient);
   protected readonly auth = inject(AuthService);
+  private readonly adtrace = inject(AdtraceService);
 
   /** `create` (host starting a room) or `guest` (joining with a name); both lead to the same form. */
   protected readonly mode =
@@ -157,6 +159,7 @@ export class Lobby {
   private async claimRoom(slug: string): Promise<boolean> {
     if (this.mode !== 'create' || !this.auth.isLoggedIn()) return true;
     if (this.savedRooms().some((r) => r.slug === slug)) return true;
+    const firstSavedRoom = this.savedRooms().length === 0;
     try {
       const created = await firstValueFrom(
         this.http.post<SavedRoom>('/api/rooms', {
@@ -165,6 +168,7 @@ export class Lobby {
         }),
       );
       this.savedRooms.update((rooms) => [created, ...rooms]);
+      if (firstSavedRoom) this.adtrace.track('first_room_created');
       return true;
     } catch (err) {
       const status = (err as { status?: number }).status;

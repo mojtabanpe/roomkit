@@ -1,8 +1,14 @@
 import { DOCUMENT, isPlatformBrowser } from '@angular/common';
 import { Injectable, InjectionToken, PLATFORM_ID, inject } from '@angular/core';
+import {
+  type AdtraceEventKey,
+  type AdtraceRevenue,
+  resolveAdtraceEventTokens,
+} from './adtrace-events';
 import { isRoomkitApp } from './roomkit-app';
 
 export { ROOMKIT_APP_UA_MARKER, isRoomkitApp } from './roomkit-app';
+export type { AdtraceEventKey } from './adtrace-events';
 
 /**
  * Adtrace Web SDK (install + session attribution for roomkit.ir).
@@ -35,6 +41,11 @@ export interface AdtraceSdk {
     environment: AdtraceEnvironment;
     logLevel?: 'none' | 'error' | 'warning' | 'info' | 'verbose';
   }): void;
+  trackEvent(options: {
+    eventToken: string;
+    revenue?: number;
+    currency?: string;
+  }): Promise<void>;
 }
 
 /**
@@ -82,11 +93,18 @@ export function resolveAdtraceConfig(
 /** Page-load-wide guard: survives a second Angular bootstrap / hydration. */
 const INIT_FLAG = '__roomkitAdtraceInit';
 
+type AdtraceWindow = Window & {
+  [INIT_FLAG]?: boolean;
+  RoomkitAdtrace?: { postMessage: (message: string) => void };
+};
+
 @Injectable({ providedIn: 'root' })
 export class AdtraceService {
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly doc = inject(DOCUMENT);
   private readonly load = inject(ADTRACE_LOADER);
+  private sdk: AdtraceSdk | null = null;
+  private initPromise: Promise<void> | null = null;
 
   /**
    * Starts the SDK once per page load, in the browser only. Never throws and
@@ -94,26 +112,72 @@ export class AdtraceService {
    */
   init(): Promise<void> {
     if (!this.browser) return Promise.resolve();
-    const win = this.doc.defaultView as
-      | (Window & { [INIT_FLAG]?: boolean })
-      | null;
-    if (!win || win[INIT_FLAG]) return Promise.resolve();
-    if (isRoomkitApp(win.navigator?.userAgent)) return Promise.resolve();
+    if (this.initPromise) return this.initPromise;
+    const win = this.doc.defaultView as AdtraceWindow | null;
+    if (!win) return Promise.resolve();
+    if (isRoomkitApp(win.navigator?.userAgent)) {
+      this.initPromise = Promise.resolve();
+      return this.initPromise;
+    }
+    if (win[INIT_FLAG]) {
+      this.initPromise = Promise.resolve();
+      return this.initPromise;
+    }
 
     const config = resolveAdtraceConfig(this.doc, win.location.hostname);
-    if (!config) return Promise.resolve();
+    if (!config) {
+      this.initPromise = Promise.resolve();
+      return this.initPromise;
+    }
     win[INIT_FLAG] = true;
 
-    return this.load()
-      .then((sdk) =>
+    this.initPromise = this.load()
+      .then((sdk) => {
+        this.sdk = sdk;
         sdk.initSdk({
           ...config,
           logLevel: config.environment === 'production' ? 'error' : 'warning',
-        }),
-      )
+        });
+      })
       .catch(() => {
-        // Allow a retry on the next page load; never surface to the user.
         win[INIT_FLAG] = false;
+        this.initPromise = null;
       });
+    return this.initPromise;
+  }
+
+  /**
+   * Sends a named conversion/funnel event when its panel token is configured.
+   * In the Android app, forwards to the native SDK via `RoomkitAdtrace`.
+   */
+  track(key: AdtraceEventKey, revenue?: AdtraceRevenue): void {
+    if (!this.browser) return;
+    const win = this.doc.defaultView as AdtraceWindow | null;
+    if (!win) return;
+
+    if (isRoomkitApp(win.navigator?.userAgent)) {
+      const payload = revenue ? JSON.stringify({ key, ...revenue }) : key;
+      win.RoomkitAdtrace?.postMessage(payload);
+      return;
+    }
+
+    const token = resolveAdtraceEventTokens(this.doc)[key];
+    if (!token) return;
+
+    void this.init()
+      .then(() => {
+        if (!this.sdk) return;
+        const params: {
+          eventToken: string;
+          revenue?: number;
+          currency?: string;
+        } = { eventToken: token };
+        if (revenue) {
+          params.revenue = revenue.revenue;
+          params.currency = revenue.currency;
+        }
+        return this.sdk.trackEvent(params);
+      })
+      .catch(() => void 0);
   }
 }

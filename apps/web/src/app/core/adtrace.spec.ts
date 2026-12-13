@@ -145,4 +145,39 @@ describe('AdtraceService', () => {
     await service.init();
     expect(failing).toHaveBeenCalledTimes(2);
   });
+
+  it('forwards events to the Android JS channel without loading web-adtrace', async () => {
+    const postMessage = jest.fn();
+    (window as unknown as { RoomkitAdtrace?: { postMessage: (m: string) => void } }).RoomkitAdtrace =
+      { postMessage };
+    const ua = jest
+      .spyOn(window.navigator, 'userAgent', 'get')
+      .mockReturnValue('RoomkitAndroid/1.0.0 (direct)');
+    try {
+      const { service, load } = setup('browser');
+      service.track('sign_up');
+      expect(postMessage).toHaveBeenCalledWith('sign_up');
+      expect(load).not.toHaveBeenCalled();
+    } finally {
+      ua.mockRestore();
+      delete (window as unknown as { RoomkitAdtrace?: unknown }).RoomkitAdtrace;
+    }
+  });
+
+  it('calls web-adtrace trackEvent when a token is configured', async () => {
+    setMeta(
+      'roomkit-adtrace-events',
+      JSON.stringify({ sign_up: 'evt001' }),
+    );
+    const trackEvent = jest.fn(() => Promise.resolve());
+    const initSdk = jest.fn();
+    const { service } = setup(
+      'browser',
+      jest.fn(() => Promise.resolve({ initSdk, trackEvent } as AdtraceSdk)),
+    );
+    service.track('sign_up');
+    await service.init();
+    await Promise.resolve();
+    expect(trackEvent).toHaveBeenCalledWith({ eventToken: 'evt001' });
+  });
 });

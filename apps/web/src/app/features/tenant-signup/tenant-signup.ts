@@ -16,6 +16,7 @@ import {
   HlmLabel,
   HlmSpinner,
 } from '@org/ui';
+import { AdtraceService } from '../../core/adtrace';
 import {
   PublicPlanCode,
   TenantOnboardingService,
@@ -70,6 +71,7 @@ const PLANS: Record<
 export class TenantSignup {
   private readonly onboarding = inject(TenantOnboardingService);
   private readonly route = inject(ActivatedRoute);
+  private readonly adtrace = inject(AdtraceService);
 
   protected readonly presetAmounts = [100_000, 500_000, 1_000_000] as const;
   protected readonly minTopup = MIN_TOPUP_TOMAN;
@@ -150,13 +152,28 @@ export class TenantSignup {
         password: this.password(),
       });
       this.password.set('');
+      this.adtrace.track('tenant_sign_up');
       if (
         result.paymentUrl &&
         result.paymentUrl.startsWith(ZIBAL_START_PREFIX)
       ) {
+        this.adtrace.track('purchase_started');
+        const paidAmount =
+          this.plan() === 'usage'
+            ? Number(this.topupAmountToman())
+            : this.plan() === 'pro'
+              ? 7_000_000
+              : undefined;
+        if (paidAmount && paidAmount > 0) {
+          this.adtrace.track('purchase', {
+            revenue: paidAmount * 10,
+            currency: 'IRR',
+          });
+        }
         window.location.assign(result.paymentUrl);
         return;
       }
+      this.adtrace.track('purchase');
       this.result.set(result);
     } catch (error) {
       this.error.set(this.messageFor(error));
