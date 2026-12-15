@@ -101,12 +101,11 @@ export class PasscodeGuardService {
   ): Promise<void> {
     this.throwIfBlocked(limitKey, opts.now);
 
-    const attempt = opts.secret?.trim();
-    if (!attempt) {
+    if (!opts.secret?.trim()) {
       throw new ForbiddenException(opts.wrongMessage);
     }
 
-    const ok = await bcrypt.compare(attempt, opts.passcodeHash);
+    const ok = await bcrypt.compare(opts.secret, opts.passcodeHash);
     if (ok) {
       this.clear(limitKey);
       return;

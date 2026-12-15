@@ -29,6 +29,30 @@ describe('PasscodeGuardService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('matches passcodes hashed untrimmed as the API stores them', async () => {
+    const spaced = ' 4821';
+    const spacedHash = bcrypt.hashSync(spaced, 4);
+    const guard = new PasscodeGuardService();
+    await expect(
+      guard.assertFirstPartyJoin(
+        'fp:spaced',
+        'private',
+        spacedHash,
+        spaced,
+        '1.2.3.4',
+      ),
+    ).resolves.toBeUndefined();
+    await expect(
+      guard.assertFirstPartyJoin(
+        'fp:spaced',
+        'private',
+        spacedHash,
+        '4821',
+        '1.2.3.4',
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('does not count empty passcode as a failed guess', async () => {
     const guard = new PasscodeGuardService();
     const scope = 'fp:class-1';
