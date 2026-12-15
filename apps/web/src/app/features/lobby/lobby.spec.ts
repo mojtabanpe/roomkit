@@ -56,7 +56,7 @@ describe('Lobby room claiming', () => {
     const req = http.expectOne('/api/rooms');
     expect(req.request.method).toBe('POST');
     expect(req.request.body.slug).toBe('class-1');
-    req.flush({ slug: 'class-1', name: 'class-1' });
+    req.flush({ slug: 'class-1', name: 'class-1', visibility: 'public' });
     await done;
     expect(navigate).toHaveBeenCalled();
   });
@@ -72,6 +72,27 @@ describe('Lobby room claiming', () => {
     const { lobby, http, navigate } = await setup('create', false);
     await (lobby as never as { join(): Promise<void> }).join();
     http.expectNone('/api/rooms');
+    expect(navigate).toHaveBeenCalled();
+  });
+
+  it('create + signed in + private: sends visibility and passcode', async () => {
+    const { lobby, http, navigate } = await setup('create', true);
+    const l = lobby as never as {
+      makePrivate: { set(v: boolean): void };
+      createPasscode: { set(v: string): void };
+      join(): Promise<void>;
+    };
+    l.makePrivate.set(true);
+    l.createPasscode.set('4821');
+    const done = l.join();
+    await new Promise((r) => setTimeout(r));
+    const req = http.expectOne('/api/rooms');
+    expect(req.request.body).toMatchObject({
+      visibility: 'private',
+      passcode: '4821',
+    });
+    req.flush({ slug: 'class-1', name: 'class-1', visibility: 'private' });
+    await done;
     expect(navigate).toHaveBeenCalled();
   });
 

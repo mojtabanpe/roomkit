@@ -11,10 +11,59 @@
     @if (myRooms().length) {
     <ul>
       @for (r of myRooms(); track r.slug) {
-      <li>
-        <span>{{ r.name }}</span>
-        <code>{{ r.slug }}</code>
-        <a hlmBtn variant="outline" size="sm" routerLink="/join" [queryParams]="{ room: r.slug }">ورود</a>
+      <li class="room-row">
+        <div class="room-main">
+          <span>{{ r.name }}</span>
+          <code>{{ r.slug }}</code>
+          <span hlmBadge [variant]="r.visibility === 'private' ? 'secondary' : 'outline'">{{
+            r.visibility === 'private' ? 'خصوصی' : 'عمومی'
+          }}</span>
+        </div>
+        @if (editingSlug() === r.slug) {
+        <form
+          class="room-edit"
+          (submit)="$event.preventDefault(); saveRoomSecurity(r.slug)"
+        >
+          <label class="room-edit-check">
+            <input
+              type="checkbox"
+              [checked]="editPrivate()"
+              (change)="editPrivate.set($any($event.target).checked)"
+            />
+            اتاق خصوصی با رمز
+          </label>
+          @if (editPrivate()) {
+          <label>
+            <span hlmLabel>{{ r.visibility === 'private' ? 'رمز جدید' : 'رمز اتاق' }} (حداقل ۴ کاراکتر)</span>
+            <input
+              hlmInput
+              type="password"
+              dir="ltr"
+              autocomplete="new-password"
+              [ngModel]="editPasscode()"
+              (ngModelChange)="editPasscode.set($event)"
+              name="editPasscode-{{ r.slug }}"
+              required
+            />
+          </label>
+          }
+          <div class="room-edit-actions">
+            <button hlmBtn size="sm" type="submit" [disabled]="busy()">ذخیره</button>
+            <button hlmBtn size="sm" variant="ghost" type="button" (click)="cancelRoomEdit()">
+              انصراف
+            </button>
+          </div>
+        </form>
+        } @else {
+        <div class="room-actions">
+          <button hlmBtn variant="outline" size="sm" type="button" (click)="startRoomEdit(r)">
+            رمز و دسترسی
+          </button>
+          <a hlmBtn variant="outline" size="sm" routerLink="/join" [queryParams]="{ room: r.slug }"
+            >ورود</a
+          >
+        </div>
+        }
       </li>
       }
     </ul>

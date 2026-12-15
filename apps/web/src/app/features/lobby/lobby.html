@@ -57,6 +57,44 @@
         </div>
       </label>
 
+      @if (mode === 'create') {
+      @if (auth.isLoggedIn()) {
+      <label class="field private-toggle">
+        <input
+          type="checkbox"
+          [checked]="makePrivate()"
+          (change)="togglePrivate($any($event.target).checked)"
+        />
+        <span>اتاق خصوصی با رمز عبور (فقط کسانی که رمز را می‌دانند وارد می‌شوند)</span>
+      </label>
+      @if (makePrivate()) {
+      <label class="field">
+        <span hlmLabel>رمز اتاق (حداقل ۴ رقم)</span>
+        <input
+          hlmInput
+          type="password"
+          dir="ltr"
+          autocomplete="new-password"
+          inputmode="numeric"
+          [ngModel]="createPasscode()"
+          (ngModelChange)="createPasscode.set($event)"
+          name="createPasscode"
+          minlength="4"
+          required
+        />
+      </label>
+      }
+      } @else {
+      <p class="guest-note private-hint">
+        برای ساخت اتاق رمزدار باید
+        <a routerLink="/login">وارد حساب</a>
+        شوید یا
+        <a routerLink="/register">حساب بسازید</a>.
+        بدون حساب فقط اتاق عمومی موقت دارید.
+      </p>
+      }
+      }
+
       @if (isPrivate()) {
       <label class="field">
         <span hlmLabel>رمز اتاق</span>

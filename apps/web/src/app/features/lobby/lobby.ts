@@ -13,6 +13,7 @@ import { Logo } from '../../shared/logo';
 interface SavedRoom {
   slug: string;
   name: string;
+  visibility: 'public' | 'private';
 }
 
 interface RoomLookup {
@@ -68,6 +69,9 @@ export class Lobby {
   protected readonly savedRooms = signal<SavedRoom[]>([]);
 
   protected passcode = signal('');
+  /** Host sets this when claiming a new room while signed in. */
+  protected makePrivate = signal(false);
+  protected createPasscode = signal('');
   /** Null until we have looked the room up; drives the passcode field. */
   protected readonly lookup = signal<RoomLookup | null>(null);
   protected readonly checking = signal(false);
@@ -146,7 +150,20 @@ export class Lobby {
   protected canJoin(): boolean {
     if (this.checking()) return false;
     if (this.isPrivate() && !this.passcode().trim()) return false;
+    if (this.wantsPrivateRoom() && this.createPasscode().trim().length < 4) {
+      return false;
+    }
     return this.name().trim().length > 0 && this.slug(this.room()).length > 0;
+  }
+
+  protected wantsPrivateRoom(): boolean {
+    return this.mode === 'create' && this.auth.isLoggedIn() && this.makePrivate();
+  }
+
+  protected togglePrivate(checked: boolean): void {
+    if (checked && !this.auth.isLoggedIn()) return;
+    this.makePrivate.set(checked);
+    if (!checked) this.createPasscode.set('');
   }
 
   /**
@@ -161,11 +178,21 @@ export class Lobby {
     if (this.savedRooms().some((r) => r.slug === slug)) return true;
     const firstSavedRoom = this.savedRooms().length === 0;
     try {
+      const body: {
+        slug: string;
+        name: string;
+        visibility?: 'public' | 'private';
+        passcode?: string;
+      } = {
+        slug,
+        name: this.room().trim().slice(0, 120) || slug,
+      };
+      if (this.wantsPrivateRoom()) {
+        body.visibility = 'private';
+        body.passcode = this.createPasscode().trim();
+      }
       const created = await firstValueFrom(
-        this.http.post<SavedRoom>('/api/rooms', {
-          slug,
-          name: this.room().trim().slice(0, 120) || slug,
-        }),
+        this.http.post<SavedRoom>('/api/rooms', body),
       );
       this.savedRooms.update((rooms) => [created, ...rooms]);
       if (firstSavedRoom) this.adtrace.track('first_room_created');

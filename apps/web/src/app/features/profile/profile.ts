@@ -50,7 +50,12 @@ export class Profile implements OnInit {
   protected readonly username = signal('');
   protected readonly tenantKey = signal('');
   protected readonly membership = signal<UserTenantMembership | null>(null);
-  protected readonly myRooms = signal<{ slug: string; name: string }[]>([]);
+  protected readonly myRooms = signal<
+    { slug: string; name: string; visibility: 'public' | 'private' }[]
+  >([]);
+  protected readonly editingSlug = signal<string | null>(null);
+  protected readonly editPrivate = signal(false);
+  protected readonly editPasscode = signal('');
   protected readonly busy = signal(false);
   protected readonly message = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
@@ -68,12 +73,61 @@ export class Profile implements OnInit {
     try {
       this.myRooms.set(
         await firstValueFrom(
-          this.http.get<{ slug: string; name: string }[]>('/api/rooms/mine'),
+          this.http.get<
+            { slug: string; name: string; visibility: 'public' | 'private' }[]
+          >('/api/rooms/mine'),
         ),
       );
     } catch {
       this.myRooms.set([]);
     }
+  }
+
+  protected startRoomEdit(room: {
+    slug: string;
+    visibility: 'public' | 'private';
+  }): void {
+    this.editingSlug.set(room.slug);
+    this.editPrivate.set(room.visibility === 'private');
+    this.editPasscode.set('');
+    this.error.set(null);
+    this.message.set(null);
+  }
+
+  protected cancelRoomEdit(): void {
+    this.editingSlug.set(null);
+    this.editPasscode.set('');
+  }
+
+  protected async saveRoomSecurity(slug: string): Promise<void> {
+    if (this.editPrivate() && this.editPasscode().trim().length < 4) {
+      this.error.set('رمز اتاق خصوصی باید حداقل ۴ کاراکتر باشد.');
+      return;
+    }
+    await this.run(async () => {
+      const body: {
+        visibility?: 'public' | 'private';
+        passcode?: string | null;
+      } = {};
+      if (!this.editPrivate()) {
+        body.passcode = null;
+      } else {
+        body.visibility = 'private';
+        body.passcode = this.editPasscode().trim();
+      }
+      const updated = await firstValueFrom(
+        this.http.patch<{
+          slug: string;
+          name: string;
+          visibility: 'public' | 'private';
+        }>(`/api/rooms/${encodeURIComponent(slug)}`, body),
+      );
+      this.myRooms.update((rooms) =>
+        rooms.map((r) => (r.slug === slug ? { ...r, ...updated } : r)),
+      );
+      this.message.set('تنظیمات اتاق ذخیره شد.');
+      this.cancelRoomEdit();
+    });
   }
 
   protected async save(): Promise<void> {

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   ConflictException,
   Controller,
@@ -7,6 +8,7 @@ import {
   Get,
   NotFoundException,
   Param,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -20,6 +22,7 @@ import {
   Matches,
   MaxLength,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 import { IsNull, Repository } from 'typeorm';
 import { AuthUser } from '../auth/auth.service';
@@ -28,6 +31,7 @@ import { CurrentUser, OptionalAuth } from '../auth/optional-auth.decorator';
 import { Room, RoomVisibility } from '../database/entities/room.entity';
 import { User } from '../database/entities/user.entity';
 import { MetricsService } from '../metrics/metrics.service';
+import { RoomPublicView, toRoomPublicView } from './room-public-view';
 import { ROOM_SLUG_MESSAGE, ROOM_SLUG_PATTERN } from './slug';
 
 const PASSCODE_ROUNDS = 12;
@@ -55,6 +59,19 @@ class CreateRoomDto {
   passcode?: string;
 }
 
+/** Owner-only updates for first-party (`tenantId IS NULL`) rooms. */
+class UpdateRoomDto {
+  @IsOptional()
+  @IsIn(['public', 'private'])
+  visibility?: RoomVisibility;
+
+  @ValidateIf((_, value) => value !== undefined && value !== null)
+  @IsString()
+  @MinLength(4)
+  @MaxLength(64)
+  passcode?: string | null;
+}
+
 @Controller('rooms')
 export class RoomsController {
   constructor(
@@ -68,7 +85,7 @@ export class RoomsController {
   async create(
     @Body() dto: CreateRoomDto,
     @CurrentUser() user: AuthUser,
-  ): Promise<Room> {
+  ): Promise<RoomPublicView> {
     const visibility = dto.visibility ?? 'public';
     if (visibility === 'private' && !dto.passcode) {
       throw new ForbiddenException('اتاق خصوصی بدون رمز ساخته نمی‌شود.');
@@ -90,7 +107,7 @@ export class RoomsController {
     });
     const saved = await this.rooms.save(room);
     await this.markFirstRoom(user.id);
-    return saved;
+    return toRoomPublicView(saved);
   }
 
   /**
@@ -111,11 +128,12 @@ export class RoomsController {
 
   @Get('mine')
   @UseGuards(JwtAuthGuard)
-  mine(@CurrentUser() user: AuthUser): Promise<Room[]> {
-    return this.rooms.find({
-      where: { ownerId: user.id },
+  async mine(@CurrentUser() user: AuthUser): Promise<RoomPublicView[]> {
+    const rooms = await this.rooms.find({
+      where: { ownerId: user.id, tenantId: IsNull() },
       order: { createdAt: 'DESC' },
     });
+    return rooms.map(toRoomPublicView);
   }
 
   /**
@@ -132,6 +150,48 @@ export class RoomsController {
     if (!room)
       throw new NotFoundException('اتاق ثبت‌شده‌ای با این نشانی نیست.');
     return { slug: room.slug, name: room.name, visibility: room.visibility };
+  }
+
+  /**
+   * Update visibility/passcode in place. Like the tenant platform path, this
+   * guards *new* joins only: people already connected and JWTs already minted
+   * stay valid until they expire (up to 12h on uncapped plans).
+   */
+  @Patch(':slug')
+  @UseGuards(JwtAuthGuard)
+  async update(
+    @Param('slug') slug: string,
+    @Body() dto: UpdateRoomDto,
+    @CurrentUser() user: AuthUser,
+  ): Promise<RoomPublicView> {
+    if (dto.visibility === undefined && dto.passcode === undefined) {
+      throw new BadRequestException('هیچ فیلدی برای تغییر فرستاده نشده است.');
+    }
+    const room = await this.rooms.findOne({
+      where: { slug, tenantId: IsNull() },
+    });
+    if (!room) throw new NotFoundException('اتاق پیدا نشد.');
+    if (room.ownerId !== user.id) {
+      throw new ForbiddenException('این اتاق متعلق به شما نیست.');
+    }
+
+    let visibility = dto.visibility ?? room.visibility;
+    let passcodeHash = room.passcodeHash;
+    if (dto.passcode === null) {
+      passcodeHash = null;
+      visibility = 'public';
+    } else if (dto.passcode !== undefined) {
+      passcodeHash = await bcrypt.hash(dto.passcode, PASSCODE_ROUNDS);
+    }
+    if (visibility === 'private' && passcodeHash === null) {
+      throw new BadRequestException('اتاق خصوصی بدون رمز ممکن نیست.');
+    }
+
+    room.visibility = visibility;
+    room.passcodeHash = passcodeHash;
+
+    const saved = await this.rooms.save(room);
+    return toRoomPublicView(saved);
   }
 
   @Delete(':slug')

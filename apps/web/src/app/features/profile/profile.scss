@@ -96,21 +96,51 @@ code {
   padding: 0;
   list-style: none;
 }
-.rooms li {
-  display: flex;
-  align-items: center;
+.rooms li.room-row {
+  flex-direction: column;
+  align-items: stretch;
   gap: 12px;
-  padding: 10px 12px;
+  padding: 12px;
   border-radius: var(--rk-radius-sm);
   background: var(--surface-container-low);
 }
-.rooms li span {
+.room-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.room-main > span:first-child {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 600;
+}
+.room-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.room-edit {
+  display: grid;
+  gap: 10px;
+  padding-block-start: 4px;
+  border-block-start: 1px solid var(--outline-variant);
+}
+.room-edit-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.7;
+}
+.room-edit-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
 }
 .rooms .empty {
   color: var(--on-surface-variant);

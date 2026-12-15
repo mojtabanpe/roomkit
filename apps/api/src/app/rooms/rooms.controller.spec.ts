@@ -1,4 +1,10 @@
-import { ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import * as bcrypt from 'bcrypt';
 import { MetricsService } from '../metrics/metrics.service';
 import { RoomsController } from './rooms.controller';
 
@@ -7,14 +13,47 @@ import { RoomsController } from './rooms.controller';
  * the conditional UPDATE on users.firstRoomAt; these tests drive it through the
  * controller with fakes standing in for the repository.
  */
-function setup(opts: { exists?: boolean; affected?: number[] } = {}) {
+type RoomRow = {
+  id: string;
+  slug: string;
+  name: string;
+  ownerId: string;
+  tenantId: null;
+  visibility: 'public' | 'private';
+  passcodeHash: string | null;
+};
+
+function setup(
+  opts: {
+    exists?: boolean;
+    affected?: number[];
+    room?: Partial<RoomRow> | null;
+  } = {},
+) {
   const affected = [...(opts.affected ?? [1])];
-  const save = jest.fn(async (room) => ({ id: 'r1', ...room }));
+  let row: RoomRow | null =
+    opts.room === null
+      ? null
+      : {
+          id: 'r1',
+          slug: 'class-1',
+          name: 'Class 1',
+          ownerId: 'u1',
+          tenantId: null,
+          visibility: 'public',
+          passcodeHash: null,
+          ...opts.room,
+        };
+  const save = jest.fn(async (room: RoomRow) => {
+    row = { ...row!, ...room };
+    return row;
+  });
   const update = jest.fn(async () => ({ affected: affected.shift() ?? 0 }));
   const repo = {
     existsBy: jest.fn(async () => opts.exists ?? false),
     create: jest.fn((v) => v),
     save,
+    findOne: jest.fn(async () => row),
     manager: { update },
   };
   const inc = jest.fn();
@@ -50,5 +89,59 @@ describe('RoomsController first-room metric', () => {
     expect(save).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
     expect(inc).not.toHaveBeenCalled();
+  });
+});
+
+describe('RoomsController.update', () => {
+  it('lets the owner set a private passcode', async () => {
+    const { controller } = setup();
+    const view = await controller.update(
+      'class-1',
+      { visibility: 'private', passcode: '4821' },
+      user as never,
+    );
+    expect(view.visibility).toBe('private');
+    expect(view).not.toHaveProperty('passcodeHash');
+  });
+
+  it('rejects non-owners and missing rooms', async () => {
+    const other = setup({ room: { ownerId: 'u2' } });
+    await expect(
+      other.controller.update('class-1', { passcode: '4821' }, user as never),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    const missing = setup({ room: null });
+    await expect(
+      missing.controller.update('class-1', { passcode: '4821' }, user as never),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('removing the passcode makes the room public', async () => {
+    const { controller, save } = setup({
+      room: { visibility: 'private', passcodeHash: 'h' },
+    });
+    const view = await controller.update(
+      'class-1',
+      { passcode: null },
+      user as never,
+    );
+    expect(view.visibility).toBe('public');
+    const saved = await save.mock.results.at(-1)?.value;
+    expect(saved.passcodeHash).toBeNull();
+  });
+
+  it('refuses private without a passcode', async () => {
+    const { controller } = setup();
+    await expect(
+      controller.update('class-1', { visibility: 'private' }, user as never),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('hashes a new passcode without returning it', async () => {
+    const { controller, save } = setup();
+    await controller.update('class-1', { passcode: '9912' }, user as never);
+    const saved = await save.mock.results.at(-1)?.value;
+    expect(saved.passcodeHash).not.toBe('9912');
+    expect(await bcrypt.compare('9912', saved.passcodeHash ?? '')).toBe(true);
   });
 });
