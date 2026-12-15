@@ -35,7 +35,7 @@ export class LivekitController {
     });
 
     if (room) {
-      await this.passcodes.assertCanJoin(
+      await this.passcodes.assertFirstPartyJoin(
         `fp:${room.slug}`,
         room.visibility,
         room.passcodeHash,

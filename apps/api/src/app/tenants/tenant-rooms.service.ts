@@ -165,9 +165,8 @@ export class TenantRoomsService {
         }))
       : false;
     if (!assigned) {
-      await this.passcodes.assertCanJoin(
+      await this.passcodes.assertTenantJoinKey(
         `tn:${tenantKey}:${slug}`,
-        room.visibility,
         room.passcodeHash,
         dto.key,
         clientIp,

@@ -1,0 +1,16 @@
+services:
+  back:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./nginx-back.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - '127.0.0.1:18081:8080'
+
+  front:
+    image: nginx:1.27-alpine
+    ports:
+      - '127.0.0.1:18080:8080'
+    volumes:
+      - ./nginx-front.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - back

@@ -82,6 +82,25 @@ python3 -B -m unittest discover -s tools/tests -p test_roomkit_release.py -v
 در این آزمون فراخوانی واقعی ندارند. آزمون دسترسی به داده پس از
 بازگشت در `apps/mcp-server/recipient-e2e.mjs` قرار دارد.
 
+## انتشار web (nginx داخل image)
+
+تنظیم `real_ip` در `deploy/nginx/roomkit.conf` داخل **image وب** است؛
+بعد از pull تصویر web جدید، کانتینر `web` را با همان مسیر `release` بالا
+بیاورید. **nginx میزبان** (`roomkit-proxy.conf`) لازم نیست عوض شود اگر
+همین حالا `X-Real-IP` را از آدرس واقعی بازدیدکننده به پورت ۸۴۴۳
+می‌فرستد.
+
+**Rollback وب:** digest قبلی web در `approved.json`؛ فقط سرویس web.
+تنظیم `real_ip` در نسخهٔ قبلی image نبود؛ برگشت به digest قبل از این
+تغییر، دوباره همهٔ بازدیدکنندگان را پشت یک IP (مثلاً ۱۷۲.۱۸.۰.۱) به
+API می‌برد و سقف حدس رمز اتاق اشتراکی می‌شود.
+
+آزمون زنجیرهٔ دو nginx (پروکسی میزبان → nginx کانتینر):
+
+```bash
+bash deploy/nginx/real-ip-chain-test/run.sh
+```
+
 ## به‌روزرسانی sitemap
 
 هر انتشاری که متن یا ساختار صفحه‌های عمومی را عوض می‌کند، پیش از merge به

@@ -12,7 +12,11 @@ import {
 } from './passcode-policy';
 
 const RATE_MESSAGE =
-  'تعداد تلاش‌های اشتباه برای رمز این اتاق زیاد شده است. حدود ده دقیقهٔ دیگر دوباره امتحان کنید.';
+  'تعداد تلاش‌های اشتباه برای رمز این اتاق زیاد شده است. حدود ده دقیقهٔ دیگر دوباره امتحان کنید (فقط رمز غلط شمرده می‌شود).';
+
+const PRIVATE_MISCONFIGURED = 'اتاق خصوصی پیکربندی نشده است.';
+const WRONG_SECRET = 'رمز اتاق درست نیست.';
+const TENANT_KEY_WRONG = 'کلید ورود به روم درست نیست.';
 
 /**
  * In-process limiter (one API container). Resets on restart; multiple API
@@ -21,12 +25,11 @@ const RATE_MESSAGE =
 @Injectable()
 export class PasscodeGuardService {
   private readonly failures = new Map<string, number[]>();
+  /** Serializes check+record per limit key so concurrent bcrypt cannot bypass the cap. */
+  private readonly locks = new Map<string, Promise<unknown>>();
 
-  /**
-   * Guards a *private* saved room. Public and ad-hoc rooms are unchanged.
-   * Key is room slug (first-party) or tenant-scoped slug (organizational).
-   */
-  async assertCanJoin(
+  /** First-party claimed rooms (`POST /livekit/token`). */
+  async assertFirstPartyJoin(
     scopeKey: string,
     visibility: RoomVisibility,
     passcodeHash: string | null,
@@ -34,22 +37,93 @@ export class PasscodeGuardService {
     clientIp: string | undefined,
     now = Date.now(),
   ): Promise<void> {
-    if (visibility !== 'private' || !passcodeHash) return;
+    if (visibility !== 'private') return;
+    if (!passcodeHash) {
+      throw new ForbiddenException(PRIVATE_MISCONFIGURED);
+    }
+    await this.verifySecret({
+      scopeKey,
+      passcodeHash,
+      secret: passcode,
+      clientIp,
+      wrongMessage: WRONG_SECRET,
+      now,
+    });
+  }
 
-    const limitKey = `${scopeKey}:${clientIp ?? 'unknown'}`;
-    this.throwIfBlocked(limitKey, now);
+  /**
+   * Tenant rooms for guests / members not assigned to this room: key is always
+   * required, regardless of `visibility`.
+   */
+  async assertTenantJoinKey(
+    scopeKey: string,
+    passcodeHash: string | null,
+    key: string | undefined,
+    clientIp: string | undefined,
+    now = Date.now(),
+  ): Promise<void> {
+    if (!passcodeHash) {
+      throw new ForbiddenException(TENANT_KEY_WRONG);
+    }
+    await this.verifySecret({
+      scopeKey,
+      passcodeHash,
+      secret: key,
+      clientIp,
+      wrongMessage: TENANT_KEY_WRONG,
+      now,
+    });
+  }
 
-    const ok =
-      !!passcode?.length &&
-      (await bcrypt.compare(passcode, passcodeHash));
+  private verifySecret(opts: {
+    scopeKey: string;
+    passcodeHash: string;
+    secret: string | undefined;
+    clientIp: string | undefined;
+    wrongMessage: string;
+    now: number;
+  }): Promise<void> {
+    const limitKey = `${opts.scopeKey}:${opts.clientIp ?? 'unknown'}`;
+    return this.withLock(limitKey, () =>
+      this.verifySecretLocked(opts, limitKey),
+    );
+  }
+
+  private async verifySecretLocked(
+    opts: {
+      scopeKey: string;
+      passcodeHash: string;
+      secret: string | undefined;
+      wrongMessage: string;
+      now: number;
+    },
+    limitKey: string,
+  ): Promise<void> {
+    this.throwIfBlocked(limitKey, opts.now);
+
+    const attempt = opts.secret?.trim();
+    if (!attempt) {
+      throw new ForbiddenException(opts.wrongMessage);
+    }
+
+    const ok = await bcrypt.compare(attempt, opts.passcodeHash);
     if (ok) {
       this.clear(limitKey);
       return;
     }
 
-    this.recordFailure(limitKey, now);
-    this.throwIfBlocked(limitKey, now);
-    throw new ForbiddenException('رمز اتاق درست نیست.');
+    this.recordFailure(limitKey, opts.now);
+    this.throwIfBlocked(limitKey, opts.now);
+    throw new ForbiddenException(opts.wrongMessage);
+  }
+
+  private withLock<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const prev = this.locks.get(key) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(work);
+    this.locks.set(key, next);
+    return next.finally(() => {
+      if (this.locks.get(key) === next) this.locks.delete(key);
+    });
   }
 
   private throwIfBlocked(limitKey: string, now: number): void {
