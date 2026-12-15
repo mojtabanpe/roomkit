@@ -117,11 +117,6 @@ export class Lobby {
     this.route.snapshot.queryParamMap.get('passcode') === 'wrong',
   );
 
-  /**
-   * Passcode from a room the host *just* created as private. Lookup may still
-   * show public until refreshed, so join must not rely on `isPrivate()` alone.
-   */
-  private readonly ownerJoinPasscode = signal<string | null>(null);
 
   protected readonly createPasscodeFieldError = computed(() => {
     if (!this.wantsPrivateRoom()) return null;
@@ -393,7 +388,6 @@ export class Lobby {
           visibility: 'private',
         });
         ownerPasscode = body.passcode;
-        this.ownerJoinPasscode.set(body.passcode);
       }
       if (firstSavedRoom) this.adtrace.track('first_room_created');
       return { ok: true, ownerPasscode };
