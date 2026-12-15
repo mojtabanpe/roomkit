@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AdtraceService } from '../../core/adtrace';
@@ -38,7 +38,7 @@ type ReturnCopy = 'neutral' | 'success';
     `,
   ],
 })
-export class PaymentReturn implements OnInit {
+export class PaymentReturn implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly http = inject(HttpClient);
   private readonly adtrace = inject(AdtraceService);
@@ -46,6 +46,8 @@ export class PaymentReturn implements OnInit {
   protected readonly copy = signal<ReturnCopy>('neutral');
   protected portalHref = tenantPortalReturnUrl('failed');
   private redirectScheduled = false;
+  private redirected = false;
+  private redirectTimer?: ReturnType<typeof setTimeout>;
 
   ngOnInit(): void {
     const payment = this.route.snapshot.queryParamMap.get('payment') ?? 'failed';
@@ -60,17 +62,23 @@ export class PaymentReturn implements OnInit {
     void this.handlePaid(orderId);
   }
 
+  ngOnDestroy(): void {
+    if (this.redirectTimer !== undefined) {
+      globalThis.clearTimeout(this.redirectTimer);
+      this.redirectTimer = undefined;
+    }
+  }
+
   protected onPortalClick(event: MouseEvent): void {
     event.preventDefault();
     this.goPortal();
   }
 
   private async handlePaid(orderId: string | null): Promise<void> {
-    const started = Date.now();
-    if (!orderId) {
-      this.schedulePortalRedirect(PAYMENT_RETURN_MAX_MS);
-      return;
-    }
+    const deadlineAt = Date.now() + PAYMENT_RETURN_MAX_MS;
+    this.schedulePortalRedirectBefore(deadlineAt);
+
+    if (!orderId) return;
 
     let receipt: { orderId: string; amountRial: number } | null = null;
     try {
@@ -85,36 +93,42 @@ export class PaymentReturn implements OnInit {
       this.copy.set('neutral');
     }
 
-    const remaining = Math.max(0, PAYMENT_RETURN_MAX_MS - (Date.now() - started));
+    if (!receipt || this.redirected) return;
 
-    if (receipt) {
-      const outcome = await trackPurchaseOncePaid({
-        orderId,
-        amountRial: receipt.amountRial,
-        sendPurchase: (revenue, ms) =>
-          this.adtrace.trackAwaitDelivered(
-            'purchase',
-            { revenue, currency: 'IRR' },
-            ms,
-          ),
-        deadlineMs: remaining,
-      });
-      if (outcome === 'sent' || outcome === 'skipped') {
-        this.goPortal();
-        return;
-      }
+    const remaining = Math.max(0, deadlineAt - Date.now());
+    const outcome = await trackPurchaseOncePaid({
+      orderId,
+      amountRial: receipt.amountRial,
+      sendPurchase: (revenue, ms, onQueued) =>
+        this.adtrace.trackAwaitDelivered(
+          'purchase',
+          { revenue, currency: 'IRR' },
+          ms,
+          onQueued,
+        ),
+      waitForQueued: (ms) => this.adtrace.waitForQueuedDelivery('purchase', ms),
+      deadlineMs: remaining,
+    });
+    if (outcome === 'sent' || outcome === 'skipped') {
+      this.goPortal();
     }
-
-    this.schedulePortalRedirect(remaining);
   }
 
-  private schedulePortalRedirect(ms: number): void {
+  /** Hard cap on this page: runs even if receipt or Adtrace never answer. */
+  private schedulePortalRedirectBefore(deadlineAt: number): void {
     if (this.redirectScheduled) return;
     this.redirectScheduled = true;
-    globalThis.setTimeout(() => this.goPortal(), ms);
+    const ms = Math.max(0, deadlineAt - Date.now());
+    this.redirectTimer = globalThis.setTimeout(() => this.goPortal(), ms);
   }
 
   private goPortal(): void {
+    if (this.redirected) return;
+    this.redirected = true;
+    if (this.redirectTimer !== undefined) {
+      globalThis.clearTimeout(this.redirectTimer);
+      this.redirectTimer = undefined;
+    }
     globalThis.location.replace(this.portalHref);
   }
 }

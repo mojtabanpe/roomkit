@@ -1,4 +1,13 @@
-const ADTRACE_HOST = 'adtrace.io';
+const ADTRACE_HOST_RE = /(?:^|\.)adtrace\.(io|net\.in|world)$/i;
+
+function isAdtraceUrl(url: string, base?: string): boolean {
+  try {
+    const parsed = base ? new URL(url, base) : new URL(url);
+    return ADTRACE_HOST_RE.test(parsed.hostname);
+  } catch {
+    return url.includes('adtrace.io');
+  }
+}
 
 /** True when the body or URL carries the panel event token we are waiting for. */
 export function adtracePayloadIncludesToken(
@@ -13,9 +22,9 @@ export function adtracePayloadIncludesToken(
 type Restore = () => void;
 
 /**
- * Resolves when an Adtrace `/event` HTTP request for `eventToken` finishes, or
- * when `deadlineMs` elapses. `trackEvent` can resolve earlier when the SDK only
- * enqueues the request in IndexedDB.
+ * Resolves when an Adtrace `/event` HTTP request for `eventToken` succeeds
+ * (2xx), or when `deadlineMs` elapses. `trackEvent` can resolve earlier when
+ * the SDK only enqueues the request in IndexedDB.
  */
 export function waitForAdtraceEventPost(
   win: Window,
@@ -32,41 +41,47 @@ export function waitForAdtraceEventPost(
       resolve(sent);
     };
   });
-  const timer = setTimeout(() => resolveDone(false), deadlineMs);
+  const timer = setTimeout(() => resolveDone(false), Math.max(0, deadlineMs));
+  const baseHref = win.location?.href;
 
-  const onHit = (url: string, body?: string | null) => {
-    if (!url.includes(ADTRACE_HOST) || !adtracePayloadIncludesToken(url, body, eventToken)) {
+  const onHit = (url: string, body?: string | null, httpOk = false) => {
+    if (
+      !httpOk ||
+      !isAdtraceUrl(url, baseHref) ||
+      !adtracePayloadIncludesToken(url, body, eventToken)
+    ) {
       return false;
     }
     resolveDone(true);
     return true;
   };
 
-  const origFetch = win.fetch.bind(win);
-  win.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url =
-      typeof input === 'string'
-        ? input
-        : input instanceof URL
-          ? input.href
-          : input.url;
-    const body =
-      typeof init?.body === 'string'
-        ? init.body
-        : init?.body == null
-          ? null
-          : null;
-    const response = await origFetch(input, init);
-    onHit(url, body);
-    return response;
-  };
+  const origFetch = typeof win.fetch === 'function' ? win.fetch.bind(win) : null;
+  if (origFetch) {
+    win.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      const body = typeof init?.body === 'string' ? init.body : null;
+      const response = await origFetch(input, init);
+      const ok = response.status >= 200 && response.status < 300;
+      onHit(url, body, ok);
+      return response;
+    };
+  }
 
-  const XHR = globalThis.XMLHttpRequest;
+  const XHR =
+    (win as Window & typeof globalThis).XMLHttpRequest ??
+    globalThis.XMLHttpRequest;
   if (!XHR) {
     return {
       whenSent,
       restore: () => {
-        win.fetch = origFetch;
+        clearTimeout(timer);
+        if (origFetch) win.fetch = origFetch;
       },
     };
   }
@@ -86,12 +101,16 @@ export function waitForAdtraceEventPost(
     const xhr = this as XMLHttpRequest & { __rkUrl?: string };
     const url = xhr.__rkUrl ?? '';
     const text = typeof body === 'string' ? body : null;
-    this.addEventListener('loadend', () => onHit(url, text));
+    this.addEventListener('load', () => {
+      const ok = this.status >= 200 && this.status < 300;
+      onHit(url, text, ok);
+    });
     return origSend.call(this, body);
   };
 
   const restore = () => {
-    win.fetch = origFetch;
+    clearTimeout(timer);
+    if (origFetch) win.fetch = origFetch;
     XHR.prototype.open = origOpen;
     XHR.prototype.send = origSend;
   };
