@@ -99,16 +99,21 @@ node tools/seo/update-sitemap.mjs 2026-12-08 --check  # فقط بررسی
 
 ## Adtrace `purchase` (شاخه `feat/adtrace-purchase-fix`)
 
-ترتیب انتشار: **API** (endpoint `adtrace-receipt` + callback `PUBLIC_WEB_URL`)،
-سپس **web** (شامل `deploy/nginx/roomkit.conf` داخل image؛ مسیر
-`/payment/return` باید HTTP 200 + `noindex` بگیرد، نه `@not_found`).
-میزبان nginx بدون تغییر می‌ماند اگر callback همان `roomkit.ir` باشد.
+ترتیب انتشار: اول **web** (شامل `deploy/nginx/roomkit.conf` در image؛ مسیر
+`/payment/return` باید HTTP 200 + `noindex` بگیرد، نه `@not_found`)، بعد از
+تأیید همان مسیر روی محیط هدف، **API** (callback به
+`roomkit.ir/payment/return` و `adtrace-receipt`). اگر API زودتر برود، callback
+زیبال مشتری را به `/payment/return` می‌فرستد در حالی که وب قدیمی آن صفحه را
+ندارد → not-found. وب جدید با API قدیمی بی‌خطر است چون callback قدیمی مستقیم
+به پنل tenant می‌رود. میزبان nginx بدون تغییر می‌ماند اگر callback همان
+`roomkit.ir` باشد.
 
 ```bash
 # آزمون محلی مسیر بازگشت (نیاز به باینری nginx در /tmp/nginx-root یا NGINX_BIN)
 bash deploy/nginx/payment-return-route-test/run-local.sh
 ```
 
-بازگشت: digest **web** قبلی در `approved.json`؛ API را فقط اگر
-`adtrace-receipt` یا callback عوض شده باشد بازگردانید. مهاجرت DB لازم
-نیست (dedupe فعلاً `localStorage` در مرورگر).
+بازگشت (معکوس انتشار): اول **API** به digest قبلی (callback دوباره مستقیم
+به tenant)؛ سپس **web**. بازگشت تنها web همان گیر not-found را برای پرداخت‌های
+در جریان برمی‌گرداند. مهاجرت DB لازم نیست (dedupe فعلاً `localStorage` در
+مرورگر).
