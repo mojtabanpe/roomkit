@@ -26,9 +26,15 @@ import {
   isSubscriptionExpired,
   tomanToUsageUnits,
 } from './billing.constants';
+import { isPaymentOrderId } from './order-id';
 import { ZibalGateway } from './zibal.gateway';
 
 export type BillingReturnStatus = 'paid' | 'failed' | 'pending';
+
+export interface BillingSettleResult {
+  status: BillingReturnStatus;
+  orderId?: string;
+}
 
 export interface PaymentOrderSummary {
   id: string;
@@ -44,6 +50,7 @@ export interface PaymentOrderSummary {
 }
 
 const DEFAULT_TENANT_PORTAL_URL = 'https://tenant.roomkit.ir';
+const DEFAULT_PUBLIC_WEB_URL = 'https://roomkit.ir';
 
 /** An order with no trackId after this long never reached the gateway. */
 const ABANDONED_MS = 10 * 60_000;
@@ -69,6 +76,25 @@ export class BillingService {
       this.config.get<string>('TENANT_PORTAL_URL')?.trim() ||
       DEFAULT_TENANT_PORTAL_URL
     );
+  }
+
+  publicWebUrl(): string {
+    return (
+      this.config.get<string>('PUBLIC_WEB_URL')?.trim() ||
+      DEFAULT_PUBLIC_WEB_URL
+    );
+  }
+
+  /** Paid-order receipt for a one-shot Adtrace purchase event (no PII). */
+  async adtraceReceipt(orderId: string): Promise<{ orderId: string; amountRial: number }> {
+    if (!isPaymentOrderId(orderId)) {
+      throw new NotFoundException('سفارش پیدا نشد.');
+    }
+    const order = await this.orders.findOne({ where: { id: orderId } });
+    if (!order || order.status !== 'PAID') {
+      throw new NotFoundException('سفارش پیدا نشد.');
+    }
+    return { orderId: order.id, amountRial: order.amountRial };
   }
 
   async listOrders(tenantId: string): Promise<PaymentOrderSummary[]> {
@@ -209,11 +235,13 @@ export class BillingService {
    * the order by `trackId` and verifies directly with Zibal for the exact amount.
    * A gateway outage (503) leaves the order PENDING so it can be verified later.
    */
-  async settle(trackId: string): Promise<BillingReturnStatus> {
-    if (!/^\d{1,20}$/.test(trackId)) return 'failed';
+  async settle(trackId: string): Promise<BillingSettleResult> {
+    if (!/^\d{1,20}$/.test(trackId)) return { status: 'failed' };
     const order = await this.orders.findOne({ where: { trackId } });
-    if (order?.status === 'PAID') return 'paid';
-    if (order?.status !== 'PENDING') return 'failed';
+    if (order?.status === 'PAID') {
+      return { status: 'paid', orderId: order.id };
+    }
+    if (order?.status !== 'PENDING') return { status: 'failed' };
 
     let refNumber: string | null;
     try {
@@ -223,16 +251,16 @@ export class BillingService {
         order.id,
       ));
     } catch (error) {
-      if (error instanceof ServiceUnavailableException) return 'pending';
+      if (error instanceof ServiceUnavailableException) return { status: 'pending' };
       await this.orders.update(
         { id: order.id, status: 'PENDING' },
         { status: 'FAILED' },
       );
-      return 'failed';
+      return { status: 'failed' };
     }
 
     await this.activate(order.id, refNumber);
-    return 'paid';
+    return { status: 'paid', orderId: order.id };
   }
 
   /** Tenant retries verification for a pending order. */
@@ -247,7 +275,7 @@ export class BillingService {
     if (!order) {
       throw new NotFoundException('سفارش پیدا نشد.');
     }
-    if (order.trackId) return this.settle(order.trackId);
+    if (order.trackId) return (await this.settle(order.trackId)).status;
     if (order.status === 'PAID') return 'paid';
     if (order.status !== 'PENDING') return 'failed';
     if (now.getTime() - order.createdAt.getTime() < ABANDONED_MS) {

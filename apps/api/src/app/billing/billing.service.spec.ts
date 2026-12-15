@@ -2,6 +2,7 @@ import {
   BadGatewayException,
   BadRequestException,
   ConflictException,
+  NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -69,6 +70,40 @@ describe('BillingService', () => {
     return { service, ordersRepo, tenantsRepo, txManager, txQb, gateway };
   };
 
+  it('adtraceReceipt returns paid amount, rejects unpaid, unknown, and malformed ids', async () => {
+    const { service, ordersRepo } = makeFixture();
+    const paidId = '22222222-2222-4222-8222-222222222222';
+    ordersRepo.findOne.mockResolvedValue({
+      id: paidId,
+      status: 'PAID',
+      amountRial: 70_000_000,
+    });
+    await expect(service.adtraceReceipt(paidId)).resolves.toEqual({
+      orderId: paidId,
+      amountRial: 70_000_000,
+    });
+
+    ordersRepo.findOne.mockResolvedValue({
+      id: paidId,
+      status: 'PENDING',
+      amountRial: 70_000_000,
+    });
+    await expect(service.adtraceReceipt(paidId)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+
+    ordersRepo.findOne.mockResolvedValue(null);
+    await expect(
+      service.adtraceReceipt('33333333-3333-4333-8333-333333333333'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    ordersRepo.findOne.mockClear();
+    await expect(
+      service.adtraceReceipt('------------------------------------'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(ordersRepo.findOne).not.toHaveBeenCalled();
+  });
+
   it('computes calendar month addition and usage units accurately', () => {
     expect(
       addMonths(new Date('2026-01-31T10:00:00.000Z'), 1).toISOString(),
@@ -129,13 +164,13 @@ describe('BillingService', () => {
     (gateway.verify as jest.Mock).mockRejectedValueOnce(
       new ServiceUnavailableException('down'),
     );
-    await expect(service.settle('123456')).resolves.toBe('pending');
+    await expect(service.settle('123456')).resolves.toEqual({ status: 'pending' });
     expect(ordersRepo.update).not.toHaveBeenCalled();
 
     (gateway.verify as jest.Mock).mockRejectedValueOnce(
       new BadGatewayException('cancelled'),
     );
-    await expect(service.settle('123456')).resolves.toBe('failed');
+    await expect(service.settle('123456')).resolves.toEqual({ status: 'failed' });
     expect(ordersRepo.update).toHaveBeenCalledWith(
       { id: 'o1', status: 'PENDING' },
       { status: 'FAILED' },
@@ -167,7 +202,10 @@ describe('BillingService', () => {
         paidUntil: null,
       } as Tenant);
 
-    await expect(service.settle('999999')).resolves.toBe('paid');
+    await expect(service.settle('999999')).resolves.toEqual({
+      status: 'paid',
+      orderId: 'o1',
+    });
     expect(txManager.update).toHaveBeenCalledWith(
       Tenant,
       { id: 't1' },
@@ -181,7 +219,10 @@ describe('BillingService', () => {
     // Concurrent second callback: UPDATE affects 0 rows -> no double grant
     txManager.update.mockClear();
     txQb.execute.mockResolvedValueOnce({ affected: 0 });
-    await expect(service.settle('999999')).resolves.toBe('paid');
+    await expect(service.settle('999999')).resolves.toEqual({
+      status: 'paid',
+      orderId: 'o1',
+    });
     expect(txManager.update).not.toHaveBeenCalled();
   });
 
@@ -214,7 +255,10 @@ describe('BillingService', () => {
       includedUnits: 18_000,
     } as TenantBalance);
 
-    await expect(service.settle('888888')).resolves.toBe('paid');
+    await expect(service.settle('888888')).resolves.toEqual({
+      status: 'paid',
+      orderId: 'o2',
+    });
     expect(txManager.increment).toHaveBeenCalledWith(
       TenantBalance,
       { tenantId: 't2' },

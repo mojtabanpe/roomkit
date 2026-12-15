@@ -5,6 +5,7 @@ import {
   type AdtraceRevenue,
   resolveAdtraceEventTokens,
 } from './adtrace-events';
+import { waitForAdtraceEventPost } from './adtrace-event-delivery';
 import { isRoomkitApp } from './roomkit-app';
 
 export { ROOMKIT_APP_UA_MARKER, isRoomkitApp } from './roomkit-app';
@@ -150,21 +151,129 @@ export class AdtraceService {
    * Sends a named conversion/funnel event when its panel token is configured.
    * In the Android app, forwards to the native SDK via `RoomkitAdtrace`.
    */
+  /** Fire-and-forget conversion (default). */
   track(key: AdtraceEventKey, revenue?: AdtraceRevenue): void {
-    if (!this.browser) return;
+    void this.trackAwait(key, revenue).catch(() => void 0);
+  }
+
+  /** Awaits the SDK so events survive an immediate page unload (e.g. Zibal redirect). */
+  /**
+   * Waits until the Adtrace HTTP request for `key` succeeds (2xx) or
+   * `deadlineMs` elapses. Calls `onQueued` as soon as `sdk.trackEvent()`
+   * resolves (even if the event is only in the SDK queue), and bounds the
+   * entire call — including `init()` and `trackEvent()` — to `deadlineMs`.
+   */
+  trackAwaitDelivered(
+    key: AdtraceEventKey,
+    revenue: AdtraceRevenue | undefined,
+    deadlineMs: number,
+    onQueued?: () => void,
+  ): Promise<{ eventQueued: boolean; delivered: boolean }> {
+    if (!this.browser) {
+      return Promise.resolve({ eventQueued: false, delivered: false });
+    }
+    const win = this.doc.defaultView;
+    if (!win) {
+      return Promise.resolve({ eventQueued: false, delivered: false });
+    }
+
+    if (isRoomkitApp(win.navigator?.userAgent)) {
+      void this.trackAwait(key, revenue);
+      onQueued?.();
+      return Promise.resolve({ eventQueued: true, delivered: true });
+    }
+
+    const token = resolveAdtraceEventTokens(this.doc)[key];
+    if (!token) {
+      return Promise.resolve({ eventQueued: false, delivered: false });
+    }
+
+    const capMs = Math.max(0, deadlineMs);
+    const { whenSent, restore } = waitForAdtraceEventPost(win, token, capMs);
+    let eventQueued = false;
+    let timedOut = false;
+    let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const timeout = new Promise<{ eventQueued: boolean; delivered: boolean }>(
+      (resolve) => {
+        deadlineTimer = setTimeout(() => {
+          timedOut = true;
+          resolve({ eventQueued, delivered: false });
+        }, capMs);
+      },
+    );
+
+    const work = this.init()
+      .then(async () => {
+        if (timedOut || !this.sdk) {
+          return { eventQueued: false, delivered: false };
+        }
+        const params: {
+          eventToken: string;
+          revenue?: number;
+          currency?: string;
+        } = { eventToken: token };
+        if (revenue) {
+          params.revenue = revenue.revenue;
+          params.currency = revenue.currency;
+        }
+        await this.sdk.trackEvent(params);
+        if (timedOut) {
+          return { eventQueued: false, delivered: false };
+        }
+        eventQueued = true;
+        onQueued?.();
+        const delivered = await whenSent;
+        return { eventQueued: true, delivered };
+      })
+      .catch(() => ({ eventQueued, delivered: false }));
+
+    return Promise.race([work, timeout]).finally(() => {
+      if (deadlineTimer !== undefined) {
+        clearTimeout(deadlineTimer);
+        deadlineTimer = undefined;
+      }
+      restore();
+    });
+  }
+
+  /**
+   * Waits for an already-queued event for `key` to be flushed by the SDK
+   * (without calling `trackEvent` again) up to `deadlineMs`.
+   */
+  waitForQueuedDelivery(
+    key: AdtraceEventKey,
+    deadlineMs: number,
+  ): Promise<boolean> {
+    if (!this.browser) return Promise.resolve(false);
+    const win = this.doc.defaultView;
+    if (!win) return Promise.resolve(false);
+    if (isRoomkitApp(win.navigator?.userAgent)) return Promise.resolve(true);
+
+    const token = resolveAdtraceEventTokens(this.doc)[key];
+    if (!token) return Promise.resolve(false);
+
+    const capMs = Math.max(0, deadlineMs);
+    const { whenSent, restore } = waitForAdtraceEventPost(win, token, capMs);
+    void this.init().catch(() => void 0);
+    return whenSent.finally(restore);
+  }
+
+  trackAwait(key: AdtraceEventKey, revenue?: AdtraceRevenue): Promise<void> {
+    if (!this.browser) return Promise.resolve();
     const win = this.doc.defaultView as AdtraceWindow | null;
-    if (!win) return;
+    if (!win) return Promise.resolve();
 
     if (isRoomkitApp(win.navigator?.userAgent)) {
       const payload = revenue ? JSON.stringify({ key, ...revenue }) : key;
       win.RoomkitAdtrace?.postMessage(payload);
-      return;
+      return Promise.resolve();
     }
 
     const token = resolveAdtraceEventTokens(this.doc)[key];
-    if (!token) return;
+    if (!token) return Promise.resolve();
 
-    void this.init()
+    return this.init()
       .then(() => {
         if (!this.sdk) return;
         const params: {

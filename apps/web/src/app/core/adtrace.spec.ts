@@ -180,4 +180,66 @@ describe('AdtraceService', () => {
     await Promise.resolve();
     expect(trackEvent).toHaveBeenCalledWith({ eventToken: 'evt001' });
   });
+
+  it('caps trackAwaitDelivered at deadlineMs when loader hangs and never calls onQueued', async () => {
+    const neverLoad = jest.fn(() => new Promise<AdtraceSdk>(() => void 0));
+    const { service } = setup('browser', neverLoad);
+    const onQueued = jest.fn();
+
+    const started = Date.now();
+    const res = await service.trackAwaitDelivered(
+      'purchase',
+      { revenue: 1000, currency: 'IRR' },
+      60,
+      onQueued,
+    );
+    expect(Date.now() - started).toBeLessThan(300);
+    expect(res).toEqual({ eventQueued: false, delivered: false });
+    expect(onQueued).not.toHaveBeenCalled();
+  });
+
+  it('caps trackAwaitDelivered at deadlineMs when trackEvent hangs and never calls onQueued', async () => {
+    const initSdk = jest.fn();
+    const trackEvent = jest.fn(() => new Promise<void>(() => void 0));
+    const { service } = setup(
+      'browser',
+      jest.fn(() => Promise.resolve({ initSdk, trackEvent } as AdtraceSdk)),
+    );
+    const onQueued = jest.fn();
+
+    const res = await service.trackAwaitDelivered(
+      'purchase',
+      { revenue: 1000, currency: 'IRR' },
+      60,
+      onQueued,
+    );
+    expect(res).toEqual({ eventQueued: false, delivered: false });
+    expect(onQueued).not.toHaveBeenCalled();
+  });
+
+  it('invokes onQueued immediately after trackEvent resolves even while HTTP delivery waits', async () => {
+    const initSdk = jest.fn();
+    const trackEvent = jest.fn(() => Promise.resolve());
+    const { service } = setup(
+      'browser',
+      jest.fn(() => Promise.resolve({ initSdk, trackEvent } as AdtraceSdk)),
+    );
+    let queuedAt = 0;
+    const onQueued = jest.fn(() => {
+      queuedAt = Date.now();
+    });
+
+    const started = Date.now();
+    const res = await service.trackAwaitDelivered(
+      'purchase',
+      { revenue: 1000, currency: 'IRR' },
+      80,
+      onQueued,
+    );
+    const finished = Date.now();
+    expect(onQueued).toHaveBeenCalledTimes(1);
+    expect(queuedAt - started).toBeLessThan(50);
+    expect(finished - queuedAt).toBeGreaterThanOrEqual(40);
+    expect(res).toEqual({ eventQueued: true, delivered: false });
+  });
 });
