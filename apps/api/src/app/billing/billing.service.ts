@@ -26,6 +26,7 @@ import {
   isSubscriptionExpired,
   tomanToUsageUnits,
 } from './billing.constants';
+import { isPaymentOrderId } from './order-id';
 import { ZibalGateway } from './zibal.gateway';
 
 export type BillingReturnStatus = 'paid' | 'failed' | 'pending';
@@ -86,7 +87,7 @@ export class BillingService {
 
   /** Paid-order receipt for a one-shot Adtrace purchase event (no PII). */
   async adtraceReceipt(orderId: string): Promise<{ orderId: string; amountRial: number }> {
-    if (!/^[0-9a-f-]{36}$/i.test(orderId)) {
+    if (!isPaymentOrderId(orderId)) {
       throw new NotFoundException('سفارش پیدا نشد.');
     }
     const order = await this.orders.findOne({ where: { id: orderId } });

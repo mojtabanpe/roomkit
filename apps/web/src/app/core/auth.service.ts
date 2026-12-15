@@ -8,6 +8,11 @@ import {
   signal,
 } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import {
+  readLocalStorage,
+  removeLocalStorage,
+  writeLocalStorage,
+} from './browser-storage';
 
 export interface AuthUser {
   id: string;
@@ -31,6 +36,8 @@ const TOKEN_KEY = 'roomkit.token';
 export class AuthService {
   private readonly http = inject(HttpClient);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
+  /** When storage is blocked, keep the session for this tab only. */
+  private memoryToken: string | null = null;
 
   readonly user = signal<AuthUser | null>(null);
   readonly ready = signal(false);
@@ -38,7 +45,7 @@ export class AuthService {
 
   get token(): string | null {
     if (!this.isBrowser) return null;
-    return localStorage.getItem(TOKEN_KEY);
+    return readLocalStorage(TOKEN_KEY) ?? this.memoryToken;
   }
 
   /** Restores the session on boot; safe to call when no token is stored. */
@@ -59,7 +66,8 @@ export class AuthService {
       this.user.set(user);
     } catch {
       // Expired or revoked — drop it and carry on as a guest.
-      localStorage.removeItem(TOKEN_KEY);
+      removeLocalStorage(TOKEN_KEY);
+      this.memoryToken = null;
       this.user.set(null);
     } finally {
       this.ready.set(true);
@@ -104,13 +112,22 @@ export class AuthService {
   }
 
   logout(): void {
-    if (this.isBrowser) localStorage.removeItem(TOKEN_KEY);
+    if (this.isBrowser) {
+      removeLocalStorage(TOKEN_KEY);
+      this.memoryToken = null;
+    }
     this.user.set(null);
   }
 
   /** Used by account-creating flows that return the normal auth contract. */
   establishSession(res: AuthResult): void {
-    if (this.isBrowser) localStorage.setItem(TOKEN_KEY, res.token);
+    if (this.isBrowser) {
+      if (!writeLocalStorage(TOKEN_KEY, res.token)) {
+        this.memoryToken = res.token;
+      } else {
+        this.memoryToken = null;
+      }
+    }
     this.user.set(res.user);
   }
 

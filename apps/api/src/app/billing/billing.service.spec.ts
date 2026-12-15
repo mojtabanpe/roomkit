@@ -2,6 +2,7 @@ import {
   BadGatewayException,
   BadRequestException,
   ConflictException,
+  NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -68,6 +69,40 @@ describe('BillingService', () => {
 
     return { service, ordersRepo, tenantsRepo, txManager, txQb, gateway };
   };
+
+  it('adtraceReceipt returns paid amount, rejects unpaid, unknown, and malformed ids', async () => {
+    const { service, ordersRepo } = makeFixture();
+    const paidId = '22222222-2222-4222-8222-222222222222';
+    ordersRepo.findOne.mockResolvedValue({
+      id: paidId,
+      status: 'PAID',
+      amountRial: 70_000_000,
+    });
+    await expect(service.adtraceReceipt(paidId)).resolves.toEqual({
+      orderId: paidId,
+      amountRial: 70_000_000,
+    });
+
+    ordersRepo.findOne.mockResolvedValue({
+      id: paidId,
+      status: 'PENDING',
+      amountRial: 70_000_000,
+    });
+    await expect(service.adtraceReceipt(paidId)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+
+    ordersRepo.findOne.mockResolvedValue(null);
+    await expect(
+      service.adtraceReceipt('33333333-3333-4333-8333-333333333333'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    ordersRepo.findOne.mockClear();
+    await expect(
+      service.adtraceReceipt('------------------------------------'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(ordersRepo.findOne).not.toHaveBeenCalled();
+  });
 
   it('computes calendar month addition and usage units accurately', () => {
     expect(

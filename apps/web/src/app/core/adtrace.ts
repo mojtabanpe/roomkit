@@ -5,6 +5,7 @@ import {
   type AdtraceRevenue,
   resolveAdtraceEventTokens,
 } from './adtrace-events';
+import { waitForAdtraceEventPost } from './adtrace-event-delivery';
 import { isRoomkitApp } from './roomkit-app';
 
 export { ROOMKIT_APP_UA_MARKER, isRoomkitApp } from './roomkit-app';
@@ -156,6 +157,48 @@ export class AdtraceService {
   }
 
   /** Awaits the SDK so events survive an immediate page unload (e.g. Zibal redirect). */
+  /**
+   * Waits until the Adtrace HTTP request for `key` completes or `deadlineMs`
+   * elapses. Use for revenue events; `trackAwait` alone can resolve when the SDK
+   * only enqueues the request.
+   */
+  trackAwaitDelivered(
+    key: AdtraceEventKey,
+    revenue: AdtraceRevenue | undefined,
+    deadlineMs: number,
+  ): Promise<boolean> {
+    if (!this.browser) return Promise.resolve(false);
+    const win = this.doc.defaultView;
+    if (!win) return Promise.resolve(false);
+
+    if (isRoomkitApp(win.navigator?.userAgent)) {
+      void this.trackAwait(key, revenue);
+      return Promise.resolve(true);
+    }
+
+    const token = resolveAdtraceEventTokens(this.doc)[key];
+    if (!token) return Promise.resolve(false);
+
+    const { whenSent, restore } = waitForAdtraceEventPost(win, token, deadlineMs);
+    return this.init()
+      .then(async () => {
+        if (!this.sdk) return false;
+        const params: {
+          eventToken: string;
+          revenue?: number;
+          currency?: string;
+        } = { eventToken: token };
+        if (revenue) {
+          params.revenue = revenue.revenue;
+          params.currency = revenue.currency;
+        }
+        await this.sdk.trackEvent(params);
+        return whenSent;
+      })
+      .catch(() => false)
+      .finally(restore);
+  }
+
   trackAwait(key: AdtraceEventKey, revenue?: AdtraceRevenue): Promise<void> {
     if (!this.browser) return Promise.resolve();
     const win = this.doc.defaultView as AdtraceWindow | null;

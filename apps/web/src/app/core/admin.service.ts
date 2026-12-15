@@ -1,6 +1,11 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import {
+  readSessionStorage,
+  removeSessionStorage,
+  writeSessionStorage,
+} from './browser-storage';
 
 export type PlanMode = 'unlimited' | 'pay_as_you_go' | 'prepaid';
 
@@ -52,15 +57,15 @@ const TOKEN_KEY = 'roomkit.adminToken';
 export class AdminService {
   private readonly http = inject(HttpClient);
 
-  readonly token = signal<string | null>(sessionStorage.getItem(TOKEN_KEY));
+  readonly token = signal<string | null>(readSessionStorage(TOKEN_KEY));
 
   setToken(token: string): void {
-    sessionStorage.setItem(TOKEN_KEY, token);
+    writeSessionStorage(TOKEN_KEY, token);
     this.token.set(token);
   }
 
   clearToken(): void {
-    sessionStorage.removeItem(TOKEN_KEY);
+    removeSessionStorage(TOKEN_KEY);
     this.token.set(null);
   }
 
