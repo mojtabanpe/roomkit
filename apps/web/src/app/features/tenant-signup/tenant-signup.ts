@@ -17,6 +17,8 @@ import {
   HlmSpinner,
 } from '@org/ui';
 import { AdtraceService } from '../../core/adtrace';
+import { SIGNUP_PURCHASE_STARTED_MS } from '../../core/adtrace-purchase';
+import { raceWithTimeout } from '../../core/promise-timeout';
 import {
   PublicPlanCode,
   TenantOnboardingService,
@@ -157,7 +159,10 @@ export class TenantSignup {
         result.paymentUrl &&
         result.paymentUrl.startsWith(ZIBAL_START_PREFIX)
       ) {
-        await this.adtrace.trackAwait('purchase_started');
+        await raceWithTimeout(
+          this.adtrace.trackAwait('purchase_started'),
+          SIGNUP_PURCHASE_STARTED_MS,
+        );
         window.location.assign(result.paymentUrl);
         return;
       }

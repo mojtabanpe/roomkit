@@ -3,13 +3,22 @@ import { Component, OnInit, inject } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AdtraceService } from '../../core/adtrace';
-import { trackPurchaseOncePaid } from '../../core/adtrace-purchase';
-
-const TENANT_PORTAL = 'https://tenant.roomkit.ir';
+import {
+  readAdtracePurchaseStorage,
+  runPaymentReturnAnalytics,
+  tenantPortalReturnUrl,
+} from '../../core/adtrace-purchase';
 
 @Component({
   selector: 'app-payment-return',
-  template: `<main class="page"><p>در حال بازگشت به پنل سازمان…</p></main>`,
+  template: `
+    <main class="page">
+      <p>در حال بازگشت به پنل سازمان…</p>
+      <p>
+        <a [href]="portalHref">رفتن به پنل سازمان</a>
+      </p>
+    </main>
+  `,
   styles: [
     `
       .page {
@@ -17,6 +26,8 @@ const TENANT_PORTAL = 'https://tenant.roomkit.ir';
         display: grid;
         place-items: center;
         padding: 24px;
+        gap: 12px;
+        text-align: center;
       }
     `,
   ],
@@ -26,16 +37,18 @@ export class PaymentReturn implements OnInit {
   private readonly http = inject(HttpClient);
   private readonly adtrace = inject(AdtraceService);
 
+  protected portalHref = tenantPortalReturnUrl('failed');
+
   async ngOnInit(): Promise<void> {
     const payment = this.route.snapshot.queryParamMap.get('payment') ?? 'failed';
     const orderId = this.route.snapshot.queryParamMap.get('orderId');
-    const storage = globalThis.sessionStorage;
+    this.portalHref = tenantPortalReturnUrl(payment);
 
     try {
-      await trackPurchaseOncePaid({
+      await runPaymentReturnAnalytics({
         payment,
         orderId,
-        storage,
+        readStorage: readAdtracePurchaseStorage,
         fetchReceipt: async (id) =>
           firstValueFrom(
             this.http.get<{ orderId: string; amountRial: number }>(
@@ -50,11 +63,9 @@ export class PaymentReturn implements OnInit {
           }),
       });
     } catch {
-      // Still send the user to the portal even if analytics fails.
+      // Analytics must never block return to the tenant portal.
+    } finally {
+      globalThis.location.replace(this.portalHref);
     }
-
-    const portal = new URL('/', TENANT_PORTAL);
-    portal.searchParams.set('payment', payment);
-    globalThis.location.replace(portal.href);
   }
 }

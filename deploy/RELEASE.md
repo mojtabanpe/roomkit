@@ -96,3 +96,19 @@ node tools/seo/update-sitemap.mjs 2026-12-08 --check  # فقط بررسی
 صفحهٔ عمومی تازه با `robots: 'index, follow'` باید در sitemap هم بیاید.
 آزمون `sitemap.spec.ts` در `apps/web` اگر فهرست sitemap با مسیرهای
 قابل‌ایندکس فرق داشته باشد شکست می‌خورد.
+
+## Adtrace `purchase` (شاخه `feat/adtrace-purchase-fix`)
+
+ترتیب انتشار: **API** (endpoint `adtrace-receipt` + callback `PUBLIC_WEB_URL`)،
+سپس **web** (شامل `deploy/nginx/roomkit.conf` داخل image؛ مسیر
+`/payment/return` باید HTTP 200 + `noindex` بگیرد، نه `@not_found`).
+میزبان nginx بدون تغییر می‌ماند اگر callback همان `roomkit.ir` باشد.
+
+```bash
+# آزمون محلی مسیر بازگشت (نیاز به باینری nginx در /tmp/nginx-root یا NGINX_BIN)
+bash deploy/nginx/payment-return-route-test/run-local.sh
+```
+
+بازگشت: digest **web** قبلی در `approved.json`؛ API را فقط اگر
+`adtrace-receipt` یا callback عوض شده باشد بازگردانید. مهاجرت DB لازم
+نیست (dedupe فعلاً `localStorage` در مرورگر).
