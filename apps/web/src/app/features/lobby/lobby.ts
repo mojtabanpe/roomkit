@@ -18,6 +18,11 @@ import { Icon } from '../../shared/icon';
 import { BrandPanel } from '../../shared/brand-panel';
 import { Logo } from '../../shared/logo';
 
+export const SAVED_ROOMS_WAIT_MS = 4_000;
+export const SAVED_ROOMS_RECHECK_MS = 2_000;
+export const OWNERSHIP_UNCONFIRMED_MESSAGE =
+  'بررسی مالکیت اتاق ممکن نشد. لطفاً دوباره تلاش کنید.';
+
 interface SavedRoom {
   slug: string;
   name: string;
@@ -75,6 +80,10 @@ export class Lobby {
   protected cam = signal(true);
 
   protected readonly savedRooms = signal<SavedRoom[]>([]);
+  private savedRoomsStatus: 'idle' | 'loading' | 'loaded' | 'failed' = 'idle';
+  private savedRoomsPromise: Promise<boolean> | null = null;
+  protected savedRoomsWaitMs = SAVED_ROOMS_WAIT_MS;
+  protected savedRoomsRecheckMs = SAVED_ROOMS_RECHECK_MS;
 
   protected passcode = signal('');
   /** Host sets this when claiming a new room while signed in. */
@@ -114,13 +123,53 @@ export class Lobby {
     else if (this.mode === 'create') this.suggestRoom();
   }
 
-  private async loadSavedRooms(): Promise<void> {
+  private loadSavedRooms(): Promise<boolean> {
+    if (this.savedRoomsStatus === 'loading' && this.savedRoomsPromise) {
+      return this.savedRoomsPromise;
+    }
+    this.savedRoomsStatus = 'loading';
+    const promise = firstValueFrom(
+      this.http.get<SavedRoom[]>('/api/rooms/mine'),
+    )
+      .then((rooms) => {
+        this.savedRooms.set(rooms);
+        this.savedRoomsStatus = 'loaded';
+        return true;
+      })
+      .catch(() => {
+        // A missing room list is not worth blocking the join form over.
+        this.savedRoomsStatus = 'failed';
+        return false;
+      });
+    this.savedRoomsPromise = promise;
+    return promise;
+  }
+
+  /**
+   * Waits up to `maxMs` for `/api/rooms/mine` to settle so submitting right
+   * after page load does not race the initial list fetch. Never hangs forever.
+   */
+  private async awaitSavedRooms(
+    maxMs: number,
+    retryIfFailed = false,
+  ): Promise<boolean> {
+    if (this.savedRoomsStatus === 'loaded') return true;
+    let pending = this.savedRoomsPromise;
+    if (!pending || (retryIfFailed && this.savedRoomsStatus === 'failed')) {
+      pending = this.loadSavedRooms();
+    } else if (this.savedRoomsStatus === 'failed') {
+      return false;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      this.savedRooms.set(
-        await firstValueFrom(this.http.get<SavedRoom[]>('/api/rooms/mine')),
-      );
-    } catch {
-      // A missing room list is not worth blocking the join form over.
+      return await Promise.race([
+        pending,
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), maxMs);
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
     }
   }
 
@@ -199,15 +248,20 @@ export class Lobby {
    */
   private async claimRoom(slug: string): Promise<boolean> {
     if (this.mode !== 'create' || !this.auth.isLoggedIn()) return true;
-    const alreadyOwned = this.savedRooms().some((r) => r.slug === slug);
-    if (alreadyOwned) {
-      if (this.wantsPrivateRoom()) {
-        this.error.set(ROOM_ALREADY_EXISTS_MESSAGE);
-        return false;
+
+    const listReady = await this.awaitSavedRooms(this.savedRoomsWaitMs);
+    if (listReady) {
+      const alreadyOwned = this.savedRooms().some((r) => r.slug === slug);
+      if (alreadyOwned) {
+        if (this.wantsPrivateRoom()) {
+          this.error.set(ROOM_ALREADY_EXISTS_MESSAGE);
+          return false;
+        }
+        return true;
       }
-      return true;
     }
-    const firstSavedRoom = this.savedRooms().length === 0;
+
+    const firstSavedRoom = listReady && this.savedRooms().length === 0;
     try {
       const body: {
         slug: string;
@@ -238,11 +292,28 @@ export class Lobby {
       return true;
     } catch (err) {
       const status = (err as { status?: number }).status;
-      this.error.set(
-        status === 409
-          ? 'این نام اتاق قبلاً ثبت شده است. نام دیگری انتخاب کنید.'
-          : 'ذخیرهٔ اتاق انجام نشد. دوباره تلاش کنید.',
-      );
+      if (status === 409) {
+        const confirmed =
+          listReady ||
+          (await this.awaitSavedRooms(this.savedRoomsRecheckMs, true));
+        if (confirmed) {
+          const ownedNow = this.savedRooms().some((r) => r.slug === slug);
+          if (ownedNow) {
+            if (this.wantsPrivateRoom()) {
+              this.error.set(ROOM_ALREADY_EXISTS_MESSAGE);
+              return false;
+            }
+            return true;
+          }
+          this.error.set(
+            'این نام اتاق قبلاً ثبت شده است. نام دیگری انتخاب کنید.',
+          );
+          return false;
+        }
+        this.error.set(OWNERSHIP_UNCONFIRMED_MESSAGE);
+        return false;
+      }
+      this.error.set('ذخیرهٔ اتاق انجام نشد. دوباره تلاش کنید.');
       return false;
     }
   }

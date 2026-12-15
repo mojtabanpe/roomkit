@@ -43,10 +43,12 @@ function passcodeMatches(guess, storedLatin) {
   return latin !== guess && latin === storedLatin;
 }
 
-/** @type {Map<string, { visibility: string, passcodeLatin: string | null }>} */
+/** @type {Map<string, { visibility: string, passcodeLatin: string | null, owner: 'me' | 'other' }>} */
 const rooms = new Map();
 
 const tokenCalls = [];
+let createPostCalls = [];
+let mineBehavior = { delayMs: 0, fail: false, hang: false };
 
 function handleApi(req, res, url) {
   const json = (status, body) => {
@@ -64,7 +66,22 @@ function handleApi(req, res, url) {
   }
 
   if (url.pathname === '/api/rooms/mine') {
-    return json(200, []);
+    if (mineBehavior.hang) return;
+    const respond = () => {
+      if (mineBehavior.fail) return json(500, { message: 'mine failed' });
+      const mine = [];
+      for (const [slug, r] of rooms.entries()) {
+        if (r.owner === 'me') {
+          mine.push({ slug, name: slug, visibility: r.visibility });
+        }
+      }
+      return json(200, mine);
+    };
+    if (mineBehavior.delayMs > 0) {
+      setTimeout(respond, mineBehavior.delayMs);
+      return;
+    }
+    return respond();
   }
 
   const roomGet = url.pathname.match(/^\/api\/rooms\/([^/]+)$/);
@@ -89,11 +106,15 @@ function handleApi(req, res, url) {
       try {
         parsed = JSON.parse(body);
       } catch {}
+      createPostCalls.push(parsed);
       const slug = parsed.slug || ROOM;
+      if (rooms.has(slug)) {
+        return json(409, { message: 'already exists' });
+      }
       const visibility = parsed.visibility || 'public';
       const passcodeLatin =
         visibility === 'private' ? String(parsed.passcode || '') : null;
-      rooms.set(slug, { visibility, passcodeLatin });
+      rooms.set(slug, { visibility, passcodeLatin, owner: 'me' });
       json(201, { slug, name: parsed.name || slug, visibility });
     });
     return;
@@ -165,9 +186,13 @@ const browser = await chromium.launch({
   headless: true,
   executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome-stable',
 });
-const context = await browser.newContext();
+const context = await browser.newContext({ serviceWorkers: 'block' });
 const page = await context.newPage();
 const base = `http://127.0.0.1:${PORT}`;
+await page.route('**/*', (route) => {
+  if (route.request().url().startsWith(base)) return route.continue();
+  return route.abort('blockedbyclient');
+});
 
 await page.addInitScript(() => {
   localStorage.setItem('roomkit.token', 'e2e-token');
@@ -243,6 +268,101 @@ try {
     'mock accepted Persian digits',
   );
 
+  // Slow /api/rooms/mine (3s): owned room, private NOT ticked -> enters room
+  rooms.set('owned-public', { visibility: 'public', passcodeLatin: null, owner: 'me' });
+  rooms.set('other-room', { visibility: 'public', passcodeLatin: null, owner: 'other' });
+  mineBehavior = { delayMs: 3000, fail: false, hang: false };
+  createPostCalls = [];
+  await page.goto(`${base}/join?mode=create`);
+  await page.locator('input[name=room]').waitFor();
+  await page.locator('input[name=room]').fill('owned-public');
+  await page.locator('input[name=name]').fill('میزبان');
+  const submitBtn = page.locator('button[type=submit]');
+  await submitBtn.click();
+  // Busy state shown immediately while waiting for slow /api/rooms/mine
+  await page.waitForFunction(() => {
+    const b = document.querySelector('button[type=submit]');
+    return b && b.disabled && b.textContent?.includes('لطفاً صبر کنید');
+  }, { timeout: 2000 });
+  assert(await submitBtn.isDisabled(), 'button disabled during slow rooms/mine');
+  assert(
+    (await submitBtn.innerText()).includes('لطفاً صبر کنید'),
+    'busy text shown during wait',
+  );
+  await page.waitForURL('**/room/owned-public**', { timeout: 10_000 });
+  assert(createPostCalls.length === 0, 'slow owned public sent 0 POST /api/rooms');
+
+  // Slow /api/rooms/mine (3s): owned room, private ticked -> profile message, no nav, room unchanged
+  mineBehavior = { delayMs: 3000, fail: false, hang: false };
+  createPostCalls = [];
+  await page.goto(`${base}/join?mode=create`);
+  await page.locator('label.private-toggle input[type=checkbox]').waitFor();
+  await page.locator('input[name=room]').fill('owned-public');
+  await page.locator('input[name=name]').fill('میزبان');
+  await page.locator('label.private-toggle input[type=checkbox]').check();
+  await page.locator('input[name=createPasscode]').fill('9876');
+  await page.locator('button[type=submit]').click();
+  const alertEl = page.locator('p.wrong[role=alert]');
+  await alertEl.waitFor({ timeout: 10_000 });
+  const slowPrivErr = await alertEl.innerText();
+  assert(slowPrivErr.includes('از قبل در لیست شماست'), 'slow owned private shows profile message');
+  assert(page.url().includes('/join'), 'slow owned private did not navigate');
+  assert(createPostCalls.length === 0, 'slow owned private sent 0 POST /api/rooms');
+  assert(rooms.get('owned-public')?.visibility === 'public', 'owned room stayed public');
+
+  // Slow /api/rooms/mine (3s) + double submit for new room -> at most 1 POST /api/rooms
+  mineBehavior = { delayMs: 3000, fail: false, hang: false };
+  createPostCalls = [];
+  await page.goto(`${base}/join?mode=create`);
+  await page.locator('input[name=room]').waitFor();
+  await page.locator('input[name=room]').fill('brand-new-slow');
+  await page.locator('input[name=name]').fill('میزبان');
+  const btnDouble = page.locator('button[type=submit]');
+  await btnDouble.click();
+  await btnDouble.click({ force: true }).catch(() => {});
+  await page.waitForURL('**/room/brand-new-slow**', { timeout: 10_000 });
+  const doubleSubmitPosts = createPostCalls.length;
+  assert(doubleSubmitPosts === 1, 'double submit sent exactly 1 POST /api/rooms');
+
+  // Name owned by someone else -> existing "already registered" message
+  mineBehavior = { delayMs: 0, fail: false, hang: false };
+  createPostCalls = [];
+  await page.goto(`${base}/join?mode=create`);
+  await page.locator('input[name=room]').waitFor();
+  await page.locator('input[name=room]').fill('other-room');
+  await page.locator('input[name=name]').fill('میزبان');
+  await page.locator('button[type=submit]').click();
+  await page.locator('p.wrong[role=alert]').waitFor({ timeout: 5000 });
+  const otherErr = await page.locator('p.wrong[role=alert]').innerText();
+  assert(otherErr.includes('قبلاً ثبت شده'), 'someone else room shows already registered');
+  assert(page.url().includes('/join'), 'someone else room did not navigate');
+
+  // Hanging /api/rooms/mine + 409 -> bounded wait, unconfirmed ownership message, never enters
+  mineBehavior = { delayMs: 0, fail: false, hang: true };
+  createPostCalls = [];
+  const hangStart = Date.now();
+  await page.goto(`${base}/join?mode=create`);
+  await page.locator('input[name=room]').waitFor();
+  await page.locator('input[name=room]').fill('owned-public');
+  await page.locator('input[name=name]').fill('میزبان');
+  await page.locator('button[type=submit]').click();
+  await page.locator('p.wrong[role=alert]').waitFor({ timeout: 10_000 });
+  const hangMs = Date.now() - hangStart;
+  const hangErr = await page.locator('p.wrong[role=alert]').innerText();
+  assert(hangErr.includes('بررسی مالکیت اتاق ممکن نشد'), 'hanging mine shows unconfirmed ownership');
+  assert(page.url().includes('/join'), 'hanging mine never treated room as owned');
+  assert(hangMs < 9500, 'hanging mine bounded wait finished promptly');
+
+  console.log(
+    JSON.stringify({
+      slowOwnedPublic: 'PASS',
+      slowOwnedPrivate: slowPrivErr,
+      doubleSubmitPosts,
+      otherRoomErr: otherErr,
+      hangingMineErr: hangErr,
+      hangingMineMs: hangMs,
+    }),
+  );
   console.log(
     failed ? 'LOBBY_PASSCODE_E2E: FAIL' : 'LOBBY_PASSCODE_E2E: PASS',
   );
