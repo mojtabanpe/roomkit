@@ -12,11 +12,19 @@ export class PaymentsController {
   @Get('callback')
   @Redirect()
   async callback(@Query('trackId') trackId: unknown) {
-    const status = await this.billing.settle(
+    const result = await this.billing.settle(
       typeof trackId === 'string' ? trackId : '',
     );
-    const url = new URL('/', this.billing.tenantPortalUrl());
-    url.searchParams.set('payment', status);
+    const url = new URL('/payment/return', this.billing.publicWebUrl());
+    url.searchParams.set('payment', result.status);
+    if (result.orderId) url.searchParams.set('orderId', result.orderId);
     return { url: url.href, statusCode: 303 };
+  }
+
+  @Get('adtrace-receipt')
+  adtraceReceipt(@Query('orderId') orderId: unknown) {
+    return this.billing.adtraceReceipt(
+      typeof orderId === 'string' ? orderId : '',
+    );
   }
 }

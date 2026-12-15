@@ -150,21 +150,27 @@ export class AdtraceService {
    * Sends a named conversion/funnel event when its panel token is configured.
    * In the Android app, forwards to the native SDK via `RoomkitAdtrace`.
    */
+  /** Fire-and-forget conversion (default). */
   track(key: AdtraceEventKey, revenue?: AdtraceRevenue): void {
-    if (!this.browser) return;
+    void this.trackAwait(key, revenue).catch(() => void 0);
+  }
+
+  /** Awaits the SDK so events survive an immediate page unload (e.g. Zibal redirect). */
+  trackAwait(key: AdtraceEventKey, revenue?: AdtraceRevenue): Promise<void> {
+    if (!this.browser) return Promise.resolve();
     const win = this.doc.defaultView as AdtraceWindow | null;
-    if (!win) return;
+    if (!win) return Promise.resolve();
 
     if (isRoomkitApp(win.navigator?.userAgent)) {
       const payload = revenue ? JSON.stringify({ key, ...revenue }) : key;
       win.RoomkitAdtrace?.postMessage(payload);
-      return;
+      return Promise.resolve();
     }
 
     const token = resolveAdtraceEventTokens(this.doc)[key];
-    if (!token) return;
+    if (!token) return Promise.resolve();
 
-    void this.init()
+    return this.init()
       .then(() => {
         if (!this.sdk) return;
         const params: {

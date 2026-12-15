@@ -157,23 +157,10 @@ export class TenantSignup {
         result.paymentUrl &&
         result.paymentUrl.startsWith(ZIBAL_START_PREFIX)
       ) {
-        this.adtrace.track('purchase_started');
-        const paidAmount =
-          this.plan() === 'usage'
-            ? Number(this.topupAmountToman())
-            : this.plan() === 'pro'
-              ? 7_000_000
-              : undefined;
-        if (paidAmount && paidAmount > 0) {
-          this.adtrace.track('purchase', {
-            revenue: paidAmount * 10,
-            currency: 'IRR',
-          });
-        }
+        await this.adtrace.trackAwait('purchase_started');
         window.location.assign(result.paymentUrl);
         return;
       }
-      this.adtrace.track('purchase');
       this.result.set(result);
     } catch (error) {
       this.error.set(this.messageFor(error));

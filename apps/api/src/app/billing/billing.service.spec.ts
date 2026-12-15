@@ -129,13 +129,13 @@ describe('BillingService', () => {
     (gateway.verify as jest.Mock).mockRejectedValueOnce(
       new ServiceUnavailableException('down'),
     );
-    await expect(service.settle('123456')).resolves.toBe('pending');
+    await expect(service.settle('123456')).resolves.toEqual({ status: 'pending' });
     expect(ordersRepo.update).not.toHaveBeenCalled();
 
     (gateway.verify as jest.Mock).mockRejectedValueOnce(
       new BadGatewayException('cancelled'),
     );
-    await expect(service.settle('123456')).resolves.toBe('failed');
+    await expect(service.settle('123456')).resolves.toEqual({ status: 'failed' });
     expect(ordersRepo.update).toHaveBeenCalledWith(
       { id: 'o1', status: 'PENDING' },
       { status: 'FAILED' },
@@ -167,7 +167,10 @@ describe('BillingService', () => {
         paidUntil: null,
       } as Tenant);
 
-    await expect(service.settle('999999')).resolves.toBe('paid');
+    await expect(service.settle('999999')).resolves.toEqual({
+      status: 'paid',
+      orderId: 'o1',
+    });
     expect(txManager.update).toHaveBeenCalledWith(
       Tenant,
       { id: 't1' },
@@ -181,7 +184,10 @@ describe('BillingService', () => {
     // Concurrent second callback: UPDATE affects 0 rows -> no double grant
     txManager.update.mockClear();
     txQb.execute.mockResolvedValueOnce({ affected: 0 });
-    await expect(service.settle('999999')).resolves.toBe('paid');
+    await expect(service.settle('999999')).resolves.toEqual({
+      status: 'paid',
+      orderId: 'o1',
+    });
     expect(txManager.update).not.toHaveBeenCalled();
   });
 
@@ -214,7 +220,10 @@ describe('BillingService', () => {
       includedUnits: 18_000,
     } as TenantBalance);
 
-    await expect(service.settle('888888')).resolves.toBe('paid');
+    await expect(service.settle('888888')).resolves.toEqual({
+      status: 'paid',
+      orderId: 'o2',
+    });
     expect(txManager.increment).toHaveBeenCalledWith(
       TenantBalance,
       { tenantId: 't2' },

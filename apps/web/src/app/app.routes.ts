@@ -160,6 +160,17 @@ export const appRoutes: Route[] = [
       import('./features/pricing/checkout').then((m) => m.Checkout),
   },
   {
+    path: 'payment/return',
+    data: seo({
+      title: 'بازگشت از درگاه | روم‌کیت',
+      robots: 'noindex, nofollow',
+    }),
+    loadComponent: () =>
+      import('./features/payment-return/payment-return').then(
+        (m) => m.PaymentReturn,
+      ),
+  },
+  {
     path: 'tenant/register',
     canActivate: [websiteOnlyGuard],
     data: seo({
