@@ -1,13 +1,10 @@
-import {
-  Body,
-  Controller,
-  ForbiddenException,
-  Post,
-} from '@nestjs/common';
+import { Body, Controller, Post, Req } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import * as bcrypt from 'bcrypt';
+import { Request } from 'express';
 import { IsNull, Repository } from 'typeorm';
 import { Room } from '../database/entities/room.entity';
+import { clientIp } from '../rooms/client-ip';
+import { PasscodeGuardService } from '../rooms/passcode-guard.service';
 import { JoinTokenDto } from './dto/join-token.dto';
 import { JoinTokenResponse, LivekitService } from './livekit.service';
 
@@ -15,6 +12,7 @@ import { JoinTokenResponse, LivekitService } from './livekit.service';
 export class LivekitController {
   constructor(
     private readonly livekit: LivekitService,
+    private readonly passcodes: PasscodeGuardService,
     @InjectRepository(Room) private readonly rooms: Repository<Room>,
   ) {}
 
@@ -28,18 +26,22 @@ export class LivekitController {
    * `tenantId IS NULL`.
    */
   @Post('token')
-  async token(@Body() dto: JoinTokenDto): Promise<JoinTokenResponse> {
+  async token(
+    @Body() dto: JoinTokenDto,
+    @Req() req: Request,
+  ): Promise<JoinTokenResponse> {
     const room = await this.rooms.findOne({
       where: { slug: dto.room, tenantId: IsNull() },
     });
 
-    // No row means an ad-hoc room nobody has claimed — those stay open.
-    if (room?.visibility === 'private') {
-      const ok =
-        !!room.passcodeHash &&
-        !!dto.passcode &&
-        (await bcrypt.compare(dto.passcode, room.passcodeHash));
-      if (!ok) throw new ForbiddenException('رمز اتاق درست نیست.');
+    if (room) {
+      await this.passcodes.assertCanJoin(
+        `fp:${room.slug}`,
+        room.visibility,
+        room.passcodeHash,
+        dto.passcode,
+        clientIp(req),
+      );
     }
 
     return this.livekit.createJoinToken({

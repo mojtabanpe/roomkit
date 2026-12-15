@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { Request } from 'express';
+import { clientIp } from '../rooms/client-ip';
 import { AuthUser } from '../auth/auth.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser, OptionalAuth } from '../auth/optional-auth.decorator';
@@ -67,8 +77,9 @@ export class TenantRoomsController {
     @Param('tenantKey') tenantKey: string,
     @Param('slug') slug: string,
     @Body() dto: JoinTenantRoomDto,
-    @CurrentUser() user?: AuthUser,
+    @CurrentUser() user: AuthUser | undefined,
+    @Req() req: Request,
   ) {
-    return this.rooms.token(tenantKey, slug, dto, user);
+    return this.rooms.token(tenantKey, slug, dto, user, clientIp(req));
   }
 }

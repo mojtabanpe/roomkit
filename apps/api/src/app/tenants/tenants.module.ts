@@ -11,6 +11,7 @@ import { TenantRoomMember } from '../database/entities/tenant-room-member.entity
 import { User } from '../database/entities/user.entity';
 import { UsageEvent } from '../database/entities/usage-event.entity';
 import { LivekitModule } from '../livekit/livekit.module';
+import { PasscodeModule } from '../rooms/passcode.module';
 import { AdminController } from './admin.controller';
 import { AdminGuard } from './admin.guard';
 import { ApiKeyGuard } from './api-key.guard';
@@ -43,6 +44,7 @@ import { TenantWebhookService } from './tenant-webhook.service';
     AuthModule,
     BillingModule,
     LivekitModule,
+    PasscodeModule,
   ],
   controllers: [
     AdminController,

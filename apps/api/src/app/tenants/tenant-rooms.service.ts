@@ -17,6 +17,7 @@ import { TenantRoomMember } from '../database/entities/tenant-room-member.entity
 import { Tenant } from '../database/entities/tenant.entity';
 import { JoinTokenResponse, LivekitService } from '../livekit/livekit.service';
 import { livekitRoomName } from './room-name';
+import { PasscodeGuardService } from '../rooms/passcode-guard.service';
 import { TenantRoomPolicyService } from './tenant-room-policy.service';
 import {
   AssignTenantRoomUsersDto,
@@ -45,6 +46,7 @@ export class TenantRoomsService {
     private readonly roomMembers: Repository<TenantRoomMember>,
     private readonly livekit: LivekitService,
     private readonly policies: TenantRoomPolicyService,
+    private readonly passcodes: PasscodeGuardService,
   ) {}
 
   async list(tenantId: string): Promise<TenantRoomView[]> {
@@ -143,7 +145,8 @@ export class TenantRoomsService {
     tenantKey: string,
     slug: string,
     dto: JoinTenantRoomDto,
-    user?: AuthUser,
+    user: AuthUser | undefined,
+    clientIp: string | undefined,
   ): Promise<JoinTokenResponse> {
     const tenant = await this.tenants.findOne({
       where: { key: tenantKey, active: true },
@@ -161,12 +164,14 @@ export class TenantRoomsService {
           status: 'active',
         }))
       : false;
-    const keyValid =
-      !!dto.key &&
-      !!room.passcodeHash &&
-      (await bcrypt.compare(dto.key, room.passcodeHash));
-    if (!assigned && !keyValid) {
-      throw new ForbiddenException('کلید ورود به روم درست نیست.');
+    if (!assigned) {
+      await this.passcodes.assertCanJoin(
+        `tn:${tenantKey}:${slug}`,
+        room.visibility,
+        room.passcodeHash,
+        dto.key,
+        clientIp,
+      );
     }
     if (!user && !dto.displayName?.trim()) {
       throw new ForbiddenException('نام خود را وارد کنید.');

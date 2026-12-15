@@ -11,6 +11,7 @@ describe('TenantRoomsService', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     await expect(service.publicView('missing', 'room')).rejects.toBeInstanceOf(
       NotFoundException,

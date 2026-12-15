@@ -137,6 +137,12 @@ code {
   font-size: 14px;
   line-height: 1.7;
 }
+.room-edit-hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--on-surface-variant);
+}
 .room-edit-actions {
   display: flex;
   gap: 8px;

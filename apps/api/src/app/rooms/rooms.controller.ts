@@ -32,6 +32,10 @@ import { Room, RoomVisibility } from '../database/entities/room.entity';
 import { User } from '../database/entities/user.entity';
 import { MetricsService } from '../metrics/metrics.service';
 import { RoomPublicView, toRoomPublicView } from './room-public-view';
+import {
+  PASSCODE_MAX_LENGTH,
+  PASSCODE_MIN_LENGTH,
+} from './passcode-policy';
 import { ROOM_SLUG_MESSAGE, ROOM_SLUG_PATTERN } from './slug';
 
 const PASSCODE_ROUNDS = 12;
@@ -54,8 +58,8 @@ class CreateRoomDto {
 
   @IsOptional()
   @IsString()
-  @MinLength(4)
-  @MaxLength(64)
+  @MinLength(PASSCODE_MIN_LENGTH)
+  @MaxLength(PASSCODE_MAX_LENGTH)
   passcode?: string;
 }
 
@@ -67,8 +71,8 @@ class UpdateRoomDto {
 
   @ValidateIf((_, value) => value !== undefined && value !== null)
   @IsString()
-  @MinLength(4)
-  @MaxLength(64)
+  @MinLength(PASSCODE_MIN_LENGTH)
+  @MaxLength(PASSCODE_MAX_LENGTH)
   passcode?: string | null;
 }
 
