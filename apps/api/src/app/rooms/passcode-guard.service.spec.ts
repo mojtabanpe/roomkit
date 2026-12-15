@@ -137,6 +137,33 @@ describe('PasscodeGuardService', () => {
     ).resolves.toBeUndefined();
   });
 
+  it('accepts Persian digits when the hash was set with Latin digits', async () => {
+    const guard = new PasscodeGuardService();
+    await expect(
+      guard.assertFirstPartyJoin(
+        'fp:fa-digits',
+        'private',
+        hash,
+        '۴۸۲۱',
+        '198.51.100.11',
+      ),
+    ).resolves.toBeUndefined();
+  });
+
+  it('treats a Persian miss and its Latin form as one failed guess', async () => {
+    const guard = new PasscodeGuardService();
+    const scope = 'fp:fa-miss';
+    const ip = '198.51.100.12';
+    for (let i = 0; i < PASSCODE_FAIL_LIMIT - 1; i++) {
+      await expect(
+        guard.assertFirstPartyJoin(scope, 'private', hash, '۰۰۰۰', ip),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    await expect(
+      guard.assertFirstPartyJoin(scope, 'private', hash, '4821', ip),
+    ).resolves.toBeUndefined();
+  });
+
   it('serializes concurrent wrong guesses so the cap cannot be bypassed', async () => {
     const guard = new PasscodeGuardService();
     const scope = 'fp:race';

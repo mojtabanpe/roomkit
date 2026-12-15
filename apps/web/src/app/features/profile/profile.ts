@@ -18,6 +18,7 @@ import {
   HlmLabel,
 } from '@org/ui';
 import { AuthService } from '../../core/auth.service';
+import { normalizePasscodeInput } from '../../core/passcode-digits';
 import {
   TenantMembershipService,
   UserTenantMembership,
@@ -113,7 +114,7 @@ export class Profile implements OnInit {
         body.passcode = null;
       } else {
         body.visibility = 'private';
-        body.passcode = this.editPasscode().trim();
+        body.passcode = normalizePasscodeInput(this.editPasscode());
       }
       const updated = await firstValueFrom(
         this.http.patch<{

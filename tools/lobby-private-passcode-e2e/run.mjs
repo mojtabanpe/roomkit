@@ -1,0 +1,257 @@
+#!/usr/bin/env node
+/**
+ * Browser checks: private room create/join passcodes (mock API).
+ * Run from repo root after: npx nx run web:build
+ */
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.resolve(__dirname, '../..');
+const DIST = path.join(REPO, 'dist/apps/web/browser');
+
+const require = createRequire(import.meta.url);
+const { chromium } = require(path.join(REPO, 'node_modules/playwright'));
+
+const PORT = 19931;
+const ROOM = 'e2e-private';
+const PASS = '4821';
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json',
+};
+
+function toLatinDigits(value) {
+  return value
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+}
+
+function passcodeMatches(guess, storedLatin) {
+  if (guess === storedLatin) return true;
+  const latin = toLatinDigits(guess);
+  return latin !== guess && latin === storedLatin;
+}
+
+/** @type {Map<string, { visibility: string, passcodeLatin: string | null }>} */
+const rooms = new Map();
+
+const tokenCalls = [];
+
+function handleApi(req, res, url) {
+  const json = (status, body) => {
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body));
+  };
+
+  if (url.pathname === '/api/auth/me') {
+    return json(200, {
+      id: 'u1',
+      displayName: 'E2E Host',
+      username: 'e2ehost',
+      email: 'e2e@test.local',
+    });
+  }
+
+  if (url.pathname === '/api/rooms/mine') {
+    return json(200, []);
+  }
+
+  const roomGet = url.pathname.match(/^\/api\/rooms\/([^/]+)$/);
+  if (roomGet && req.method === 'GET') {
+    const slug = decodeURIComponent(roomGet[1]);
+    const room = rooms.get(slug);
+    if (!room) {
+      return json(404, { message: 'not found' });
+    }
+    return json(200, {
+      slug,
+      name: slug,
+      visibility: room.visibility,
+    });
+  }
+
+  if (url.pathname === '/api/rooms' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      let parsed = {};
+      try {
+        parsed = JSON.parse(body);
+      } catch {}
+      const slug = parsed.slug || ROOM;
+      const visibility = parsed.visibility || 'public';
+      const passcodeLatin =
+        visibility === 'private' ? String(parsed.passcode || '') : null;
+      rooms.set(slug, { visibility, passcodeLatin });
+      json(201, { slug, name: parsed.name || slug, visibility });
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/livekit/token' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      let parsed = {};
+      try {
+        parsed = JSON.parse(body);
+      } catch {}
+      tokenCalls.push(parsed);
+      const roomName = String(parsed.room || '');
+      const slug = roomName.includes('~')
+        ? roomName.split('~').pop()
+        : roomName;
+      const stored = rooms.get(slug);
+      if (stored?.visibility === 'private') {
+        const secret = String(parsed.passcode ?? '');
+        if (!passcodeMatches(secret, stored.passcodeLatin)) {
+          return json(403, { message: 'passcode' });
+        }
+      }
+      json(200, {
+        token: 'fake-jwt',
+        serverUrl: 'wss://invalid.example',
+        room: roomName,
+        identity: parsed.identity,
+      });
+    });
+    return;
+  }
+
+  json(404, { message: 'mock 404' });
+}
+
+function serveStatic(res, urlPath) {
+  const safe = path.normalize(urlPath).replace(/^(\.\.[/\\])+/, '');
+  let filePath = path.join(DIST, safe);
+  if (urlPath.endsWith('/')) {
+    filePath = path.join(DIST, 'index.csr.html');
+  } else if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    filePath = path.join(DIST, 'index.csr.html');
+  }
+  const ext = path.extname(filePath);
+  const data = fs.readFileSync(filePath);
+  res.writeHead(200, { 'content-type': MIME[ext] || 'application/octet-stream' });
+  res.end(data);
+}
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
+  if (url.pathname.startsWith('/api/')) {
+    return handleApi(req, res, url);
+  }
+  serveStatic(res, url.pathname === '/' ? '/index.csr.html' : url.pathname);
+});
+
+if (!fs.existsSync(DIST)) {
+  console.error('Missing web build at', DIST);
+  process.exit(1);
+}
+
+await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
+
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome-stable',
+});
+const context = await browser.newContext();
+const page = await context.newPage();
+const base = `http://127.0.0.1:${PORT}`;
+
+await page.addInitScript(() => {
+  localStorage.setItem('roomkit.token', 'e2e-token');
+});
+
+let failed = false;
+const assert = (cond, msg) => {
+  if (!cond) {
+    console.error('ASSERT FAIL:', msg);
+    failed = true;
+  }
+};
+
+try {
+  const authReady = page.waitForResponse(
+    (r) => r.url().includes('/api/auth/me') && r.status() === 200,
+  );
+  await page.goto(`${base}/join?mode=create`);
+  await authReady;
+  await page.locator('label.private-toggle input[type=checkbox]').waitFor();
+  await page.locator('input[name=name]').fill('میزبان');
+  await page.locator('input[name=room]').fill(ROOM);
+  await page.locator('label.private-toggle input[type=checkbox]').check();
+  const createPassInput = page.locator('input[name=createPasscode]');
+  assert((await createPassInput.getAttribute('inputmode')) == null, 'create passcode inputmode');
+  await createPassInput.fill(PASS);
+  const ownerTokenWait = page.waitForResponse((r) =>
+    r.url().includes('/api/livekit/token'),
+  );
+  await page.getByRole('button', { name: /ساخت و ورود/ }).click();
+  await page.waitForURL(`**/room/${ROOM}**`, { timeout: 15_000 });
+  await ownerTokenWait;
+  const ownerToken = tokenCalls.find((c) => c.room === ROOM);
+  assert(ownerToken?.passcode === PASS, 'owner token uses create passcode');
+  assert(!page.url().includes('/join'), 'owner stayed in room after create');
+
+  tokenCalls.length = 0;
+  await page.goto(`${base}/join?room=${ROOM}`);
+  await page.waitForResponse(
+    (r) =>
+      r.url().includes(`/api/rooms/${ROOM}`) && r.status() === 200,
+  );
+  await page.waitForSelector('input[name=passcode]');
+  const joinPassInput = page.locator('input[name=passcode]');
+  assert((await joinPassInput.getAttribute('inputmode')) == null, 'join passcode inputmode');
+  await page.locator('input[name=name]').fill('مهمان');
+  await joinPassInput.fill('0000');
+  const wrongBounce = page.waitForURL('**/join**passcode=wrong**', {
+    timeout: 15_000,
+  });
+  await page.getByRole('button', { name: 'ورود به اتاق' }).click();
+  await wrongBounce;
+  assert(page.url().includes('passcode=wrong'), 'wrong passcode bounced');
+
+  tokenCalls.length = 0;
+  await page.goto(`${base}/join?room=${ROOM}`);
+  await page.waitForResponse(
+    (r) =>
+      r.url().includes(`/api/rooms/${ROOM}`) && r.status() === 200,
+  );
+  await page.locator('input[name=name]').fill('مهمان۲');
+  await page.locator('input[name=passcode]').fill('۴۸۲۱');
+  const guestTokenWait = page.waitForResponse((r) =>
+    r.url().includes('/api/livekit/token'),
+  );
+  await page.getByRole('button', { name: 'ورود به اتاق' }).click();
+  await page.waitForURL(`**/room/${ROOM}**`, { timeout: 15_000 });
+  await guestTokenWait;
+  const guestToken = tokenCalls.find((c) => c.room === ROOM);
+  assert(guestToken?.passcode === '۴۸۲۱', 'guest sent Persian digits as typed');
+  assert(
+    guestToken && passcodeMatches(guestToken.passcode, PASS),
+    'mock accepted Persian digits',
+  );
+
+  console.log(
+    failed ? 'LOBBY_PASSCODE_E2E: FAIL' : 'LOBBY_PASSCODE_E2E: PASS',
+  );
+} catch (err) {
+  console.error('LOBBY_PASSCODE_E2E: ERROR', err);
+  failed = true;
+} finally {
+  await browser.close();
+  server.close();
+}
+
+process.exit(failed ? 1 : 0);

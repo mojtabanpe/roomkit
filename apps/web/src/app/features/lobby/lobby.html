@@ -69,19 +69,22 @@
       </label>
       @if (makePrivate()) {
       <label class="field">
-        <span hlmLabel>رمز اتاق (حداقل ۴ رقم)</span>
+        <span hlmLabel>رمز اتاق (حداقل ۴ کاراکتر)</span>
         <input
           hlmInput
           type="password"
           dir="ltr"
           autocomplete="new-password"
-          inputmode="numeric"
           [ngModel]="createPasscode()"
           (ngModelChange)="createPasscode.set($event)"
           name="createPasscode"
           minlength="4"
+          maxlength="64"
           required
         />
+        @if (createPasscodeFieldError(); as hint) {
+        <small class="wrong" role="alert">{{ hint }}</small>
+        }
       </label>
       }
       } @else {
@@ -103,7 +106,6 @@
           type="password"
           dir="ltr"
           autocomplete="off"
-          inputmode="numeric"
           [ngModel]="passcode()"
           (ngModelChange)="passcode.set($event)"
           name="passcode"

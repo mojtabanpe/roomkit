@@ -8,7 +8,11 @@ import { ActivatedRoute, Router, provideRouter } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { Lobby } from './lobby';
 
-async function setup(mode: string, loggedIn: boolean) {
+async function setup(
+  mode: string,
+  loggedIn: boolean,
+  options?: { savedRooms?: { slug: string; name: string; visibility: 'public' | 'private' }[] },
+) {
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
@@ -40,9 +44,14 @@ async function setup(mode: string, loggedIn: boolean) {
     .mockResolvedValue(true);
   const lobby = TestBed.runInInjectionContext(() => new Lobby());
   // The lobby looks the room up and loads saved rooms on construction.
-  http
-    .match(() => true)
-    .forEach((r) => r.flush([], { status: 404, statusText: 'x' }));
+  const reqs = http.match(() => true);
+  for (const r of reqs) {
+    if (r.request.url === '/api/rooms/mine') {
+      r.flush(options?.savedRooms ?? []);
+    } else {
+      r.flush([], { status: 404, statusText: 'x' });
+    }
+  }
   await new Promise((r) => setTimeout(r)); // let the room lookup settle
   (lobby as never as { name: { set(v: string): void } }).name.set('سارا');
   return { lobby, http, navigate };
@@ -93,7 +102,104 @@ describe('Lobby room claiming', () => {
     });
     req.flush({ slug: 'class-1', name: 'class-1', visibility: 'private' });
     await done;
-    expect(navigate).toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith(
+      ['/room', 'class-1'],
+      expect.objectContaining({
+        state: expect.objectContaining({ passcode: '4821' }),
+      }),
+    );
+  });
+
+  it('create + private: passes passcode even when lookup was still public', async () => {
+    const { lobby, http, navigate } = await setup('create', true);
+    const l = lobby as never as {
+      lookup: { set(v: { slug: string; name: string; visibility: 'public' | 'private' } | null): void };
+      makePrivate: { set(v: boolean): void };
+      createPasscode: { set(v: string): void };
+      join(): Promise<void>;
+    };
+    l.lookup.set({ slug: 'class-1', name: 'class-1', visibility: 'public' });
+    l.makePrivate.set(true);
+    l.createPasscode.set('secret');
+    const done = l.join();
+    await new Promise((r) => setTimeout(r));
+    http.expectOne('/api/rooms').flush({
+      slug: 'class-1',
+      name: 'class-1',
+      visibility: 'private',
+    });
+    await done;
+    expect(navigate).toHaveBeenCalledWith(
+      ['/room', 'class-1'],
+      expect.objectContaining({
+        state: expect.objectContaining({ passcode: 'secret' }),
+      }),
+    );
+  });
+
+  it('overlong private passcode shows the maximum message', async () => {
+    const { lobby } = await setup('create', true);
+    const l = lobby as never as {
+      makePrivate: { set(v: boolean): void };
+      createPasscode: { set(v: string): void };
+      createPasscodeFieldError(): string | null;
+    };
+    l.makePrivate.set(true);
+    l.createPasscode.set('x'.repeat(65));
+    expect(l.createPasscodeFieldError()).toContain('64 کاراکتر');
+  });
+
+  it('short private passcode shows the profile minimum message', async () => {
+    const { lobby } = await setup('create', true);
+    const l = lobby as never as {
+      makePrivate: { set(v: boolean): void };
+      createPasscode: { set(v: string): void };
+      createPasscodeFieldError(): string | null;
+    };
+    l.makePrivate.set(true);
+    l.createPasscode.set('12');
+    expect(l.createPasscodeFieldError()).toBe(
+      'رمز اتاق خصوصی باید حداقل ۴ کاراکتر باشد.',
+    );
+  });
+
+  it('existing owned room + private toggle: explains instead of silently skipping', async () => {
+    const { lobby, http, navigate } = await setup('create', true, {
+      savedRooms: [{ slug: 'class-1', name: 'Class', visibility: 'public' }],
+    });
+    const l = lobby as never as {
+      makePrivate: { set(v: boolean): void };
+      createPasscode: { set(v: string): void };
+      join(): Promise<void>;
+      error(): string | null;
+    };
+    l.makePrivate.set(true);
+    l.createPasscode.set('4821');
+    await l.join();
+    http.expectNone('/api/rooms');
+    expect(navigate).not.toHaveBeenCalled();
+    expect(l.error()).toContain('از قبل در لیست شماست');
+  });
+
+  it('create + private: normalizes Persian digits before POST', async () => {
+    const { lobby, http } = await setup('create', true);
+    const l = lobby as never as {
+      makePrivate: { set(v: boolean): void };
+      createPasscode: { set(v: string): void };
+      join(): Promise<void>;
+    };
+    l.makePrivate.set(true);
+    l.createPasscode.set('۴۸۲۱');
+    const done = l.join();
+    await new Promise((r) => setTimeout(r));
+    const req = http.expectOne('/api/rooms');
+    expect(req.request.body.passcode).toBe('4821');
+    req.flush({
+      slug: 'class-1',
+      name: 'class-1',
+      visibility: 'private',
+    });
+    await done;
   });
 
   it('create + name already taken: stays on the form with a message', async () => {

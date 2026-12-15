@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { RoomVisibility } from '../database/entities/room.entity';
+import { toLatinDigits } from './passcode-digits';
 import {
   PASSCODE_FAIL_LIMIT,
   PASSCODE_FAIL_WINDOW_MS,
@@ -105,8 +106,8 @@ export class PasscodeGuardService {
       throw new ForbiddenException(opts.wrongMessage);
     }
 
-    const ok = await bcrypt.compare(opts.secret, opts.passcodeHash);
-    if (ok) {
+    const matched = await this.secretMatches(opts.secret, opts.passcodeHash);
+    if (matched) {
       this.clear(limitKey);
       return;
     }
@@ -114,6 +115,18 @@ export class PasscodeGuardService {
     this.recordFailure(limitKey, opts.now);
     this.throwIfBlocked(limitKey, opts.now);
     throw new ForbiddenException(opts.wrongMessage);
+  }
+
+  private async secretMatches(
+    secret: string,
+    passcodeHash: string,
+  ): Promise<boolean> {
+    if (await bcrypt.compare(secret, passcodeHash)) return true;
+    const latin = toLatinDigits(secret);
+    if (latin !== secret && (await bcrypt.compare(latin, passcodeHash))) {
+      return true;
+    }
+    return false;
   }
 
   private withLock<T>(key: string, work: () => Promise<T>): Promise<T> {

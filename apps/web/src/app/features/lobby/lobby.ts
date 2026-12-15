@@ -1,11 +1,19 @@
 import { HttpClient } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { HlmButton, HlmInput, HlmLabel } from '@org/ui';
 import { AdtraceService } from '../../core/adtrace';
 import { AuthService } from '../../core/auth.service';
+import { normalizePasscodeInput } from '../../core/passcode-digits';
+import {
+  PASSCODE_MAX_LENGTH,
+  PASSCODE_MIN_LENGTH,
+  PASSCODE_TOO_LONG,
+  PASSCODE_TOO_SHORT,
+  ROOM_ALREADY_EXISTS_MESSAGE,
+} from '../../core/passcode-policy';
 import { Icon } from '../../shared/icon';
 import { BrandPanel } from '../../shared/brand-panel';
 import { Logo } from '../../shared/logo';
@@ -83,6 +91,21 @@ export class Lobby {
     this.route.snapshot.queryParamMap.get('passcode') === 'wrong',
   );
 
+  /**
+   * Passcode from a room the host *just* created as private. Lookup may still
+   * show public until refreshed, so join must not rely on `isPrivate()` alone.
+   */
+  private readonly ownerJoinPasscode = signal<string | null>(null);
+
+  protected readonly createPasscodeFieldError = computed(() => {
+    if (!this.wantsPrivateRoom()) return null;
+    const len = this.createPasscode().trim().length;
+    if (len === 0) return null;
+    if (len < PASSCODE_MIN_LENGTH) return PASSCODE_TOO_SHORT;
+    if (len > PASSCODE_MAX_LENGTH) return PASSCODE_TOO_LONG;
+    return null;
+  });
+
   constructor() {
     if (this.auth.isLoggedIn()) void this.loadSavedRooms();
     // A room may already be filled in from ?room= on a bounced direct link.
@@ -150,8 +173,9 @@ export class Lobby {
   protected canJoin(): boolean {
     if (this.checking()) return false;
     if (this.isPrivate() && !this.passcode().trim()) return false;
-    if (this.wantsPrivateRoom() && this.createPasscode().trim().length < 4) {
-      return false;
+    if (this.wantsPrivateRoom()) {
+      const len = this.createPasscode().trim().length;
+      if (len < PASSCODE_MIN_LENGTH || len > PASSCODE_MAX_LENGTH) return false;
     }
     return this.name().trim().length > 0 && this.slug(this.room()).length > 0;
   }
@@ -175,7 +199,14 @@ export class Lobby {
    */
   private async claimRoom(slug: string): Promise<boolean> {
     if (this.mode !== 'create' || !this.auth.isLoggedIn()) return true;
-    if (this.savedRooms().some((r) => r.slug === slug)) return true;
+    const alreadyOwned = this.savedRooms().some((r) => r.slug === slug);
+    if (alreadyOwned) {
+      if (this.wantsPrivateRoom()) {
+        this.error.set(ROOM_ALREADY_EXISTS_MESSAGE);
+        return false;
+      }
+      return true;
+    }
     const firstSavedRoom = this.savedRooms().length === 0;
     try {
       const body: {
@@ -189,12 +220,20 @@ export class Lobby {
       };
       if (this.wantsPrivateRoom()) {
         body.visibility = 'private';
-        body.passcode = this.createPasscode().trim();
+        body.passcode = normalizePasscodeInput(this.createPasscode());
       }
       const created = await firstValueFrom(
         this.http.post<SavedRoom>('/api/rooms', body),
       );
       this.savedRooms.update((rooms) => [created, ...rooms]);
+      if (created.visibility === 'private' && body.passcode) {
+        this.lookup.set({
+          slug: created.slug,
+          name: created.name,
+          visibility: 'private',
+        });
+        this.ownerJoinPasscode.set(body.passcode);
+      }
       if (firstSavedRoom) this.adtrace.track('first_room_created');
       return true;
     } catch (err) {
@@ -230,9 +269,19 @@ export class Lobby {
         cam: this.cam(),
         // Travels in navigation state, never in the URL — a passcode in a
         // query string ends up in history and in every referrer header.
-        passcode: this.isPrivate() ? this.passcode().trim() : undefined,
+        passcode: this.passcodeForJoin(),
       },
     });
+  }
+
+  private passcodeForJoin(): string | undefined {
+    const owner = this.ownerJoinPasscode();
+    if (owner) return owner;
+    if (this.isPrivate()) {
+      const raw = this.passcode().trim();
+      return raw || undefined;
+    }
+    return undefined;
   }
 
   /**
