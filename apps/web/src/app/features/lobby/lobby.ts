@@ -35,6 +35,21 @@ interface RoomLookup {
   visibility: 'public' | 'private';
 }
 
+/** Frozen at submit — nothing after `await` may read live form signals. */
+export interface JoinSubmitSnapshot {
+  mode: 'create' | 'guest';
+  loggedIn: boolean;
+  roomRaw: string;
+  slug: string;
+  displayName: string;
+  mic: boolean;
+  cam: boolean;
+  makePrivate: boolean;
+  createPasscodeRaw: string;
+  joinPasscodeRaw: string;
+  lookupPrivate: boolean;
+}
+
 @Component({
   selector: 'app-lobby',
   imports: [
@@ -82,6 +97,8 @@ export class Lobby {
   protected readonly savedRooms = signal<SavedRoom[]>([]);
   private savedRoomsStatus: 'idle' | 'loading' | 'loaded' | 'failed' = 'idle';
   private savedRoomsPromise: Promise<boolean> | null = null;
+  private savedRoomsGeneration = 0;
+  private savedRoomsAbort: AbortController | null = null;
   protected savedRoomsWaitMs = SAVED_ROOMS_WAIT_MS;
   protected savedRoomsRecheckMs = SAVED_ROOMS_RECHECK_MS;
 
@@ -127,22 +144,59 @@ export class Lobby {
     if (this.savedRoomsStatus === 'loading' && this.savedRoomsPromise) {
       return this.savedRoomsPromise;
     }
+    const gen = ++this.savedRoomsGeneration;
+    this.savedRoomsAbort?.abort();
+    const abort = new AbortController();
+    this.savedRoomsAbort = abort;
     this.savedRoomsStatus = 'loading';
-    const promise = firstValueFrom(
-      this.http.get<SavedRoom[]>('/api/rooms/mine'),
-    )
-      .then((rooms) => {
-        this.savedRooms.set(rooms);
-        this.savedRoomsStatus = 'loaded';
-        return true;
-      })
-      .catch(() => {
-        // A missing room list is not worth blocking the join form over.
-        this.savedRoomsStatus = 'failed';
-        return false;
+    const promise = new Promise<boolean>((resolve) => {
+      const sub = this.http.get<SavedRoom[]>('/api/rooms/mine').subscribe({
+        next: (rooms) => {
+          if (gen !== this.savedRoomsGeneration) {
+            resolve(false);
+            return;
+          }
+          this.savedRooms.set(rooms);
+          this.savedRoomsStatus = 'loaded';
+          this.savedRoomsAbort = null;
+          resolve(true);
+        },
+        error: () => {
+          if (gen !== this.savedRoomsGeneration) {
+            resolve(false);
+            return;
+          }
+          this.savedRoomsAbort = null;
+          this.savedRoomsStatus = 'failed';
+          resolve(false);
+        },
       });
+      const onAbort = () => {
+        sub.unsubscribe();
+        if (gen !== this.savedRoomsGeneration) {
+          resolve(false);
+          return;
+        }
+        this.savedRoomsAbort = null;
+        this.savedRoomsStatus = 'idle';
+        resolve(false);
+      };
+      if (abort.signal.aborted) onAbort();
+      else abort.signal.addEventListener('abort', onAbort, { once: true });
+    });
     this.savedRoomsPromise = promise;
     return promise;
+  }
+
+  /** Drops a hung or timed-out list fetch so the next submit starts a fresh GET. */
+  private dropInFlightSavedRoomsLoad(): void {
+    this.savedRoomsGeneration++;
+    this.savedRoomsAbort?.abort();
+    this.savedRoomsAbort = null;
+    this.savedRoomsPromise = null;
+    if (this.savedRoomsStatus === 'loading') {
+      this.savedRoomsStatus = 'idle';
+    }
   }
 
   /**
@@ -161,19 +215,27 @@ export class Lobby {
       return false;
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let timedOut = false;
     try {
       return await Promise.race([
         pending,
         new Promise<boolean>((resolve) => {
-          timer = setTimeout(() => resolve(false), maxMs);
+          timer = setTimeout(() => {
+            timedOut = true;
+            resolve(false);
+          }, maxMs);
         }),
       ]);
     } finally {
       if (timer !== undefined) clearTimeout(timer);
+      if (timedOut && this.savedRoomsStatus === 'loading') {
+        this.dropInFlightSavedRoomsLoad();
+      }
     }
   }
 
   protected useRoom(slug: string): void {
+    if (this.busy()) return;
     this.room.set(slug);
     void this.checkRoom();
   }
@@ -214,9 +276,48 @@ export class Lobby {
   }
 
   protected suggestRoom(): void {
+    if (this.busy()) return;
     const words = ['signal', 'studio', 'channel', 'relay', 'beacon', 'array'];
     const w = words[Math.floor(Math.random() * words.length)];
     this.room.set(`${w}-${Math.floor(1000 + Math.random() * 8999)}`);
+  }
+
+  protected captureSubmitSnapshot(): JoinSubmitSnapshot {
+    const roomRaw = this.room();
+    return {
+      mode: this.mode,
+      loggedIn: this.auth.isLoggedIn(),
+      roomRaw,
+      slug: this.slug(roomRaw),
+      displayName: this.name().trim(),
+      mic: this.mic(),
+      cam: this.cam(),
+      makePrivate: this.makePrivate(),
+      createPasscodeRaw: this.createPasscode(),
+      joinPasscodeRaw: this.passcode(),
+      lookupPrivate: this.isPrivate(),
+    };
+  }
+
+  protected validateSubmitSnapshot(snap: JoinSubmitSnapshot): boolean {
+    if (snap.displayName.length === 0 || snap.slug.length === 0) return false;
+    if (snap.lookupPrivate && !snap.joinPasscodeRaw.trim()) return false;
+    if (this.wantsPrivateFromSnapshot(snap)) {
+      const len = snap.createPasscodeRaw.trim().length;
+      if (len < PASSCODE_MIN_LENGTH) {
+        this.error.set(PASSCODE_TOO_SHORT);
+        return false;
+      }
+      if (len > PASSCODE_MAX_LENGTH) {
+        this.error.set(PASSCODE_TOO_LONG);
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private wantsPrivateFromSnapshot(snap: JoinSubmitSnapshot): boolean {
+    return snap.mode === 'create' && snap.loggedIn && snap.makePrivate;
   }
 
   protected canJoin(): boolean {
@@ -234,6 +335,7 @@ export class Lobby {
   }
 
   protected togglePrivate(checked: boolean): void {
+    if (this.busy()) return;
     if (checked && !this.auth.isLoggedIn()) return;
     this.makePrivate.set(checked);
     if (!checked) this.createPasscode.set('');
@@ -246,18 +348,21 @@ export class Lobby {
    * Re-entering a room the account already owns, or joining as a guest, never
    * creates anything.
    */
-  private async claimRoom(slug: string): Promise<boolean> {
-    if (this.mode !== 'create' || !this.auth.isLoggedIn()) return true;
+  private async claimRoom(
+    snap: JoinSubmitSnapshot,
+  ): Promise<{ ok: true; ownerPasscode?: string } | { ok: false }> {
+    if (snap.mode !== 'create' || !snap.loggedIn) return { ok: true };
 
+    const slug = snap.slug;
     const listReady = await this.awaitSavedRooms(this.savedRoomsWaitMs);
     if (listReady) {
       const alreadyOwned = this.savedRooms().some((r) => r.slug === slug);
       if (alreadyOwned) {
-        if (this.wantsPrivateRoom()) {
+        if (this.wantsPrivateFromSnapshot(snap)) {
           this.error.set(ROOM_ALREADY_EXISTS_MESSAGE);
-          return false;
+          return { ok: false };
         }
-        return true;
+        return { ok: true };
       }
     }
 
@@ -270,26 +375,28 @@ export class Lobby {
         passcode?: string;
       } = {
         slug,
-        name: this.room().trim().slice(0, 120) || slug,
+        name: snap.roomRaw.trim().slice(0, 120) || slug,
       };
-      if (this.wantsPrivateRoom()) {
+      if (this.wantsPrivateFromSnapshot(snap)) {
         body.visibility = 'private';
-        body.passcode = normalizePasscodeInput(this.createPasscode());
+        body.passcode = normalizePasscodeInput(snap.createPasscodeRaw);
       }
       const created = await firstValueFrom(
         this.http.post<SavedRoom>('/api/rooms', body),
       );
       this.savedRooms.update((rooms) => [created, ...rooms]);
+      let ownerPasscode: string | undefined;
       if (created.visibility === 'private' && body.passcode) {
         this.lookup.set({
           slug: created.slug,
           name: created.name,
           visibility: 'private',
         });
+        ownerPasscode = body.passcode;
         this.ownerJoinPasscode.set(body.passcode);
       }
       if (firstSavedRoom) this.adtrace.track('first_room_created');
-      return true;
+      return { ok: true, ownerPasscode };
     } catch (err) {
       const status = (err as { status?: number }).status;
       if (status === 409) {
@@ -299,57 +406,63 @@ export class Lobby {
         if (confirmed) {
           const ownedNow = this.savedRooms().some((r) => r.slug === slug);
           if (ownedNow) {
-            if (this.wantsPrivateRoom()) {
+            if (this.wantsPrivateFromSnapshot(snap)) {
               this.error.set(ROOM_ALREADY_EXISTS_MESSAGE);
-              return false;
+              return { ok: false };
             }
-            return true;
+            return { ok: true };
           }
           this.error.set(
             'این نام اتاق قبلاً ثبت شده است. نام دیگری انتخاب کنید.',
           );
-          return false;
+          return { ok: false };
         }
         this.error.set(OWNERSHIP_UNCONFIRMED_MESSAGE);
-        return false;
+        return { ok: false };
       }
       this.error.set('ذخیرهٔ اتاق انجام نشد. دوباره تلاش کنید.');
-      return false;
+      return { ok: false };
     }
   }
 
   protected async join(): Promise<void> {
     if (!this.canJoin() || this.busy()) return;
+    const snap = this.captureSubmitSnapshot();
+    if (!this.validateSubmitSnapshot(snap)) return;
+
     this.passcodeRejected.set(false);
     this.error.set(null);
     this.busy.set(true);
-    const ok = await this.claimRoom(this.slug(this.room()));
-    this.busy.set(false);
-    if (!ok) return;
-    const room = this.slug(this.room());
-    const display = this.name().trim();
-    const identity = `${this.slug(display) || 'guest'}-${Math.random()
-      .toString(36)
-      .slice(2, 7)}`;
+    try {
+      const claim = await this.claimRoom(snap);
+      if (!claim.ok) return;
 
-    this.router.navigate(['/room', room], {
-      state: {
-        identity,
-        name: display,
-        mic: this.mic(),
-        cam: this.cam(),
-        // Travels in navigation state, never in the URL — a passcode in a
-        // query string ends up in history and in every referrer header.
-        passcode: this.passcodeForJoin(),
-      },
-    });
+      const display = snap.displayName;
+      const identity = `${this.slug(display) || 'guest'}-${Math.random()
+        .toString(36)
+        .slice(2, 7)}`;
+
+      this.router.navigate(['/room', snap.slug], {
+        state: {
+          identity,
+          name: display,
+          mic: snap.mic,
+          cam: snap.cam,
+          passcode: this.passcodeFromSnapshot(snap, claim.ownerPasscode),
+        },
+      });
+    } finally {
+      this.busy.set(false);
+    }
   }
 
-  private passcodeForJoin(): string | undefined {
-    const owner = this.ownerJoinPasscode();
-    if (owner) return owner;
-    if (this.isPrivate()) {
-      const raw = this.passcode().trim();
+  private passcodeFromSnapshot(
+    snap: JoinSubmitSnapshot,
+    ownerPasscode?: string,
+  ): string | undefined {
+    if (ownerPasscode) return ownerPasscode;
+    if (snap.lookupPrivate) {
+      const raw = snap.joinPasscodeRaw.trim();
       return raw || undefined;
     }
     return undefined;

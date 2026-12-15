@@ -353,6 +353,119 @@ try {
   assert(page.url().includes('/join'), 'hanging mine never treated room as owned');
   assert(hangMs < 9500, 'hanging mine bounded wait finished promptly');
 
+  // Hanging first list, server recovers, second submit without reload -> fresh GET + enter
+  mineBehavior = { delayMs: 0, fail: false, hang: true };
+  createPostCalls = [];
+  rooms.set('recover-owned', {
+    visibility: 'public',
+    passcodeLatin: null,
+    owner: 'me',
+  });
+  await page.goto(`${base}/join?mode=create`);
+  await page.locator('input[name=room]').fill('recover-owned');
+  await page.locator('input[name=name]').fill('میزبان');
+  await page.locator('button[type=submit]').click();
+  await page.locator('p.wrong[role=alert]').waitFor({ timeout: 10_000 });
+  mineBehavior = { delayMs: 0, fail: false, hang: false };
+  let mineGets = 0;
+  page.on('request', (req) => {
+    if (req.url().includes('/api/rooms/mine') && req.method() === 'GET') {
+      mineGets += 1;
+    }
+  });
+  const secondSubmitGets = page.waitForResponse(
+    (r) => r.url().includes('/api/rooms/mine') && r.request().method() === 'GET',
+  );
+  await page.locator('button[type=submit]').click();
+  await secondSubmitGets;
+  await page.waitForURL('**/room/recover-owned**', { timeout: 10_000 });
+  assert(mineGets >= 1, 'second submit sent fresh GET /api/rooms/mine');
+
+  const tamperDuringWait = async ({
+    roomSlug,
+    privateChecked,
+    passcode,
+    tamper,
+    expectSlug,
+    expectPrivate,
+    expectPasscode,
+  }) => {
+    mineBehavior = { delayMs: 3000, fail: false, hang: false };
+    createPostCalls = [];
+    await page.goto(`${base}/join?mode=create`);
+    await page.locator('label.private-toggle input[type=checkbox]').waitFor();
+    await page.locator('input[name=room]').fill(roomSlug);
+    await page.locator('input[name=name]').fill('میزبان');
+    if (privateChecked) {
+      await page.locator('label.private-toggle input[type=checkbox]').check();
+      await page.locator('input[name=createPasscode]').fill(passcode);
+    }
+    const click = page.locator('button[type=submit]').click();
+    await page.waitForFunction(
+      () => {
+        const room = document.querySelector('input[name=room]');
+        return room instanceof HTMLInputElement && room.disabled;
+      },
+      { timeout: 3000 },
+    );
+    await page.evaluate(tamper);
+    await click;
+    await page.waitForURL(`**/room/${expectSlug}**`, { timeout: 12_000 });
+    const post = createPostCalls[createPostCalls.length - 1];
+    if (expectPrivate) {
+      assert(post?.visibility === 'private', `race tamper: private (${roomSlug})`);
+      assert(
+        post?.passcode === expectPasscode,
+        `race tamper: passcode (${roomSlug})`,
+      );
+    } else {
+      assert(
+        !post?.visibility || post.visibility === 'public',
+        `race tamper: public (${roomSlug})`,
+      );
+    }
+    assert(page.url().includes(`/room/${expectSlug}`), `race tamper: url (${roomSlug})`);
+  };
+
+  await tamperDuringWait({
+    roomSlug: 'race-untick',
+    privateChecked: true,
+    passcode: '4821',
+    tamper: `() => {
+      const cb = document.querySelector('label.private-toggle input[type=checkbox]');
+      if (cb instanceof HTMLInputElement) { cb.checked = false; cb.dispatchEvent(new Event('change', { bubbles: true })); }
+    }`,
+    expectSlug: 'race-untick',
+    expectPrivate: true,
+    expectPasscode: '4821',
+  });
+
+  await tamperDuringWait({
+    roomSlug: 'race-short-pass',
+    privateChecked: true,
+    passcode: '4821',
+    tamper: `() => {
+      const p = document.querySelector('input[name=createPasscode]');
+      if (p instanceof HTMLInputElement) { p.value = '12'; p.dispatchEvent(new Event('input', { bubbles: true })); }
+    }`,
+    expectSlug: 'race-short-pass',
+    expectPrivate: true,
+    expectPasscode: '4821',
+  });
+
+  await tamperDuringWait({
+    roomSlug: 'alpha-race',
+    privateChecked: false,
+    passcode: '',
+    tamper: `() => {
+      const r = document.querySelector('input[name=room]');
+      if (r instanceof HTMLInputElement) { r.value = 'beta-race'; r.dispatchEvent(new Event('input', { bubbles: true })); }
+    }`,
+    expectSlug: 'alpha-race',
+    expectPrivate: false,
+    expectPasscode: undefined,
+  });
+
   console.log(
     JSON.stringify({
       slowOwnedPublic: 'PASS',
@@ -361,6 +474,8 @@ try {
       otherRoomErr: otherErr,
       hangingMineErr: hangErr,
       hangingMineMs: hangMs,
+      mineRetryGets: mineGets,
+      raceTamper: 'PASS',
     }),
   );
   console.log(

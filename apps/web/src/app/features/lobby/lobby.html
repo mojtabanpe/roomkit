@@ -26,6 +26,7 @@
           [ngModel]="name()"
           (ngModelChange)="name.set($event)"
           name="name"
+          [disabled]="busy()"
         />
       </label>
 
@@ -41,6 +42,7 @@
             (ngModelChange)="room.set($event)"
             (blur)="checkRoom()"
             name="room"
+            [disabled]="busy()"
           />
           <button
             hlmBtn
@@ -48,6 +50,7 @@
             size="icon"
             type="button"
             class="dice"
+            [disabled]="busy()"
             (click)="suggestRoom()"
             title="پیشنهاد یک اتاق"
             aria-label="پیشنهاد یک نام برای اتاق"
@@ -63,6 +66,7 @@
         <input
           type="checkbox"
           [checked]="makePrivate()"
+          [disabled]="busy()"
           (change)="togglePrivate($any($event.target).checked)"
         />
         <span>اتاق خصوصی با رمز عبور (فقط کسانی که رمز را می‌دانند وارد می‌شوند)</span>
@@ -81,6 +85,7 @@
           minlength="4"
           maxlength="64"
           required
+          [disabled]="busy()"
         />
         @if (createPasscodeFieldError(); as hint) {
         <small class="wrong" role="alert">{{ hint }}</small>
@@ -110,6 +115,7 @@
           (ngModelChange)="passcode.set($event)"
           name="passcode"
           required
+          [disabled]="busy()"
         />
         @if (passcodeRejected()) {
         <small class="wrong">رمز درست نبود. دوباره امتحان کنید.</small>
@@ -129,6 +135,7 @@
             variant="outline"
             size="sm"
             type="button"
+            [disabled]="busy()"
             (click)="useRoom(r.slug)"
           >
             {{ r.name }}
@@ -145,6 +152,7 @@
           type="button"
           class="toggle"
           [attr.aria-pressed]="mic()"
+          [disabled]="busy()"
           (click)="mic.set(!mic())"
         >
           <app-icon class="ico" [name]="mic() ? 'mic' : 'mic-off'" />
@@ -156,6 +164,7 @@
           type="button"
           class="toggle"
           [attr.aria-pressed]="cam()"
+          [disabled]="busy()"
           (click)="cam.set(!cam())"
         >
           <app-icon class="ico" [name]="cam() ? 'video' : 'video-off'" />
