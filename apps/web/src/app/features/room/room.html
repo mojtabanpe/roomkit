@@ -36,9 +36,9 @@
         @if (rs.deviceNotice(); as notice) {
           <p class="notice">{{ notice }}</p>
         }
-        <div class="grid" [style.--cols]="columns()">
+        <div class="grid" [style.--cols]="layout().columns" [class.focused]="layout().focus">
           @for (tile of rs.tiles(); track tile.participant.sid) {
-            <app-participant-tile [tile]="tile" [revision]="rs.revision()" />
+            <app-participant-tile [class.primary]="tile.participant.sid === layout().focus" [class.compact]="layout().avatars.has(tile.participant.sid)" [tile]="tile" [revision]="rs.revision()" />
           }
         </div>
       </main>

@@ -28,7 +28,7 @@ import { RoomService } from '../../core/room.service';
     >
       <video
         #video
-        class="video"
+        class="video" [class.presentation]="isScreen()"
         autoplay
         playsinline
         [muted]="tile().isLocal"

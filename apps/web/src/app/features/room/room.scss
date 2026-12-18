@@ -4,7 +4,7 @@
 
 .room {
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100vh;
   height: 100dvh;
 
@@ -157,10 +157,11 @@
 
 /* ---- stage ---- */
 .stage {
-  display: grid;
-  grid-template-rows: auto 1fr;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   min-height: 0;
-  overflow: auto;
+  container-type: size;
 }
 
 .notice {
@@ -173,13 +174,67 @@
 }
 
 .grid {
-  display: grid;
-  grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
-  gap: 14px;
-  padding: 18px;
-  align-content: stretch;
-  grid-auto-rows: minmax(220px, 1fr);
+  --max-cols: 4;
+  --columns: min(var(--cols), var(--max-cols));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: safe center;
+  align-items: center;
+  flex: 1;
+  overflow: auto;
+  gap: 12px;
+  padding: 12px;
   min-height: 0;
+}
+
+.grid app-participant-tile {
+  flex: none;
+  min-width: 0;
+  width: min(calc((100% + 12px) / var(--columns) - 12px), 168cqh);
+  aspect-ratio: 16 / 9;
+}
+
+.grid .compact {
+  order: 1;
+  width: min(212px, 100%);
+}
+
+.grid.focused app-participant-tile:not(.primary) {
+  width: min(196px, 100%);
+}
+
+.grid .primary {
+  order: -1;
+  width: min(100%, max(280px, calc((100cqh - 155px) * 16 / 9)));
+  max-width: 100%;
+  margin-inline: auto;
+}
+
+.grid .primary:only-child {
+  width: min(100%, max(280px, calc((100cqh - 24px) * 16 / 9)));
+}
+
+@container (max-width: 1150px) {
+  .grid {
+    --max-cols: 3;
+  }
+}
+@container (max-width: 850px) {
+  .grid {
+    --max-cols: 2;
+  }
+}
+@container (max-width: 560px) {
+  .grid {
+    --max-cols: 1;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    justify-content: safe center;
+  }
+  .grid.focused app-participant-tile:not(.primary, .compact) {
+    width: min(260px, 100%);
+  }
 }
 
 /* ---- sidebar ---- */

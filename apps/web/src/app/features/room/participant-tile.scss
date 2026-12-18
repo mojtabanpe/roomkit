@@ -1,12 +1,12 @@
 :host {
   display: block;
-  height: 100%;
+  container-type: inline-size;
 }
 
 .tile {
   position: relative;
   height: 100%;
-  min-height: 180px;
+  box-sizing: border-box;
   border-radius: var(--rk-radius);
   overflow: hidden;
   background: linear-gradient(
@@ -50,7 +50,7 @@
 
 .avatar span {
   font-weight: 700;
-  font-size: clamp(28px, 6vw, 52px);
+  font-size: clamp(18px, 16cqw, 52px);
   width: 1.9em;
   height: 1.9em;
   display: grid;
@@ -165,4 +165,23 @@
 .badge.screen {
   color: var(--on-primary-container);
   background: var(--video-active-bg);
+}
+
+.video.presentation {
+  object-fit: contain;
+}
+@container (max-width: 280px) {
+  .overlay {
+    padding: 5px;
+    gap: 4px;
+  }
+  .name {
+    font-size: 11px;
+    padding: 3px 6px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .avatar {
+    padding-bottom: 22px;
+  }
 }

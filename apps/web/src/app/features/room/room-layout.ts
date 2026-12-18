@@ -1,0 +1,24 @@
+export interface TileState {
+  sid: string;
+  screen: boolean;
+  camera: boolean;
+  speaking: boolean;
+  level: number;
+}
+
+export function roomLayout(tiles: TileState[]) {
+  const videos = tiles.filter((t) => t.screen || t.camera);
+  const speakers = videos.filter((t) => t.speaking);
+  const focus =
+    videos.find((t) => t.screen) ??
+    speakers.sort((a, b) => b.level - a.level)[0] ??
+    (videos.length === 1 ? videos[0] : undefined);
+  const count = focus ? tiles.length - 1 : videos.length || tiles.length;
+  return {
+    focus: focus?.sid,
+    avatars: new Set(
+      tiles.filter((t) => !t.screen && !t.camera).map((t) => t.sid),
+    ),
+    columns: Math.max(1, Math.ceil(Math.sqrt(count))),
+  };
+}

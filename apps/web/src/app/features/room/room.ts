@@ -1,3 +1,4 @@
+import { roomLayout } from './room-layout';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   Component,
@@ -121,17 +122,26 @@ export class Room implements OnInit, OnDestroy {
       .join(':');
   });
 
-  // Re-reads on revision changes so the grid sizes itself to participant count.
-  protected readonly columns = computed(() => {
+  protected readonly layout = computed(() => {
     this.rs.revision();
-    const n = this.rs.tiles().length;
-    if (n <= 1) return 1;
-    if (n <= 4) return 2;
-    if (n <= 9) return 3;
-    return 4;
+    return roomLayout(
+      this.rs.tiles().map(({ participant: p }) => ({
+        sid: p.sid,
+        screen: p.isScreenShareEnabled,
+        camera: p.isCameraEnabled,
+        speaking: p.isSpeaking,
+        level: p.audioLevel,
+      })),
+    );
   });
 
+  private readonly narrow = window.matchMedia('(max-width: 900px)');
+  private readonly collapse = () => {
+    if (this.narrow.matches) this.sidebarOpen.set(false);
+  };
+
   async ngOnInit(): Promise<void> {
+    this.narrow.addEventListener('change', this.collapse);
     this.timer = setInterval(() => this.now.set(Date.now()), 1000);
 
     const actualRoom = this.tenantKey()
@@ -178,6 +188,7 @@ export class Room implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.narrow.removeEventListener('change', this.collapse);
     clearInterval(this.timer);
     void this.rs.leave();
   }
