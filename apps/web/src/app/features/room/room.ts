@@ -125,7 +125,8 @@ export class Room implements OnInit, OnDestroy {
   protected readonly layout = computed(() => {
     this.rs.revision();
     return roomLayout(
-      this.rs.tiles().map(({ participant: p }) => ({
+      this.rs.tiles().map(({ participant: p, isLocal }) => ({
+        isLocal,
         sid: p.sid,
         screen: p.isScreenShareEnabled,
         camera: p.isCameraEnabled,

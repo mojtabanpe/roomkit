@@ -215,6 +215,18 @@
   width: min(100%, max(280px, calc((100cqh - 24px) * 16 / 9)));
 }
 
+/* Fit extra columns on wide, short stages. Overflow stays scrollable so
+   offscreen participants keep their audio attached. */
+@container (min-aspect-ratio: 2/1) and (min-width: 1151px) {
+  .grid {
+    --max-cols: 5;
+  }
+}
+@container (max-aspect-ratio: 1/1) and (min-width: 561px) {
+  .grid {
+    --max-cols: 2;
+  }
+}
 @container (max-width: 1150px) {
   .grid {
     --max-cols: 3;
@@ -502,4 +514,25 @@ app-participant-tile {
 /* The wordmark is dark ink; on the dark call surface it needs to be light. */
 .bar app-logo ::ng-deep .word {
   filter: brightness(0) invert(1);
+}
+
+.grid.duo {
+  display: grid;
+  container-type: size;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  isolation: isolate;
+}
+
+.grid.duo .primary {
+  grid-area: 1 / 1;
+  width: min(100%, calc(100cqh * 16 / 9));
+}
+
+.grid.duo.focused app-participant-tile.preview:not(.primary) {
+  grid-area: 1 / 1;
+  place-self: end;
+  width: min(clamp(112px, 22cqw, 224px), 38cqw, 48cqh);
+  margin: 8px;
+  z-index: 1;
 }

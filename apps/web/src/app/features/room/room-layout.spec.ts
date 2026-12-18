@@ -1,6 +1,7 @@
 import { roomLayout } from './room-layout';
 const camera = {
   sid: 'a',
+  isLocal: false,
   screen: false,
   camera: true,
   speaking: false,
@@ -27,5 +28,34 @@ describe('room layout', () => {
       columns: 2,
     });
     expect(roomLayout([avatar]).focus).toBeUndefined();
+  });
+});
+
+describe('one-to-one stage', () => {
+  const self = { ...camera, isLocal: true, speaking: true, level: 1 };
+  const peer = { ...camera, sid: 'peer' };
+  it('keeps the peer on stage while I speak or either camera is off', () => {
+    for (const local of [self, { ...self, camera: false }]) {
+      for (const remote of [peer, avatar]) {
+        expect(roomLayout([remote, local])).toMatchObject({
+          focus: remote.sid,
+          floating: local.sid,
+        });
+      }
+    }
+  });
+  it('never shrinks my presentation into a preview', () => {
+    const layout = roomLayout([{ ...self, screen: true }, peer]);
+    expect(layout.focus).toBe(self.sid);
+    expect(layout.floating).toBeUndefined();
+  });
+  it('keeps a remote presentation on stage', () => {
+    expect(roomLayout([self, { ...peer, screen: true }]).floating).toBe(
+      self.sid,
+    );
+  });
+  it('leaves floating mode for groups and solo calls', () => {
+    expect(roomLayout([self, peer, avatar]).floating).toBeUndefined();
+    expect(roomLayout([self]).floating).toBeUndefined();
   });
 });
