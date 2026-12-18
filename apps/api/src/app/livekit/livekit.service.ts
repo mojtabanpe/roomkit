@@ -43,6 +43,7 @@ export interface JoinTokenRequest {
 }
 
 export interface RoomConnectionLimits {
+  allowFullHd?: true;
   maxParticipants: number | null;
   maxDurationSeconds: number | null;
   video: {

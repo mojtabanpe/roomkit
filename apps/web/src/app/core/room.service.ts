@@ -429,12 +429,13 @@ export class RoomService {
   }
 }
 
-/**
- * Ceilings every published track respects, whatever the plan. An unlimited
- * tenant gets `limits.video === null` from the API, and before these existed a
- * camera went out at whatever the device offered (often 1080p30) and a screen
- * share at 30fps and several Mbps — all of it forwarded by the one shared SFU.
- */
+const FULL_HD_CAMERA = {
+  width: 1920,
+  height: 1080,
+  frameRate: 30,
+  maxBitrate: 2_500_000,
+} as const;
+
 export const CAMERA_CEILING = {
   width: 1280,
   height: 720,
@@ -448,18 +449,22 @@ export const SCREEN_SHARE_CEILING = {
 } as const;
 
 export function roomOptionsFor(limits?: RoomConnectionLimits): RoomOptions {
-  // A plan may only tighten the ceiling (free/prepaid: 480p/700kbps), never
-  // lift it above what the shared media server is sized for.
   const plan = limits?.video;
-  const camera = {
-    width: Math.min(plan?.width ?? Infinity, CAMERA_CEILING.width),
-    height: Math.min(plan?.height ?? Infinity, CAMERA_CEILING.height),
-    frameRate: Math.min(plan?.frameRate ?? Infinity, CAMERA_CEILING.frameRate),
-    maxBitrate: Math.min(
-      plan?.maxBitrate ?? Infinity,
-      CAMERA_CEILING.maxBitrate,
-    ),
-  };
+  const camera =
+    plan === null && limits?.allowFullHd === true
+      ? FULL_HD_CAMERA
+      : {
+          width: Math.min(plan?.width ?? Infinity, CAMERA_CEILING.width),
+          height: Math.min(plan?.height ?? Infinity, CAMERA_CEILING.height),
+          frameRate: Math.min(
+            plan?.frameRate ?? Infinity,
+            CAMERA_CEILING.frameRate,
+          ),
+          maxBitrate: Math.min(
+            plan?.maxBitrate ?? Infinity,
+            CAMERA_CEILING.maxBitrate,
+          ),
+        };
   return {
     adaptiveStream: true,
     dynacast: true,

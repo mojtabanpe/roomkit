@@ -22,7 +22,10 @@ export type RoomAdmission =
   | { allowed: true }
   | {
       allowed: false;
-      reason: 'balance_exhausted' | 'duration_exceeded' | 'subscription_expired';
+      reason:
+        | 'balance_exhausted'
+        | 'duration_exceeded'
+        | 'subscription_expired';
     };
 
 @Injectable()
@@ -39,7 +42,7 @@ export class TenantRoomPolicyService {
   limits(
     tenant: Pick<
       Tenant,
-      'planMode' | 'maxParticipants' | 'maxSessionSeconds'
+      'id' | 'planMode' | 'maxParticipants' | 'maxSessionSeconds'
     >,
     requestedParticipants?: number | null,
   ): RoomConnectionLimits {
@@ -73,6 +76,12 @@ export class TenantRoomPolicyService {
           maxParticipants,
           maxDurationSeconds: null,
           video: null,
+          // A null plan cap also occurs on metered and other unlimited accounts.
+          ...(tenant.planMode === 'unlimited' &&
+          tenant.id &&
+          tenant.id === process.env.FHD_TENANT_ID
+            ? { allowFullHd: true as const }
+            : {}),
         };
   }
 

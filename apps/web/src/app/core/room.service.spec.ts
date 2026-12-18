@@ -5,6 +5,31 @@ import {
 } from './room.service';
 
 describe('roomOptionsFor', () => {
+  it('enables 1080p only with explicit permission and a null plan cap', () => {
+    const limits = {
+      maxParticipants: null,
+      maxDurationSeconds: null,
+      video: null,
+      allowFullHd: true as const,
+    };
+    expect(roomOptionsFor(limits)).toMatchObject({
+      videoCaptureDefaults: {
+        resolution: { width: 1920, height: 1080, frameRate: 30 },
+      },
+      publishDefaults: {
+        videoEncoding: { maxBitrate: 2_500_000, maxFramerate: 30 },
+        screenShareEncoding: SCREEN_SHARE_CEILING,
+      },
+    });
+    expect(roomOptionsFor().videoCaptureDefaults?.resolution?.height).toBe(720);
+    expect(
+      roomOptionsFor({
+        ...limits,
+        video: { width: 854, height: 480, frameRate: 24, maxBitrate: 700_000 },
+      }).videoCaptureDefaults?.resolution?.height,
+    ).toBe(480);
+  });
+
   it('applies the camera capture and encoding ceiling returned by the API', () => {
     expect(
       roomOptionsFor({

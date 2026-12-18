@@ -11,6 +11,7 @@ export interface JoinTokenResponse {
 }
 
 export interface RoomConnectionLimits {
+  allowFullHd?: true;
   maxParticipants: number | null;
   maxDurationSeconds: number | null;
   video: {

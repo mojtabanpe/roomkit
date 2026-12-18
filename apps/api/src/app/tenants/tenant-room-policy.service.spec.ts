@@ -16,6 +16,34 @@ describe('TenantRoomPolicyService', () => {
       ...overrides,
     }) as Tenant;
 
+  it('only enables Full HD for the configured unlimited tenant', () => {
+    const service = new TenantRoomPolicyService(
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const env = jest.replaceProperty(process, 'env', {
+      ...process.env,
+      FHD_TENANT_ID: 'tenant-1',
+    });
+    try {
+      expect(service.limits(tenant({ planMode: 'unlimited' }))).toMatchObject({
+        video: null,
+        allowFullHd: true,
+      });
+      expect(
+        service.limits(tenant({ id: 'other', planMode: 'unlimited' }))
+          .allowFullHd,
+      ).toBeUndefined();
+      expect(
+        service.limits(tenant({ planMode: 'pay_as_you_go' })).allowFullHd,
+      ).toBeUndefined();
+      expect(service.limits(tenant()).video).toEqual(FREE_ROOM_LIMITS.video);
+    } finally {
+      env.restore();
+    }
+  });
+
   it('applies every free-plan room limit and caps a larger request', () => {
     const service = new TenantRoomPolicyService(
       {} as never,
@@ -84,7 +112,10 @@ describe('TenantRoomPolicyService', () => {
   });
 
   it('blocks admission when Pro paidUntil is expired, while allowing manual unlimited (paidUntil null)', async () => {
-    const events = { findOne: jest.fn(), find: jest.fn().mockResolvedValue([{ room: 'store~a' }]) };
+    const events = {
+      findOne: jest.fn(),
+      find: jest.fn().mockResolvedValue([{ room: 'store~a' }]),
+    };
     const service = new TenantRoomPolicyService(
       {} as never,
       {} as never,
